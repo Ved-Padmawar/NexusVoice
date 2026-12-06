@@ -163,6 +163,25 @@ fn a_change_takes_a_revision_only_once_it_is_saved() {
 }
 
 #[test]
+fn an_old_formatter_file_missing_fields_still_imports() {
+    // A blank key is the local-server case, and a build before per-provider
+    // profiles wrote no profiles at all: absent must load, not wipe the setup.
+    let write_and_load = |json: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("format_config.json"), json).unwrap();
+        load(dir.path()).read(|f| f.formatter.clone())
+    };
+
+    assert_eq!(write_and_load("{}"), FormatterSettings::default());
+    let formatter = write_and_load(
+        r#"{"enabled":true,"profiles":{"ollama":{"baseUrl":"http://localhost:11434/v1","model":"qwen"}}}"#,
+    );
+    assert!(formatter.enabled);
+    assert_eq!(formatter.provider, "ollama");
+    assert_eq!(formatter.endpoints["ollama"].model, "qwen");
+}
+
+#[test]
 fn the_old_per_setting_files_are_imported_once_then_removed() {
     let dir = tempfile::tempdir().unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
@@ -255,8 +274,8 @@ fn a_failed_formatter_save_preserves_a_replaced_or_removed_key() {
         assert!(settings.save_formatter_endpoint(&draft).is_err());
         assert_eq!(settings.saved.committed(), saved);
         let config = settings.format_config();
-        assert_eq!(config.active().api_key, "original-key");
-        assert_eq!(config.active().model, "original-model");
+        assert_eq!(config.api_key, "original-key");
+        assert_eq!(config.model, "original-model");
     }
 }
 

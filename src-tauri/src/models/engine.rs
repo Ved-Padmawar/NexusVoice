@@ -7,7 +7,6 @@ use transcribe_cpp::{RunExtension, RunOptions, StreamOptions, TimestampKind, Whi
 use crate::engine::{CancelMark, Canceller, EngineError, Ran, Supervisor, WorkerSpec};
 use crate::models::catalog::ModelEntry;
 use crate::models::decode::StreamSession;
-use crate::models::provider::{detect_backend, select_model};
 use crate::models::transcript::{TimedSegment, Word};
 
 /// Sung/noise content; the whole segment is dropped.
@@ -61,18 +60,15 @@ fn load_failure(entry: &ModelEntry, cause: &dyn std::fmt::Display) -> String {
 }
 
 impl TranscriptionEngine {
-    /// Load the model selected by `override_id` (or hardware) from
-    /// `models_dir`, in a worker that finds the CUDA pack in `app_data_dir`.
-    /// A cancel through `canceller` after `mark` stops the load.
+    /// Load `entry` from `models_dir`, in a worker that finds the CUDA pack in
+    /// `app_data_dir`. A cancel through `canceller` after `mark` stops the load.
     pub fn new(
         models_dir: &Path,
         app_data_dir: &Path,
-        override_id: Option<&str>,
+        entry: &'static ModelEntry,
         canceller: Canceller,
         mark: CancelMark,
     ) -> Result<Self, String> {
-        let entry = select_model(detect_backend(), override_id);
-
         let model_path = models_dir.join(&entry.filename);
         if !model_path.exists() {
             log::error!("model file missing: {}", model_path.display());
@@ -124,7 +120,6 @@ impl TranscriptionEngine {
         Ok(engine)
     }
 
-    /// Codes this model advertises. Empty means it accepts any hint.
     /// The transcript's known language: the decode hint, else the model's only
     /// one. `None` when it auto-detects among several.
     pub fn output_language(&self, language: Option<&str>) -> Option<String> {

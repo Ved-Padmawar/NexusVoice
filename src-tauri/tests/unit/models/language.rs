@@ -25,6 +25,17 @@ fn every_model_lists_its_languages() {
 }
 
 #[test]
+fn a_model_covers_the_sentinels_and_what_it_offers_but_nothing_else() {
+    let model = &catalog::all()[0];
+    let offered = &model.languages[0];
+    assert!(model_covers(model, AUTO));
+    assert!(model_covers(model, DEFAULT));
+    assert!(model_covers(model, offered));
+    assert!(model_covers(model, primary_of(offered)));
+    assert!(!model_covers(model, "zz"));
+}
+
+#[test]
 fn unset_resolves_to_the_default_not_auto_detect() {
     // Auto-detect must be an explicit choice: it is what mixes languages
     // mid-sentence on the streaming path.

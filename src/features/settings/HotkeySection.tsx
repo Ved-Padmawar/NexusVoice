@@ -27,16 +27,14 @@ function getKeyName({ key, code }: KeyboardEvent): string {
   return code
 }
 
+const ORDER = ['Ctrl', 'Alt', 'Shift', 'Super']
+
 function buildShortcut(keys: string[]): string {
-  const ORDER = ['Ctrl', 'Alt', 'Shift', 'Super']
   const mods: string[] = []
   let main = ''
   for (const k of keys) {
-    if (['Ctrl', 'Alt', 'Shift', 'Super', 'Win', 'Cmd'].includes(k)) {
-      mods.push(k === 'Win' || k === 'Cmd' ? 'Super' : k)
-    } else {
-      main = k
-    }
+    if (ORDER.includes(k)) mods.push(k)
+    else main = k
   }
   mods.sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))
   return main ? [...mods, main].join('+') : mods.join('+')
@@ -104,18 +102,25 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
       e.stopPropagation()
       setIsListening(false)
     }
-    const onOutside = (e: MouseEvent) => {
-      if (hotkeyRef.current && !hotkeyRef.current.contains(e.target as Node)) cancelListening()
-    }
     window.addEventListener('keydown', onDown, true)
     window.addEventListener('keyup', onUp, true)
-    document.addEventListener('mousedown', onOutside)
     return () => {
       window.removeEventListener('keydown', onDown, true)
       window.removeEventListener('keyup', onUp, true)
-      document.removeEventListener('mousedown', onOutside)
     }
   }, [isListening, cancelListening])
+
+  const editing = isListening || pressedKeys.length > 0
+
+  // Clicking elsewhere drops an unsaved edit, so only one card is ever editing.
+  useEffect(() => {
+    if (!editing || saving) return
+    const onOutside = (e: MouseEvent) => {
+      if (hotkeyRef.current && !hotkeyRef.current.contains(e.target as Node)) cancelListening()
+    }
+    document.addEventListener('mousedown', onOutside)
+    return () => document.removeEventListener('mousedown', onOutside)
+  }, [editing, saving, cancelListening])
 
   const handleSaveHotkey = async () => {
     if (!pressedKeys.length) {
@@ -155,8 +160,6 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
       toast.error(extractErrorMessage(e, `Failed to remove the ${config.title.toLowerCase()} hotkey.`))
     }
   }
-
-  const editing = isListening || pressedKeys.length > 0
 
   const hotkeyName = `${config.title.toLowerCase()} hotkey`
 

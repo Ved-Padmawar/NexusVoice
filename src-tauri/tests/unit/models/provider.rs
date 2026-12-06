@@ -57,29 +57,3 @@ fn igpu_with_no_vram_reading_falls_back_to_ram() {
     let weak = recommend_from_profile("vulkan", 0.0, 4.0);
     assert!(igpu.tier > weak.tier);
 }
-
-#[test]
-fn override_wins_over_hardware() {
-    let picked = select_model(Backend::Cpu, Some("whisper-tiny"));
-    assert_eq!(picked.id, "whisper-tiny");
-}
-
-#[test]
-fn unknown_override_falls_back_to_recommendation() {
-    // Both resolve through the hardware path, so they must agree on this host.
-    let picked = select_model(Backend::Cpu, Some("bogus"));
-    assert_eq!(picked.id, recommend_model().id);
-}
-
-#[test]
-fn absent_override_matches_the_recommendation() {
-    assert_eq!(select_model(Backend::Cpu, None).id, recommend_model().id);
-}
-
-#[test]
-fn backend_names_match_the_hardware_profile_strings() {
-    // `select_model` routes on these, so they must match what the detector emits.
-    assert_eq!(Backend::Cuda.as_str(), "cuda");
-    assert_eq!(Backend::Vulkan.as_str(), "vulkan");
-    assert_eq!(Backend::Cpu.as_str(), "cpu");
-}

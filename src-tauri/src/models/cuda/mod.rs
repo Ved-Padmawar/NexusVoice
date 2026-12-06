@@ -1,34 +1,37 @@
 //! Optional CUDA pack (ggml-cuda module + CUDA runtime), downloaded on demand
 //! for NVIDIA GPUs, loaded by the engine workers. Downloads are staged and
 //! swapped in at the next start, since loaded libraries cannot be replaced.
+//!
+//! - `pack`: the pack on disk: its signed manifest, safe paths, unpacking and
+//!   integrity checks.
+
+mod pack;
 
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(test)]
+use self::pack::PackFile;
+use self::pack::{
+    archive_complete, authenticated_manifest, confined_file, files_verified, matches_engine,
+    preload, read_manifest, safe_directory, stamp_pack, unpack, verified, verify_installed,
+    Manifest, MANIFEST, MAX_MANIFEST_BYTES, REMOVE_MARKER, SIGNATURE, STAMPS,
+};
 use crate::bridge::events::{CudaDownloadComplete, CudaDownloadError};
 use crate::mirror::{Committed, Patch, Slice, Store};
-use crate::models::downloader::{describe_io, describe_request_error, download_file, CANCELLED};
+use crate::models::downloader::{
+    describe_io, describe_request_error, download_file, DownloadError,
+};
 use crate::sync::lock_recovering;
 
 const PACK_DIR: &str = "cuda";
 const STAGING_DIR: &str = "cuda.next";
-/// Written last, so its presence marks a complete pack.
-const MANIFEST: &str = "manifest.json";
-const SIGNATURE: &str = "manifest.json.sig";
-/// Size and modified time of each file as of its last full hash check. A start
-/// trusts files that still match it instead of re-hashing ~1 GB.
-const STAMPS: &str = "verified.json";
-const MAX_MANIFEST_BYTES: u64 = 16 * 1024;
-const MAX_LIBRARY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-/// Asks the next start to delete a pack that is loaded and so locked now.
-const REMOVE_MARKER: &str = "remove";
 
 const RELEASES_URL: &str = "https://github.com/Ved-Padmawar/NexusVoice/releases/download";
 /// The release this build shipped in; `release.yml` sets the version from the tag.
@@ -45,28 +48,6 @@ const PLATFORM: Option<&str> = Some("windows-x86_64");
 const PLATFORM: Option<&str> = Some("linux-x86_64");
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 const PLATFORM: Option<&str> = None;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Manifest {
-    pub platform: String,
-    pub release: String,
-    /// transcribe-cpp version the module was built from; it must match ours.
-    pub engine: String,
-    /// In load order: runtime libraries first, the ggml module last.
-    pub files: Vec<PackFile>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PackFile {
-    pub name: String,
-    /// Release asset holding the gzipped file.
-    pub asset: String,
-    /// Of the unpacked file.
-    pub sha256: String,
-    /// Of the gzipped asset, for progress.
-    pub size: u64,
-    pub unpacked_size: u64,
-}
 
 /// A platform we build the pack for, with a GPU and driver NVML says can run it.
 pub fn supported() -> bool {
@@ -411,8 +392,8 @@ impl CudaPack {
                 Ok(()) => {
                     let _ = CudaDownloadComplete { attempt, after }.emit(&app);
                 }
-                Err(e) if e == CANCELLED => {}
-                Err(message) => {
+                Err(DownloadError::Cancelled) => {}
+                Err(DownloadError::Failed(message)) => {
                     log::warn!("CUDA pack download failed: {message}");
                     let _ = CudaDownloadError {
                         attempt,
@@ -465,12 +446,15 @@ impl CudaPack {
         committed
     }
 
-    async fn fetch(&self, cancel: &CancellationToken) -> Result<(), String> {
+    async fn fetch(&self, cancel: &CancellationToken) -> Result<(), DownloadError> {
         let app_data_dir = &self.app_data_dir;
-        let platform = PLATFORM.ok_or("CUDA is not available on this platform")?;
+        let platform =
+            PLATFORM.ok_or_else(|| "CUDA is not available on this platform".to_string())?;
         let (manifest, json, signature) = fetch_manifest(platform).await?;
         if !matches_engine(&manifest) {
-            return Err("the published CUDA pack does not match this version".to_string());
+            return Err("the published CUDA pack does not match this version"
+                .to_string()
+                .into());
         }
 
         let dir = app_data_dir.join(PACK_DIR);
@@ -521,23 +505,23 @@ impl CudaPack {
         tokio::task::spawn_blocking(move || {
             for (gz, dest, sha256, size) in downloaded {
                 if cancelled.is_cancelled() {
-                    return Err(CANCELLED.to_string());
+                    return Err(DownloadError::Cancelled);
                 }
                 unpack(&gz, &dest, &sha256, size)?;
             }
             if !files_verified(&staged, &expected, &[]) {
-                return Err("CUDA pack integrity check failed".to_string());
+                return Err("CUDA pack integrity check failed".to_string().into());
             }
-            stamp_pack(&staged, &expected).map_err(|e| describe_io(&e))
+            stamp_pack(&staged, &expected).map_err(|e| describe_io(&e).into())
         })
         .await
         .map_err(|e| e.to_string())??;
         if cancel.is_cancelled() {
-            return Err(CANCELLED.to_string());
+            return Err(DownloadError::Cancelled);
         }
         std::fs::write(confined_file(&staging, SIGNATURE)?, signature)
             .map_err(|e| describe_io(&e))?;
-        std::fs::write(confined_file(&staging, MANIFEST)?, json).map_err(|e| describe_io(&e))
+        std::fs::write(confined_file(&staging, MANIFEST)?, json).map_err(|e| describe_io(&e).into())
     }
 
     fn report(&self, pct: u64) {
@@ -571,7 +555,7 @@ async fn fetch_small(url: &str) -> Result<Vec<u8>, String> {
     let mut chunks = response.bytes_stream();
     while let Some(chunk) = chunks.next().await {
         let chunk = chunk.map_err(|e| describe_request_error(&e))?;
-        if bytes.len() + chunk.len() > usize::try_from(MAX_MANIFEST_BYTES).unwrap_or(16_384) {
+        if bytes.len() + chunk.len() > MAX_MANIFEST_BYTES {
             return Err("CUDA manifest/signature exceeds size limit".to_string());
         }
         bytes.extend_from_slice(&chunk);
@@ -579,337 +563,6 @@ async fn fetch_small(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn authenticated_manifest(json: &[u8], signature: &[u8]) -> Result<Manifest, String> {
-    let config: serde_json::Value =
-        serde_json::from_str(include_str!("../../tauri.conf.json")).map_err(|e| e.to_string())?;
-    let key = config["plugins"]["updater"]["pubkey"]
-        .as_str()
-        .ok_or("updater public key missing")?;
-    verify_signature(json, signature, key)?;
-    let manifest: Manifest =
-        serde_json::from_slice(json).map_err(|e| format!("bad CUDA manifest: {e}"))?;
-    validate_manifest(&manifest, PLATFORM.ok_or("CUDA platform unsupported")?)?;
-    Ok(manifest)
-}
-
-fn verify_signature(json: &[u8], signature: &[u8], key: &str) -> Result<(), String> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    if json.len() > 16_384 || signature.len() > 16_384 {
-        return Err("CUDA manifest/signature too large".to_string());
-    }
-    let decode = |bytes: &[u8]| -> Result<String, String> {
-        let decoded = STANDARD
-            .decode(bytes.trim_ascii())
-            .map_err(|e| e.to_string())?;
-        String::from_utf8(decoded).map_err(|e| e.to_string())
-    };
-    let public_key =
-        minisign_verify::PublicKey::decode(&decode(key.as_bytes())?).map_err(|e| e.to_string())?;
-    let signature =
-        minisign_verify::Signature::decode(&decode(signature)?).map_err(|e| e.to_string())?;
-    public_key
-        .verify(json, &signature, true)
-        .map_err(|e| format!("CUDA manifest signature invalid: {e}"))
-}
-
-fn validate_manifest(manifest: &Manifest, platform: &str) -> Result<(), String> {
-    let expected = match platform {
-        "windows-x86_64" => [
-            "cudart64_13.dll",
-            "cublasLt64_13.dll",
-            "cublas64_13.dll",
-            "ggml-cuda.dll",
-        ],
-        "linux-x86_64" => [
-            "libcudart.so.13",
-            "libcublasLt.so.13",
-            "libcublas.so.13",
-            "libggml-cuda.so",
-        ],
-        _ => return Err("unsupported CUDA platform".to_string()),
-    };
-    // `release` is not compared: a pack outlives app updates; the engine match decides.
-    if manifest.platform != platform || manifest.files.len() != expected.len() {
-        return Err("CUDA manifest platform or file set mismatch".to_string());
-    }
-    for (file, name) in manifest.files.iter().zip(expected) {
-        // Exact basenames also reject separators, ADS, prefixes, reserved names,
-        // duplicate modules and an unsafe preload order on every platform.
-        if file.name != name
-            || file.asset != format!("cuda-{platform}-{name}.gz")
-            || file.size == 0
-            || file.size > MAX_LIBRARY_BYTES
-            || file.unpacked_size == 0
-            || file.unpacked_size > MAX_LIBRARY_BYTES
-            || file.sha256.len() != 64
-            || !file
-                .sha256
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-        {
-            return Err(format!("invalid CUDA library entry: {}", file.name));
-        }
-    }
-    Ok(())
-}
-
-fn is_link(metadata: &std::fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_attributes() & 0x400 != 0
-    }
-    #[cfg(not(windows))]
-    {
-        metadata.is_symlink()
-    }
-}
-
-fn safe_directory(dir: &Path) -> Result<(), String> {
-    match std::fs::symlink_metadata(dir) {
-        Ok(m) if !m.is_dir() || is_link(&m) => {
-            Err(format!("unsafe CUDA directory: {}", dir.display()))
-        }
-        Ok(_) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-fn confined_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
-    safe_directory(dir)?;
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
-        || name.starts_with('.')
-        || name.ends_with('.')
-        || name.contains("..")
-    {
-        return Err("unsafe CUDA filename".to_string());
-    }
-    let path = dir.join(name);
-    match std::fs::symlink_metadata(&path) {
-        Ok(m) if !m.is_file() || is_link(&m) => {
-            Err(format!("unsafe CUDA file: {}", path.display()))
-        }
-        Ok(_) => Ok(path),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-fn read_manifest(dir: &Path) -> Option<Manifest> {
-    let read = |name: &str| {
-        let path = confined_file(dir, name).ok()?;
-        let file = File::open(path).ok()?;
-        if file.metadata().ok()?.len() > MAX_MANIFEST_BYTES {
-            return None;
-        }
-        let mut bytes = Vec::new();
-        file.take(MAX_MANIFEST_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        Some(bytes)
-    };
-    authenticated_manifest(&read(MANIFEST)?, &read(SIGNATURE)?).ok()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct FileStamp {
-    name: String,
-    size: u64,
-    modified_nanos: u128,
-}
-
-/// The stamp of every manifest file as it is now; `None` if one is unreadable.
-fn current_stamps(dir: &Path, manifest: &Manifest) -> Option<Vec<FileStamp>> {
-    manifest
-        .files
-        .iter()
-        .map(|file| {
-            let metadata = confined_file(dir, &file.name).ok()?.metadata().ok()?;
-            let modified = metadata
-                .modified()
-                .ok()?
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()?;
-            Some(FileStamp {
-                name: file.name.clone(),
-                size: metadata.len(),
-                modified_nanos: modified.as_nanos(),
-            })
-        })
-        .collect()
-}
-
-fn read_stamps(dir: &Path) -> Vec<FileStamp> {
-    confined_file(dir, STAMPS)
-        .ok()
-        .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-fn write_stamps(dir: &Path, stamps: &[FileStamp]) -> std::io::Result<()> {
-    let path = confined_file(dir, STAMPS).map_err(std::io::Error::other)?;
-    std::fs::write(path, serde_json::to_vec(stamps)?)
-}
-
-/// Record the current state of a pack that just passed a full check.
-fn stamp_pack(dir: &Path, manifest: &Manifest) -> std::io::Result<()> {
-    let stamps = current_stamps(dir, manifest)
-        .ok_or_else(|| std::io::Error::other("CUDA pack file unreadable"))?;
-    write_stamps(dir, &stamps)
-}
-
-/// Check a pack on disk, hashing only the files that changed since their last
-/// full check, and refresh the stamps when it passes.
-fn verify_installed(dir: &Path, manifest: &Manifest) -> bool {
-    let Some(now) = current_stamps(dir, manifest) else {
-        return false;
-    };
-    let known = read_stamps(dir);
-    let trusted: Vec<FileStamp> = now
-        .iter()
-        .filter(|stamp| known.contains(stamp))
-        .cloned()
-        .collect();
-    if !files_verified(dir, manifest, &trusted) {
-        return false;
-    }
-    if known != now {
-        if let Err(e) = write_stamps(dir, &now) {
-            log::warn!("CUDA pack: could not save its verification stamps: {e}");
-        }
-    }
-    true
-}
-
-/// Whether the pack holds exactly the manifest's files, each the right size and
-/// hash. Files matching a `trusted` stamp skip the hash.
-fn files_verified(dir: &Path, manifest: &Manifest, trusted: &[FileStamp]) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    if !entries.into_iter().all(|entry| {
-        entry.is_ok_and(|entry| {
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
-                return false;
-            };
-            matches!(name, MANIFEST | SIGNATURE | STAMPS | REMOVE_MARKER)
-                || manifest.files.iter().any(|file| file.name == name)
-        })
-    }) {
-        return false;
-    }
-    manifest.files.iter().all(|file| {
-        confined_file(dir, &file.name).is_ok_and(|path| {
-            path.metadata().is_ok_and(|m| m.len() == file.unpacked_size)
-                && (trusted.iter().any(|stamp| stamp.name == file.name)
-                    || verified(&path, &file.sha256))
-        })
-    })
-}
-
-fn matches_engine(manifest: &Manifest) -> bool {
-    manifest.engine == transcribe_cpp::version()
-}
-
-/// Gunzip `gz` into `dest`, keeping it only if it matches `sha256`.
-/// Fully downloaded by an interrupted run. Unpacking rechecks it and deletes a
-/// bad one, so it is refetched.
-fn archive_complete(gz: &Path, size: u64) -> bool {
-    std::fs::metadata(gz).is_ok_and(|m| m.is_file() && m.len() == size)
-}
-
-fn unpack(gz: &Path, dest: &Path, sha256: &str, size: u64) -> Result<(), String> {
-    let parent = dest.parent().ok_or("CUDA destination has no parent")?;
-    let name = dest
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or("bad CUDA filename")?;
-    let dest = confined_file(parent, name)?;
-    let tmp = confined_file(parent, &format!("{name}.tmp"))?;
-    let result = gunzip_hashed(gz, &tmp, size);
-    let _ = std::fs::remove_file(gz);
-
-    match result {
-        Ok(hash) if hash == sha256 => std::fs::rename(&tmp, dest).map_err(|e| describe_io(&e)),
-        Ok(_) => {
-            let _ = std::fs::remove_file(&tmp);
-            log::warn!("checksum mismatch for {}", dest.display());
-            Err("A downloaded CUDA file was damaged. Try again.".to_string())
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
-            log::warn!("unpacking {} failed: {e}", gz.display());
-            Err(describe_io(&e))
-        }
-    }
-}
-
-fn gunzip_hashed(gz: &Path, out: &Path, size: u64) -> std::io::Result<String> {
-    let reader = flate2::read::GzDecoder::new(BufReader::new(File::open(gz)?));
-    let mut writer = BufWriter::new(File::create(out)?);
-    let hash = copy_hashed(reader.take(size + 1), &mut writer)?;
-    if writer.get_ref().metadata()?.len() > size {
-        return Err(std::io::Error::other("CUDA library exceeds size limit"));
-    }
-    writer.flush()?;
-    if writer.get_ref().metadata()?.len() != size {
-        return Err(std::io::Error::other("CUDA library size mismatch"));
-    }
-    Ok(hash)
-}
-
-/// A file left by an interrupted download, already complete and intact.
-fn verified(path: &Path, sha256: &str) -> bool {
-    File::open(path)
-        .and_then(|f| copy_hashed(BufReader::new(f), std::io::sink()))
-        .is_ok_and(|hash| hash == sha256)
-}
-
-/// Copy `reader` into `writer`, returning the hex SHA-256 of the bytes.
-fn copy_hashed(mut reader: impl Read, mut writer: impl Write) -> std::io::Result<String> {
-    use sha2::{Digest, Sha256};
-    use std::fmt::Write as _;
-
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0; 1 << 20];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-        writer.write_all(&buf[..n])?;
-    }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        }))
-}
-
-/// Load a library for the life of the process.
-fn preload(path: &Path) -> Result<(), String> {
-    // SAFETY: the CUDA runtime libraries run no initialisers with preconditions.
-    #[cfg(unix)]
-    let library = unsafe {
-        use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_NOW};
-        Library::open(Some(path), RTLD_NOW | RTLD_GLOBAL)
-    };
-    #[cfg(not(unix))]
-    let library = unsafe { libloading::Library::new(path) };
-
-    std::mem::forget(library.map_err(|e| e.to_string())?);
-    Ok(())
-}
-
 #[cfg(test)]
-#[path = "../../tests/unit/models/cuda.rs"]
+#[path = "../../../tests/unit/models/cuda/mod.rs"]
 mod tests;

@@ -29,7 +29,13 @@ fn strip_artifacts_only_strips_a_leading_think_block() {
 async fn format_transcript_short_circuits_on_empty_input() {
     // Empty/whitespace input must return empty WITHOUT making an HTTP call,
     // so a blank dictation never hits the network or a misconfigured endpoint.
-    let cfg = FormatConfig::default();
+    let cfg = FormatConfig {
+        enabled: false,
+        provider: "ollama".to_string(),
+        base_url: String::new(),
+        model: String::new(),
+        api_key: String::new(),
+    };
     assert_eq!(format_transcript(&cfg, "   ", None).await.unwrap(), "");
     assert_eq!(format_transcript(&cfg, "", None).await.unwrap(), "");
 }

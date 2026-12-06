@@ -15,8 +15,19 @@ use tokio_util::sync::CancellationToken;
 use crate::models::catalog::{self, ModelEntry};
 use crate::models::library::Downloads;
 
-/// Error string the caller matches on to detect a user-initiated cancel.
-pub const CANCELLED: &str = "download_cancelled";
+/// Why a download ended without a file: the user cancelled it, or it failed
+/// with a message fit to show.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DownloadError {
+    Cancelled,
+    Failed(String),
+}
+
+impl From<String> for DownloadError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
 
 const LOCK_FILE: &str = ".downloads.lock";
 
@@ -32,14 +43,12 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Download `entry` into `models_dir`, recording progress on its entry.
-/// Returns `Err(CANCELLED)` on user cancel so the caller can tell it from a
-/// genuine failure.
 pub async fn download_model(
     models_dir: &Path,
     entry: &ModelEntry,
     downloads: &Downloads,
     cancel: CancellationToken,
-) -> Result<(), String> {
+) -> Result<(), DownloadError> {
     let dest = models_dir.join(&entry.filename);
     if dest.exists() {
         return Ok(());
@@ -55,18 +64,17 @@ pub async fn download_model(
 
 /// Download `url` to `dest`, calling `on_progress` with each new percentage.
 /// `size` is the exact expected length; anything longer is refused.
-/// Returns `Err(CANCELLED)` on cancel.
 pub async fn download_file(
     url: &str,
     dest: &Path,
     cancel: &CancellationToken,
     size: u64,
     mut on_progress: impl FnMut(u8),
-) -> Result<(), String> {
+) -> Result<(), DownloadError> {
     let part = dest.with_extension("part");
 
     if cancel.is_cancelled() {
-        return Err(CANCELLED.to_string());
+        return Err(DownloadError::Cancelled);
     }
     let mut have = tokio::fs::metadata(&part).await.map_or(0, |m| m.len());
     if have > size {
@@ -80,20 +88,20 @@ pub async fn download_file(
         ensure_free_space(dest, size - have)?;
         for attempt in 1..=MAX_ATTEMPTS {
             if cancel.is_cancelled() {
-                return Err(CANCELLED.to_string());
+                return Err(DownloadError::Cancelled);
             }
 
             match transfer(url, &part, cancel, size, &mut on_progress).await {
                 Ok(()) => break,
                 // Keep the .part file: the bytes let a later attempt, or the next
                 // launch, resume.
-                Err(e) if e == CANCELLED => return Err(CANCELLED.to_string()),
+                Err(e @ DownloadError::Cancelled) => return Err(e),
                 Err(e) if attempt == MAX_ATTEMPTS => return Err(e),
-                Err(_) => {
+                Err(DownloadError::Failed(_)) => {
                     let backoff = RETRY_BASE_DELAY * 2u32.pow(attempt - 1);
                     // Cancelling must not sit out the whole backoff.
                     tokio::select! {
-                        () = cancel.cancelled() => return Err(CANCELLED.to_string()),
+                        () = cancel.cancelled() => return Err(DownloadError::Cancelled),
                         () = tokio::time::sleep(backoff) => {}
                     }
                 }
@@ -108,17 +116,17 @@ pub async fn download_file(
         != size
     {
         let _ = tokio::fs::remove_file(&part).await;
-        return Err("The download was incomplete. Try again.".to_string());
+        return Err("The download was incomplete. Try again.".to_string().into());
     }
 
     // A cancel landing during the last chunks must not publish the file.
     if cancel.is_cancelled() {
-        return Err(CANCELLED.to_string());
+        return Err(DownloadError::Cancelled);
     }
 
     tokio::fs::rename(&part, dest)
         .await
-        .map_err(|e| describe_io(&e))
+        .map_err(|e| describe_io(&e).into())
 }
 
 /// Shown when a response carries more bytes than the catalog says.
@@ -131,7 +139,7 @@ async fn transfer(
     cancel: &CancellationToken,
     size: u64,
     on_progress: &mut impl FnMut(u8),
-) -> Result<(), String> {
+) -> Result<(), DownloadError> {
     let client = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
@@ -147,7 +155,7 @@ async fn transfer(
 
     // A stalled server holds `send` for up to the connect + read timeouts.
     let response = tokio::select! {
-        () = cancel.cancelled() => return Err(CANCELLED.to_string()),
+        () = cancel.cancelled() => return Err(DownloadError::Cancelled),
         response = request.send() => {
             response.map_err(|e| describe_request_error(&e))?
         }
@@ -160,20 +168,24 @@ async fn transfer(
     if resuming && range_start(&response) != Some(have) {
         // Appending bytes from another offset would corrupt the file.
         let _ = tokio::fs::remove_file(part).await;
-        return Err("The download server resumed from the wrong place. Try again.".to_string());
+        return Err(
+            "The download server resumed from the wrong place. Try again."
+                .to_string()
+                .into(),
+        );
     }
     if have > 0 && !resuming {
         have = 0;
     }
     if !status.is_success() {
-        return Err(describe_status(status));
+        return Err(describe_status(status).into());
     }
 
     let total = response
         .content_length()
         .map_or(0, |len| len.saturating_add(have));
     if total > size {
-        return Err(TOO_LARGE.to_string());
+        return Err(TOO_LARGE.to_string().into());
     }
 
     let mut file = tokio::fs::OpenOptions::new()
@@ -194,7 +206,7 @@ async fn transfer(
             () = cancel.cancelled() => {
                 // Flush so the partial file stays a valid resume point.
                 let _ = file.flush().await;
-                return Err(CANCELLED.to_string());
+                return Err(DownloadError::Cancelled);
             }
             next = stream.next() => match next {
                 Some(chunk) => chunk.map_err(|e| describe_request_error(&e))?,
@@ -203,7 +215,7 @@ async fn transfer(
         };
 
         if written.saturating_add(chunk.len() as u64) > size {
-            return Err(TOO_LARGE.to_string());
+            return Err(TOO_LARGE.to_string().into());
         }
         file.write_all(&chunk).await.map_err(|e| describe_io(&e))?;
         written += chunk.len() as u64;

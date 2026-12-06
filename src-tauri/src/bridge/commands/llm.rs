@@ -46,12 +46,11 @@ pub async fn test_format_connection(app: AppHandle, draft: FormatterDraft) -> Re
     })
     .await
     .map_err(|e| ApiError::new("settings_error", e.to_string()))?;
-    let active = config.active();
-    if config.provider != "anthropic" {
-        check_base_url(&active.base_url)
+    if !config.is_anthropic() {
+        check_base_url(&config.base_url)
             .map_err(|message| ApiError::new("invalid_input", message))?;
     }
-    if active.model.trim().is_empty() {
+    if config.model.trim().is_empty() {
         return Err(ApiError::new("invalid_input", "model name is required"));
     }
     crate::text::llm::client::test_connection(&config)

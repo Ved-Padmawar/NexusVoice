@@ -334,17 +334,27 @@ async fn paste_via_clipboard(
     }
 
     tokio::task::spawn_blocking(move || {
-        let mut last = Err("no tool can send a paste chord".to_string());
-        for tool in candidates.iter().copied().filter(|t| t.available()) {
-            last = tool.send_paste_chord();
-            if last.is_ok() {
-                return last;
-            }
-        }
-        last
+        first_ok(candidates, Tool::send_paste_chord).map_err(|mut failures| {
+            failures
+                .pop()
+                .unwrap_or_else(|| "no tool can send a paste chord".to_string())
+        })
     })
     .await
     .map_err(|e| format!("paste task failed: {e}"))?
+}
+
+/// Runs `op` on each available tool until one succeeds. The errors are every
+/// failure in order, empty when no tool is available.
+fn first_ok(tools: &[Tool], op: impl Fn(Tool) -> Result<(), String>) -> Result<(), Vec<String>> {
+    let mut failures = Vec::new();
+    for tool in tools.iter().copied().filter(|t| t.available()) {
+        match op(tool) {
+            Ok(()) => return Ok(()),
+            Err(error) => failures.push(error),
+        }
+    }
+    Err(failures)
 }
 
 /// Wayland only; connecting also warms the session so the first dictation does
@@ -397,29 +407,23 @@ pub async fn type_text(app: &tauri::AppHandle, text: &str) -> Result<(), String>
 
     // Each tool spawns a process and waits, so keep it off the async runtime.
     let owned = text.to_string();
-    let spawned = tokio::task::spawn_blocking(move || {
-        let mut failures = Vec::new();
-        for tool in candidates.iter().copied().filter(|t| t.available()) {
-            match tool.type_text(&owned) {
-                Ok(()) => {
-                    log::debug!("typed transcript with {}", tool.binary());
-                    return (true, failures);
-                }
-                Err(error) => {
-                    log::warn!("{error}");
-                    failures.push(error);
-                }
+    let typed = tokio::task::spawn_blocking(move || {
+        first_ok(candidates, |tool| {
+            let result = tool.type_text(&owned);
+            match &result {
+                Ok(()) => log::debug!("typed transcript with {}", tool.binary()),
+                Err(error) => log::warn!("{error}"),
             }
-        }
-        (false, failures)
+            result
+        })
     })
     .await
     .map_err(|e| format!("injection task failed: {e}"))?;
 
-    if spawned.0 {
+    let Err(spawn_failures) = typed else {
         return Ok(());
-    }
-    failures.extend(spawned.1);
+    };
+    failures.extend(spawn_failures);
 
     Err(if failures.is_empty() {
         let names: Vec<_> = candidates.iter().map(|t| t.binary()).collect();

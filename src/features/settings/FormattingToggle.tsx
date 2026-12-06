@@ -5,6 +5,7 @@ import {
 } from '@phosphor-icons/react'
 import { commands, type Committed } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
+import { useFlash } from '../../shared/hooks'
 import { VendorMark } from '../../shared/ui/VendorMark'
 import { Button } from '../../shared/ui/Button'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
@@ -122,6 +123,20 @@ export function FormattingToggle() {
   )
 }
 
+type FormDraft = {
+  providerId: string
+  baseUrl: string
+  model: string
+  /** The saved key never comes back from the backend: typing replaces it. */
+  apiKey: string
+  keySaved: boolean
+  removeKey: boolean
+}
+
+const seedFor = (providerId: string, saved: ProfileView | undefined, baseUrl: string): FormDraft => ({
+  providerId, baseUrl, model: saved?.model ?? '', apiKey: '', keySaved: saved?.hasApiKey ?? false, removeKey: false,
+})
+
 function ProviderForm({
   initial,
   onClose,
@@ -131,38 +146,32 @@ function ProviderForm({
   onClose: () => void
   onSaved: (committed: Committed) => void
 }) {
-  const [providerId, setProviderId] = useState(initial.provider || 'ollama')
-  const seed = activeProfile(initial)
-  const [baseUrl, setBaseUrl] = useState(seed.baseUrl)
-  const [model, setModel] = useState(seed.model)
-  // The saved key never comes back from the backend: typing replaces it.
-  const [apiKey, setApiKey] = useState('')
-  const [keySaved, setKeySaved] = useState(seed.hasApiKey)
-  const [removeKey, setRemoveKey] = useState(false)
+  const [draft, setDraft] = useState(() => {
+    const seed = activeProfile(initial)
+    return seedFor(initial.provider || 'ollama', seed, seed.baseUrl)
+  })
+  const { providerId, baseUrl, model, apiKey, keySaved, removeKey } = draft
   const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState<'idle' | 'ok' | 'fail'>('idle')
+  const [testResult, flashResult, clearResult] = useFlash<'idle' | 'ok' | 'fail'>('idle', 4000)
   const [saving, setSaving] = useState(false)
-  const resultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const preset = PRESETS.find((p) => p.id === providerId) ?? PRESETS[0]
   // Anthropic pins its own endpoint, so a base URL field would mislead.
   const showBaseUrl = providerId !== 'anthropic'
 
-  useEffect(() => () => { if (resultTimerRef.current) clearTimeout(resultTimerRef.current) }, [])
-
-  const selectProvider = (id: string) => {
-    setProviderId(id)
-    setTestResult('idle')
-    // Preset URL is only a starting point for a provider never configured.
-    const saved = initial.profiles[id]
-    setBaseUrl(saved?.baseUrl || (PRESETS.find((x) => x.id === id)?.baseUrl ?? ''))
-    setModel(saved?.model ?? '')
-    setApiKey('')
-    setKeySaved(saved?.hasApiKey ?? false)
-    setRemoveKey(false)
+  const edit = (patch: Partial<FormDraft>) => {
+    setDraft((d) => ({ ...d, ...patch }))
+    clearResult()
   }
 
-  const draft = (): FormatterDraft => {
+  const selectProvider = (id: string) => {
+    // Preset URL is only a starting point for a provider never configured.
+    const saved = initial.profiles[id]
+    setDraft(seedFor(id, saved, saved?.baseUrl || (PRESETS.find((x) => x.id === id)?.baseUrl ?? '')))
+    clearResult()
+  }
+
+  const formatterDraft = (): FormatterDraft => {
     const typed = apiKey.trim()
     const key = typed !== '' ? typed : removeKey ? '' : null
     return { provider: providerId, profile: { baseUrl: baseUrl.trim(), model: model.trim(), apiKey: key } }
@@ -175,17 +184,10 @@ function ProviderForm({
   const currentDraft = useRef(draftKey)
   useEffect(() => { currentDraft.current = draftKey }, [draftKey])
 
-  // The test result shows briefly; a stale one would mislead.
-  const flashResult = (result: 'ok' | 'fail') => {
-    setTestResult(result)
-    if (resultTimerRef.current) clearTimeout(resultTimerRef.current)
-    resultTimerRef.current = setTimeout(() => setTestResult('idle'), 4000)
-  }
-
   const handleTest = async () => {
     if (!canSubmit) return
     setTesting(true)
-    setTestResult('idle')
+    clearResult()
     const tested = draftKey
     const changed = () => {
       if (currentDraft.current === tested) return false
@@ -193,7 +195,7 @@ function ProviderForm({
       return true
     }
     try {
-      await commands.testFormatConnection(draft())
+      await commands.testFormatConnection(formatterDraft())
       if (changed()) return
       flashResult('ok')
       toast.success('Connection successful')
@@ -212,7 +214,7 @@ function ProviderForm({
     setSaving(true)
     // Saving also enables formatting: an endpoint is configured to be used.
     try {
-      const committed = await commands.saveFormatEndpoint(draft())
+      const committed = await commands.saveFormatEndpoint(formatterDraft())
       toast.success('Smart formatting enabled')
       onSaved(committed)
     } catch (e) {
@@ -269,7 +271,7 @@ function ProviderForm({
               autoComplete="off"
               spellCheck={false}
               value={baseUrl}
-              onChange={(e) => { setBaseUrl(e.target.value); setTestResult('idle') }}
+              onChange={(e) => edit({ baseUrl: e.target.value })}
               placeholder={preset.baseUrl || 'http://localhost:11434/v1'}
               className="font-mono"
             />
@@ -283,7 +285,7 @@ function ProviderForm({
             autoComplete="off"
             spellCheck={false}
             value={model}
-            onChange={(e) => { setModel(e.target.value); setTestResult('idle') }}
+            onChange={(e) => edit({ model: e.target.value })}
             placeholder={preset.modelHint}
             className="font-mono"
           />
@@ -300,7 +302,7 @@ function ProviderForm({
             autoComplete="off"
             spellCheck={false}
             value={apiKey}
-            onChange={(e) => { setApiKey(e.target.value); setTestResult('idle') }}
+            onChange={(e) => edit({ apiKey: e.target.value })}
             placeholder={keySaved && !removeKey
               ? 'Saved in your system keychain - type to replace'
               : preset.needsKey ? 'sk-…' : 'Leave blank for local servers'}
@@ -309,7 +311,7 @@ function ProviderForm({
           {keySaved && !removeKey && apiKey === '' && (
             <button
               type="button"
-              onClick={() => { setRemoveKey(true); setTestResult('idle') }}
+              onClick={() => edit({ removeKey: true })}
               className="cursor-pointer self-start text-2xs text-muted hover:text-danger"
             >
               Remove saved key

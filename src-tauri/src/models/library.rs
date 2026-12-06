@@ -16,7 +16,7 @@ use crate::sync::lock_recovering;
 
 use super::cache::EngineCache;
 use super::catalog::{self, ModelEntry};
-use super::downloader::{download_model, CANCELLED};
+use super::downloader::{download_model, DownloadError};
 
 /// How many models may transfer at once. Extras wait in `Queued` rather than
 /// being refused, so the user can line several up and walk away.
@@ -412,8 +412,8 @@ impl ModelLibrary {
                         );
                     }
                 }
-                Err(e) if e == CANCELLED => cancelled(&downloads),
-                Err(error) => downloads.set_error(&id, error),
+                Err(DownloadError::Cancelled) => cancelled(&downloads),
+                Err(DownloadError::Failed(error)) => downloads.set_error(&id, error),
             }
         });
         self.downloads.committed()

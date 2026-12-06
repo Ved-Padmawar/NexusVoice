@@ -1,10 +1,46 @@
 //! Creating the pill window and keeping it above other windows.
 
-use tauri::AppHandle;
-#[cfg(windows)]
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
 
 use super::geometry;
+use crate::sync::lock_recovering;
+
+/// Bottom-centre the pill is pinned to. Re-read whenever it is back at capsule
+/// size so dragging still moves it — re-deriving on every call drifts.
+static PILL_ANCHOR: std::sync::Mutex<Option<(f64, f64)>> = std::sync::Mutex::new(None);
+
+/// Resize the pill window to one of its two shapes, keeping its bottom-centre
+/// fixed so the capsule stays put while the card grows above it.
+pub fn resize(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
+    // Windows keeps the pill at card size; see `clickthrough`.
+    if cfg!(windows) {
+        return Ok(());
+    }
+    let Some(pill) = app.get_webview_window("pill") else {
+        return Ok(());
+    };
+    let (width, height) = if expanded {
+        geometry::card_window()
+    } else {
+        geometry::capsule_window()
+    };
+    let scale = pill.scale_factor()?;
+    let pos = pill.outer_position()?.to_logical::<f64>(scale);
+    let size = pill.outer_size()?.to_logical::<f64>(scale);
+
+    let mut anchor = lock_recovering(&PILL_ANCHOR);
+    let (ax, ay) = match *anchor {
+        Some(a) if expanded => a,
+        _ => {
+            let a = (pos.x + size.width / 2.0, pos.y + size.height);
+            *anchor = Some(a);
+            a
+        }
+    };
+
+    pill.set_size(tauri::LogicalSize::new(width, height))?;
+    pill.set_position(tauri::LogicalPosition::new(ax - width / 2.0, ay - height))
+}
 
 /// Built after setup returns: two `WebView2`s initializing at once hang a first
 /// launch on Windows, and the main window's is alive by then.

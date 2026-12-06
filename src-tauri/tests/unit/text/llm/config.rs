@@ -1,31 +1,17 @@
 use super::*;
 
 fn with(provider: &str, base_url: &str, model: &str, enabled: bool) -> FormatConfig {
-    let mut profiles = HashMap::new();
-    profiles.insert(
-        provider.to_string(),
-        Profile {
-            base_url: base_url.to_string(),
-            model: model.to_string(),
-            api_key: String::new(),
-        },
-    );
     FormatConfig {
         enabled,
         provider: provider.to_string(),
-        profiles,
+        base_url: base_url.to_string(),
+        model: model.to_string(),
+        api_key: String::new(),
     }
 }
 
 fn cfg(base_url: &str, model: &str, enabled: bool) -> FormatConfig {
     with("ollama", base_url, model, enabled)
-}
-
-#[test]
-fn default_is_disabled_and_unusable() {
-    let c = FormatConfig::default();
-    assert!(!c.enabled);
-    assert!(!c.is_usable());
 }
 
 #[test]
@@ -57,54 +43,6 @@ fn is_usable_anthropic_does_not_require_base_url() {
 }
 
 #[test]
-fn switching_provider_keeps_every_profile() {
-    // The bug this shape exists to prevent: configuring one provider used to
-    // overwrite the last one's endpoint.
-    let mut c = with("lmstudio", "http://localhost:1234/v1", "phi-4", true);
-    c.profiles.insert(
-        "ollama".to_string(),
-        Profile {
-            base_url: "http://localhost:11434/v1".to_string(),
-            model: "qwen".to_string(),
-            api_key: String::new(),
-        },
-    );
-
-    c.provider = "ollama".to_string();
-    assert_eq!(c.active().model, "qwen");
-
-    c.provider = "lmstudio".to_string();
-    assert_eq!(c.active().base_url, "http://localhost:1234/v1");
-    assert_eq!(c.active().model, "phi-4");
-}
-
-#[test]
-fn active_is_empty_for_a_provider_never_configured() {
-    let mut c = cfg("http://localhost:11434/v1", "qwen", true);
-    c.provider = "openai".to_string();
-    assert_eq!(c.active().model, "");
-    assert!(!c.is_usable());
-}
-
-#[test]
-fn each_profile_keeps_its_own_api_key() {
-    let mut c = with("openai", "https://api.openai.com/v1", "gpt-4o-mini", true);
-    c.profiles.get_mut("openai").unwrap().api_key = "sk-one".to_string();
-    c.profiles.insert(
-        "openrouter".to_string(),
-        Profile {
-            base_url: "https://openrouter.ai/api/v1".to_string(),
-            model: "llama-3.1-8b".to_string(),
-            api_key: "sk-two".to_string(),
-        },
-    );
-
-    assert_eq!(c.active().api_key, "sk-one");
-    c.provider = "openrouter".to_string();
-    assert_eq!(c.active().api_key, "sk-two");
-}
-
-#[test]
 fn endpoint_inserts_v1_when_host_only() {
     // No path beyond host → insert the common /v1 prefix (LM Studio footgun).
     assert_eq!(
@@ -133,42 +71,4 @@ fn endpoint_tolerates_trailing_slash_and_whitespace() {
         cfg("  http://localhost:1234/  ", "m", true).endpoint(),
         "http://localhost:1234/v1/chat/completions"
     );
-}
-
-// ── Import ─────────────────────────────────────────────────────────────
-// Older builds wrote this shape to `format_config.json`, and every version of
-// it must import: a missing field must load, not wipe the user's setup.
-
-#[test]
-fn an_empty_config_file_loads_as_the_default() {
-    let c: FormatConfig = serde_json::from_str("{}").expect("parse");
-    assert!(!c.enabled);
-    assert_eq!(
-        c.provider, "ollama",
-        "a missing provider defaults to ollama"
-    );
-    assert!(c.profiles.is_empty());
-    assert!(!c.is_usable());
-}
-
-#[test]
-fn a_config_missing_the_profiles_map_still_loads() {
-    // Written by a build that predates per-provider profiles.
-    let c: FormatConfig = serde_json::from_str(r#"{"enabled": true}"#).expect("parse");
-    assert!(c.enabled);
-    assert!(c.profiles.is_empty());
-    assert!(!c.is_usable(), "no model means not usable");
-}
-
-#[test]
-fn a_profile_missing_its_api_key_loads_with_an_empty_key() {
-    // A blank key is the local-server case, so absent must mean empty, not fail.
-    let json = r#"{
-        "enabled": true,
-        "provider": "ollama",
-        "profiles": {"ollama": {"baseUrl": "http://localhost:11434/v1", "model": "qwen"}}
-    }"#;
-    let c: FormatConfig = serde_json::from_str(json).expect("parse");
-    assert_eq!(c.active().api_key, "");
-    assert!(c.is_usable());
 }

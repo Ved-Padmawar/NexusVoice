@@ -22,7 +22,7 @@
 //! from that thread's timer.
 
 use std::cell::RefCell;
-use std::sync::{Mutex, MutexGuard, Once};
+use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
@@ -59,6 +59,7 @@ use super::spacing::needs_space;
 use crate::bridge::events::TranscriptionWarning;
 use crate::platform::focus;
 use crate::settings::Settings;
+use crate::sync::lock_recovering;
 
 const CLASS_NAME: PCWSTR = w!("NexusVoicePaste");
 const TIMER_ID: usize = 1;
@@ -152,7 +153,7 @@ pub async fn paste(app: &AppHandle, text: &str) -> Result<(), String> {
 /// `text`, with a space in front when it would otherwise run into the word
 /// before the caret, or before our previous paste into this same `target`.
 async fn spaced(text: &str, target: isize) -> String {
-    let last_pasted_end = (*lock(&LAST_PASTE))
+    let last_pasted_end = (*lock_recovering(&LAST_PASTE))
         .filter(|&(window, _)| window == target)
         .map(|(_, end)| end);
     if needs_space(caret::before_caret().await, text, last_pasted_end) {
@@ -170,10 +171,10 @@ fn run(
     ends: Option<(isize, char)>,
     ready: tokio::sync::oneshot::Sender<Result<(), String>>,
 ) {
-    let _turn = lock(&TURN);
+    let _turn = lock_recovering(&TURN);
     // Forgotten until this paste lands: one that never did says nothing
     // about what is before the caret.
-    *lock(&LAST_PASTE) = None;
+    *lock_recovering(&LAST_PASTE) = None;
     let hwnd = match create_window() {
         Ok(hwnd) => hwnd,
         Err(e) => {
@@ -203,12 +204,6 @@ fn run(
         let _ = DestroyWindow(hwnd);
     }
     PASTE.with(|cell| cell.borrow_mut().take());
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Snapshot the clipboard, then publish the transcript in its place.
@@ -375,7 +370,7 @@ fn settle(hwnd: HWND) {
         let kept = keep_reason(paste);
         // Only a paste the target read is before its caret now.
         if kept.is_none() {
-            *lock(&LAST_PASTE) = paste.ends;
+            *lock_recovering(&LAST_PASTE) = paste.ends;
         }
         Some((
             std::mem::take(&mut paste.snapshot),

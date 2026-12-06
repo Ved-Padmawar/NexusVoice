@@ -13,7 +13,7 @@ use crate::bridge::events::{
     PillWaveform, TranscriptionPartial, TranscriptionPartialEnd, TranscriptionWarning,
 };
 use crate::models::cache::EngineCache;
-use crate::models::decode::{Route, Streamed, StreamingSession};
+use crate::models::decode::{Streamed, StreamingSession};
 use crate::models::preprocess::To16k;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
@@ -161,7 +161,7 @@ fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
             std::thread::sleep(STREAM_POLL);
         };
 
-        if Route::for_engine(&engine) != Route::Streaming {
+        if !engine.supports_streaming() {
             return;
         }
         // Marked before re-checking capture, which Cancel stops before the
@@ -178,7 +178,7 @@ fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
                 return;
             }
         };
-        log::info!("decoding via {}", Route::Streaming.as_str());
+        log::info!("decoding via streaming");
 
         // Built on the first audio: the mic sets its rate when it opens.
         let mut converter: Option<To16k> = None;
@@ -254,7 +254,7 @@ fn spawn_local_agreement(app: &AppHandle, capture: Capture, ticket: Ticket) {
             let Some(engine) = cache.loaded() else {
                 continue;
             };
-            if Route::for_engine(&engine) == Route::Streaming {
+            if engine.supports_streaming() {
                 native = true;
                 break;
             }
@@ -284,7 +284,7 @@ fn spawn_local_agreement(app: &AppHandle, capture: Capture, ticket: Ticket) {
             };
 
             if !route_logged {
-                log::info!("decoding via {}", Route::LocalAgreement.as_str());
+                log::info!("decoding via local-agreement");
                 route_logged = true;
             }
 

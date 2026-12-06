@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EventCallback, UnlistenFn } from '@tauri-apps/api/event'
 import { events } from './bindings'
 
@@ -15,6 +15,21 @@ export function useDelayedFlag(active: boolean, delayMs = 250): boolean {
     }
   }, [active, delayMs])
   return shown
+}
+
+/** A value that shows briefly: `flash` sets it and returns to `idle` after
+ *  `ms`, restarting the clock on each call. `clear` returns to `idle` at once. */
+export function useFlash<T>(idle: T, ms: number): [value: T, flash: (value: T) => void, clear: () => void] {
+  const [value, setValue] = useState(idle)
+  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timerRef.current), [])
+  const flash = useCallback((next: T) => {
+    setValue(next)
+    clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => setValue(idle), ms)
+  }, [idle, ms])
+  const clear = useCallback(() => setValue(idle), [idle])
+  return [value, flash, clear]
 }
 
 type BackendEvent<T> = {

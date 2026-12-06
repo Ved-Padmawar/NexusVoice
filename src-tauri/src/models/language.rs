@@ -19,6 +19,16 @@ pub fn primary_of(code: &str) -> &str {
     code.split(['-', '_']).next().unwrap_or(code)
 }
 
+/// Whether `model` can decode `code`; the two sentinels work on every model.
+pub fn model_covers(model: &ModelEntry, code: &str) -> bool {
+    code == AUTO
+        || code == DEFAULT
+        || model
+            .languages
+            .iter()
+            .any(|offered| offered == code || primary_of(offered) == code)
+}
+
 /// The locale shown for [`DEFAULT`] when a model offers regions only.
 const DEFAULT_LOCALE: &str = "en-US";
 
