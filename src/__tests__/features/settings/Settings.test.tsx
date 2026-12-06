@@ -128,18 +128,12 @@ describe('HotkeySection', () => {
     expect(mockInvoke).toHaveBeenCalledWith('resume_hotkeys')
   })
 
-  it('cancels and clears pressed keys', async () => {
+  it('cancels by clearing pressed keys and binding the hotkeys again', async () => {
     await renderSettings()
     fireEvent.click(recordingRecorder())
     fireEvent.keyDown(window, { key: 'Control', code: 'ControlLeft' })
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }))
     expect(screen.getAllByText(/click to set/i).length).toBeGreaterThan(0)
-  })
-
-  it('binds the hotkeys again when editing is cancelled', async () => {
-    await renderSettings()
-    fireEvent.click(recordingRecorder())
-    fireEvent.click(screen.getByRole('button', { name: /cancel/i }))
     expect(mockInvoke).toHaveBeenCalledWith('resume_hotkeys')
   })
 
@@ -206,6 +200,22 @@ describe('HotkeySection', () => {
 
     await waitFor(() => expect(mockInvoke).toHaveBeenCalledWith('resume_hotkeys'))
     await waitFor(() => expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument())
+  })
+
+  it('drops a captured but unsaved hotkey when another one is clicked', async () => {
+    await respond({ pushToTalk: 'Ctrl+A', dictation: 'Ctrl+Q', dictationCommit: null })
+    await renderSettings()
+    fireEvent.click(await screen.findByRole('button', { name: /change recording hotkey/i }))
+    fireEvent.keyDown(window, { key: 'Control', code: 'ControlLeft' })
+    fireEvent.keyDown(window, { key: 'B', code: 'KeyB' })
+    fireEvent.keyUp(window, { key: 'B', code: 'KeyB' })
+
+    const dictation = screen.getByRole('button', { name: /click to record dictation hotkey/i })
+    fireEvent.mouseDown(dictation)
+    fireEvent.click(dictation)
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /save/i })).toHaveLength(1))
+    expect(screen.queryByText('B')).not.toBeInTheDocument()
   })
 
   describe('closing the page while a save is pending', () => {

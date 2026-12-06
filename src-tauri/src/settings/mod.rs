@@ -309,23 +309,20 @@ impl Settings {
     /// language change cannot land between the decision and its commit.
     pub fn select_model(&self, entry: Option<&ModelEntry>) -> std::io::Result<(Committed, bool)> {
         let mut reset = false;
-        let committed =
-            self.update(|saved| {
-                let changed = entry.is_some_and(|entry| saved.active_model().id != entry.id);
-                saved.file.model = entry.map(|entry| entry.id.clone());
-                if changed
-                    && saved.file.language.as_deref().is_some_and(|code| {
-                        code != language::AUTO
-                            && code != language::DEFAULT
-                            && !saved.active_model().languages.iter().any(|offered| {
-                                offered == code || language::primary_of(offered) == code
-                            })
-                    })
-                {
-                    saved.file.language = Some(language::DEFAULT.to_owned());
-                    reset = true;
-                }
-            })?;
+        let committed = self.update(|saved| {
+            let changed = entry.is_some_and(|entry| saved.active_model().id != entry.id);
+            saved.file.model = entry.map(|entry| entry.id.clone());
+            if changed
+                && saved
+                    .file
+                    .language
+                    .as_deref()
+                    .is_some_and(|code| !language::model_covers(saved.active_model(), code))
+            {
+                saved.file.language = Some(language::DEFAULT.to_owned());
+                reset = true;
+            }
+        })?;
         Ok((committed, reset))
     }
 

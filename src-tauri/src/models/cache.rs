@@ -293,7 +293,7 @@ impl EngineCache {
             };
             let canceller = Canceller::default();
             let mark = canceller.mark();
-            TranscriptionEngine::new(&models_dir, &app_data_dir, Some(&model.id), canceller, mark)
+            TranscriptionEngine::new(&models_dir, &app_data_dir, model, canceller, mark)
         })
         .await
         .map_err(|e| {

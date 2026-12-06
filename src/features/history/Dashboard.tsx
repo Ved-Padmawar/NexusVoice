@@ -1,14 +1,13 @@
-import { Fragment, memo, useState, useRef, useEffect, useCallback, useMemo, type CSSProperties, type RefObject } from 'react'
+import { Fragment, memo, useState, useRef, useEffect, useCallback, useMemo, type RefObject } from 'react'
 import {
   BracketsCurlyIcon,
-  ArrowsClockwiseIcon, ExportIcon, FileAudioIcon, FileTextIcon, KeyboardIcon, MagnifyingGlassIcon, MicrophoneIcon,
-  PushPinIcon, TrashIcon, WarningCircleIcon, WaveformIcon, XIcon,
+  ExportIcon, FileAudioIcon, FileTextIcon, KeyboardIcon, MagnifyingGlassIcon, MicrophoneIcon,
+  PushPinIcon, TrashIcon, WarningCircleIcon, WaveformIcon,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { commands, type ExportFormat, type JobSnapshot } from '../../shared/bindings'
+import { commands, type ExportFormat } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import {
-  useDailyWords,
   useHistoryFeed,
   useStats,
   hiddenForUndo,
@@ -28,15 +27,11 @@ import { SectionState } from '../../shared/ui/SectionState'
 import { AudioPlayer } from './AudioPlayer'
 import { ImportControls } from './ImportFlow'
 import { FilterChip, FilterDropdown, ToolbarButton } from './HistoryFilters'
-import { cancelJob, useHasJob, useJob, useJobs } from './jobs'
+import { useHasJob } from './jobs'
+import { HiddenJobs, RowJob } from './JobControls'
 import { ACTION_BUTTON, PinButton, RetranscribeButton } from './RowActions'
+import { StatsHero } from './StatsHero'
 import type { Transcript } from '../../shared/types'
-
-const TYPING_WPM = 40
-
-function HeroSkeleton() {
-  return <div className="h-64 animate-pulse rounded-2xl bg-panel ring-1 ring-inset ring-line-soft" />
-}
 
 function FeedSkeleton() {
   return (
@@ -195,79 +190,6 @@ const ROW = "group relative grid grid-cols-[84px_minmax(0,1fr)_124px] gap-x-5 py
 
 const NONE_SHOWN: ReadonlySet<number> = new Set()
 
-const jobStatus = (job: JobSnapshot) => {
-  if (job.queued) return `Waiting · ${job.model}`
-  if (job.paused) return 'Paused · dictation goes first'
-  return `${job.model} · ${Math.floor(job.progress * 100)}%`
-}
-
-/** A job's progress, status and Cancel, one line tall. */
-function JobControls({ job, className }: { job: JobSnapshot; className?: string }) {
-  return (
-    <span className={cn('flex min-w-0 items-center gap-2.5 text-xs text-muted tabular-nums', className)}>
-      <span className="relative h-1 min-w-12 max-w-48 flex-1 overflow-hidden rounded-full bg-line-soft">
-        <span className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${job.progress * 100}%` }} />
-      </span>
-      <span className="min-w-0 truncate">{jobStatus(job)}</span>
-      <button type="button" onClick={() => void cancelJob(job.transcriptId)} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 font-semibold text-fg-2 hover:bg-surface-hover hover:text-fg">
-        <XIcon size={11} weight="bold" />Cancel
-      </button>
-    </span>
-  )
-}
-
-/** A row's own job. Its own component, so only it wakes for progress. */
-function RowJob({ id }: { id: number }) {
-  const job = useJob(id)
-  if (!job) return null
-  return (
-    <>
-      <span className="h-3.5 w-px shrink-0 bg-line-soft" />
-      <JobControls job={job} className="flex-1" />
-    </>
-  )
-}
-
-/** Jobs whose rows a search, filter or feed error hides, so their Cancel is
- *  never out of reach. Shows nothing while every job's row is in the feed. */
-function HiddenJobs({ shown }: { shown: ReadonlySet<number> }) {
-  const jobs = useJobs()
-  const hidden = jobs.filter(job => !shown.has(job.transcriptId))
-  return hidden.length > 0 ? <HiddenJobsChip jobs={hidden} /> : null
-}
-
-function HiddenJobsChip({ jobs }: { jobs: JobSnapshot[] }) {
-  const anchorRef = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <button
-        ref={anchorRef}
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(o => !o)}
-        className="flex h-6.5 cursor-pointer items-center gap-1.5 rounded-full bg-panel px-2.5 text-xs font-semibold text-fg-2 ring-1 ring-inset ring-line-soft transition-shadow hover:ring-line aria-expanded:ring-line"
-      >
-        <ArrowsClockwiseIcon size={12} weight="bold" />
-        {plural(jobs.length, 'transcription')} running
-      </button>
-      <Popover open={open} onOpenChange={setOpen} anchorRef={anchorRef} placement="bottom-start" className="w-md">
-        <ul className="py-1">
-          {jobs.map(job => (
-            <li key={job.transcriptId} className="flex h-10 items-center gap-3 pr-2 pl-3.5">
-              {job.kind === 'import'
-                ? <FileAudioIcon size={14} weight="duotone" className="shrink-0 text-fg-2" />
-                : <ArrowsClockwiseIcon size={14} className="shrink-0 text-fg-2" />}
-              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-fg-2">{job.label}</span>
-              <JobControls job={job} className="w-72 shrink-0" />
-            </li>
-          ))}
-        </ul>
-      </Popover>
-    </>
-  )
-}
-
 const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Transcript; onDelete: (id: number) => void }) {
   const { clock, meridiem } = splitClock(parseSqliteDate(item.createdAt))
   // A pending import is busy before its job shows in the list too.
@@ -337,42 +259,6 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
   )
 })
 
-const statLabel = 'text-xs text-muted'
-const statValue = 'text-xl font-semibold tracking-tight text-fg tabular-nums'
-
-const WAVE_DAYS = 60
-const waveTipFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-const waveAxisFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-
-/** The last 60 days drawn as a voice: one bar per day, scaled to the busiest. */
-const DayWave = memo(function DayWave() {
-  const { data } = useDailyWords(WAVE_DAYS)
-  if (!data) return <div className="h-33.5" />
-  const peak = Math.max(1, ...data.map(d => d.words))
-  return (
-    <div className="px-8 pt-6 pb-5">
-      <div className="daywave flex h-20 items-stretch gap-0.75" role="img" aria-label={`Words per day, last ${WAVE_DAYS} days`}>
-        {data.map(({ day, words }, i) => (
-          <span
-            key={day.getTime()}
-            data-tip={`${waveTipFmt.format(day)}\n${plural(words, 'word')}`}
-            data-tip-align={i < 6 ? 'start' : i >= WAVE_DAYS - 6 ? 'end' : undefined}
-            data-today={i === WAVE_DAYS - 1 || undefined}
-            style={{ '--v': words / peak, '--i': i } as CSSProperties}
-          >
-            <i />
-          </span>
-        ))}
-      </div>
-      <div className="mt-2 flex justify-between text-2xs text-muted tabular-nums">
-        <span>{waveAxisFmt.format(data[0].day)}</span>
-        <span>{waveAxisFmt.format(data[WAVE_DAYS / 2].day)}</span>
-        <span className="font-semibold text-accent-ink">Today</span>
-      </div>
-    </div>
-  )
-})
-
 type EmptyFeedProps = { searching: boolean; narrowed: boolean; hotkey: string | null; onClearFilters: () => void }
 
 /** The empty feed says why it is empty: a search, a filter, or no dictations yet. */
@@ -422,7 +308,13 @@ export function Dashboard() {
   const { groups, boundaryId, seen } = useMemo(() => {
     const rows = active.data?.pages.flatMap(page => page.rows) ?? []
     const seen = new Set<number>()
-    const unique = rows.filter(row => !seen.has(row.id) && seen.add(row.id))
+    const unique: Transcript[] = []
+    for (const row of rows) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id)
+        unique.push(row)
+      }
+    }
     return { groups: groupByDay(unique), boundaryId: wholeFeed ? audioBoundary(unique, keep, hasNextPage) : null, seen }
   }, [active.data, keep, wholeFeed, hasNextPage])
   // A feed error shows its message instead of the rows.
@@ -444,12 +336,6 @@ export function Dashboard() {
 
   useEffect(() => () => observerRef.current?.disconnect(), [])
 
-  const s = stats.data
-  const savedSeconds = s ? Math.max(0, Math.round((s.totalWords / TYPING_WPM) * 60 - s.speakingTimeSeconds)) : 0
-  const hours = Math.floor(savedSeconds / 3600)
-  const minutes = Math.floor((savedSeconds % 3600) / 60)
-  const dash = (v: string | undefined) => v ?? '—'
-
   return (
     <div data-no-topbar-fade className="page-scroll min-h-0 overflow-y-auto overscroll-none px-7 pb-8 before:block before:h-3 before:content-['']">
       {missingHotkey && (
@@ -462,62 +348,7 @@ export function Dashboard() {
         </div>
       )}
 
-      {!bothFailed && (
-        <SectionState status={stats.status} error={stats.error?.message} onRetry={stats.refetch} skeleton={<HeroSkeleton />} hasData={s != null}>
-          <section className="relative isolate overflow-hidden rounded-2xl bg-panel ring-1 ring-inset ring-line-soft">
-            <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(70%_120%_at_100%_0%,var(--accent-soft),transparent_60%),radial-gradient(50%_90%_at_0%_100%,var(--accent-2-soft),transparent_70%)]" />
-            <div className="flex items-stretch justify-between gap-8 px-8 pt-7">
-              <div>
-                <p className="text-[13px] font-medium text-fg-2">You skipped typing for</p>
-                <p
-                  className="mt-2 flex items-baseline gap-1 text-display font-bold tracking-tighter text-fg tabular-nums"
-                  aria-label={s ? `${hours} hours ${minutes} minutes` : undefined}
-                >
-                  {s ? (
-                    <>
-                      <span className="count" style={{ '--to': hours } as CSSProperties} />
-                      <span className="mr-3 text-2xl font-semibold tracking-tight text-muted">h</span>
-                      <span className="count" style={{ '--to': minutes } as CSSProperties} />
-                      <span className="text-2xl font-semibold tracking-tight text-muted">m</span>
-                    </>
-                  ) : '—'}
-                </p>
-                {s && (
-                  <p className="mt-3 max-w-[46ch] text-sm text-muted text-pretty">
-                    {s.totalWords.toLocaleString()} words at a {TYPING_WPM} wpm typing pace, minus the {fmtTime(s.speakingTimeSeconds)} you spent saying them.
-                  </p>
-                )}
-              </div>
-              <div className="flex shrink-0 flex-col items-end justify-between gap-5">
-              {keys && (
-                <p className="flex items-center gap-1.5 text-xs text-muted">Hold <HotkeyKeys keys={keys.split('+')} /> anywhere to dictate</p>
-              )}
-              <dl className="grid grid-cols-2 gap-x-9 gap-y-4 pb-1">
-                <div><dt className={statLabel}>Words</dt><dd className={statValue}>{dash(s?.totalWords.toLocaleString())}</dd></div>
-                <div><dt className={statLabel}>Speaking</dt><dd className={statValue}>{dash(s && fmtTime(s.speakingTimeSeconds))}</dd></div>
-                <div><dt className={statLabel}>Dictations</dt><dd className={statValue}>{dash(s?.totalSessions.toLocaleString())}</dd></div>
-                <div>
-                  <dt className={statLabel}>Pace</dt>
-                  <dd className={cn(statValue, 'flex items-center gap-2')}>
-                    {dash(s && String(s.avgPaceWpm))}
-                    {s && (
-                      <>
-                        <svg viewBox="0 0 20 20" className="size-4 -rotate-90" aria-hidden="true">
-                          <circle cx="10" cy="10" r="8" fill="none" stroke="var(--border)" strokeWidth="3" />
-                          <circle className="ring-fill" cx="10" cy="10" r="8" fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" pathLength="100" strokeDasharray={`${Math.min(100, s.avgPaceWpm / 2)} 100`} />
-                        </svg>
-                        <span className="text-xs font-medium text-muted">wpm</span>
-                      </>
-                    )}
-                  </dd>
-                </div>
-              </dl>
-              </div>
-            </div>
-            <DayWave />
-          </section>
-        </SectionState>
-      )}
+      {!bothFailed && <StatsHero stats={stats} keys={keys} />}
 
       <div className="mt-7">
         {/* The scroll box has no top padding (a spacer above stands in): sticky

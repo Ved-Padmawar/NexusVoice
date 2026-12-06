@@ -43,7 +43,6 @@ fn is_stopword(word: &str) -> bool {
 pub struct CorrectionResult {
     pub term: String,
     pub replacement: String,
-    pub distance: usize,
     pub exact: bool,
 }
 
@@ -56,11 +55,10 @@ struct Keyed {
 }
 
 impl Keyed {
-    fn result(&self, distance: usize, exact: bool) -> CorrectionResult {
+    fn result(&self, exact: bool) -> CorrectionResult {
         CorrectionResult {
             term: self.entry.term.clone(),
             replacement: self.entry.replacement.clone(),
-            distance,
             exact,
         }
     }
@@ -226,56 +224,49 @@ impl DictionaryCorrectionEngine {
         self.entries
             .iter()
             .find(|k| k.key == lower)
-            .map(|k| k.result(0, true))
+            .map(|k| k.result(true))
     }
 
     pub fn correct(&self, input: &str) -> Option<CorrectionResult> {
+        // Skip tokens with digits ("v2", "mp3", "gpt4") and all-uppercase ones
+        // of 2+ chars, which are already acronyms.
+        if input.chars().any(|c| c.is_ascii_digit())
+            || (input.len() >= 2 && input.chars().all(char::is_uppercase))
+        {
+            return None;
+        }
         let lower = input.to_lowercase();
-
-        // 1. Skip tokens with digits (e.g. "v2", "mp3", "gpt4")
-        if input.chars().any(|c| c.is_ascii_digit()) {
-            return None;
-        }
-
-        // 2. Skip all-uppercase tokens ≥2 chars — already an acronym
-        if input.len() >= 2 && input.chars().all(char::is_uppercase) {
-            return None;
-        }
-
-        // 3. Exact match (case-insensitive, any length)
         if let Some(exact) = self.exact(&lower) {
             return Some(exact);
         }
-
-        // 4. Skip stopwords — never fuzzy-correct common English words
-        if is_stopword(&lower) {
+        // Never fuzzy-correct common English words or very short ones.
+        if is_stopword(&lower) || lower.len() < 4 {
             return None;
         }
+        self.fuzzy(&lower).or_else(|| self.phonetic(&lower))
+    }
 
-        // 5. Min length guard — no fuzzy on very short words
-        if lower.len() < 4 {
-            return None;
-        }
-
-        // 6. Ratio-based max distance: min(2, floor(len * 0.35))
-        //    len4→1, len5→1, len6→2, len7→2, len8→2, ...
+    /// The one entry within a length-scaled edit distance, if it is a clear
+    /// winner; `lower` must already be lowercase.
+    fn fuzzy(&self, lower: &str) -> Option<CorrectionResult> {
+        // min(2, floor(len * 0.35)): len4→1, len5→1, len6→2, len7→2, len8→2, ...
         #[allow(
             clippy::cast_precision_loss,
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss
         )]
         let max_dist = 2.min((lower.len() as f32 * 0.35) as usize);
+        let first = lower.chars().next();
 
         let mut best: Option<(usize, &Keyed)> = None;
         let mut second_best_dist = usize::MAX;
 
         for keyed in &self.entries {
-            // 7. First-letter constraint
-            if keyed.key.chars().next() != lower.chars().next() {
+            if keyed.key.chars().next() != first {
                 continue;
             }
 
-            let dist = strsim::levenshtein(&lower, &keyed.key);
+            let dist = strsim::levenshtein(lower, &keyed.key);
             if dist > max_dist {
                 continue;
             }
@@ -293,50 +284,35 @@ impl DictionaryCorrectionEngine {
             }
         }
 
-        // 8. Ambiguity check — only apply if clear winner
-        if let Some((best_dist, keyed)) = best {
-            if best_dist + 1 < second_best_dist {
-                return Some(keyed.result(best_dist, false));
-            }
-        }
+        let (best_dist, keyed) = best?;
+        (best_dist + 1 < second_best_dist).then(|| keyed.result(false))
+    }
 
-        // 9. Sound-alike fallback ("neksus" → "nexus"), unambiguous matches only.
-        //    ASCII (the encoder panics on other scripts), 5+ letters ("tory" ≠ "tauri").
+    /// Sound-alike fallback ("neksus" → "nexus"), unambiguous matches only.
+    /// ASCII (the encoder panics on other scripts), 5+ letters ("tory" ≠ "tauri").
+    fn phonetic(&self, lower: &str) -> Option<CorrectionResult> {
         if !lower.is_ascii() || lower.len() < 5 {
             return None;
         }
         let dm = DoubleMetaphone::default();
-        let input_codes = dm.double_metaphone(&lower);
+        let input_codes = dm.double_metaphone(lower);
         let ip = input_codes.primary();
         let ia = input_codes.alternate();
-        if !ip.is_empty() {
-            let mut phonetic_match: Option<&Keyed> = None;
-            let mut phonetic_ambiguous = false;
-            for keyed in &self.entries {
-                if !keyed.key.is_ascii() || keyed.key.chars().next() != lower.chars().next() {
-                    continue;
-                }
-                let entry_codes = dm.double_metaphone(&keyed.key);
-                let ep = entry_codes.primary();
-                let ea = entry_codes.alternate();
-                let matches = ep == ip || ea == ip || ep == ia || ea == ia;
-                if matches {
-                    if phonetic_match.is_some() {
-                        phonetic_ambiguous = true;
-                        break;
-                    }
-                    phonetic_match = Some(keyed);
-                }
-            }
-            if !phonetic_ambiguous {
-                if let Some(keyed) = phonetic_match {
-                    // Phonetic match — no edit distance.
-                    return Some(keyed.result(usize::MAX, false));
-                }
-            }
+        if ip.is_empty() {
+            return None;
         }
-
-        None
+        let first = lower.chars().next();
+        let mut matches = self.entries.iter().filter(|keyed| {
+            if !keyed.key.is_ascii() || keyed.key.chars().next() != first {
+                return false;
+            }
+            let entry_codes = dm.double_metaphone(&keyed.key);
+            let ep = entry_codes.primary();
+            let ea = entry_codes.alternate();
+            ep == ip || ea == ip || ep == ia || ea == ia
+        });
+        let keyed = matches.next()?;
+        matches.next().is_none().then(|| keyed.result(false))
     }
 }
 

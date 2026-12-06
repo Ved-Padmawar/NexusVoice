@@ -13,32 +13,3 @@ pub mod streaming;
 
 pub use local_agreement::{contains_speech, finalize, FinalText, StreamingSession};
 pub use streaming::{StreamSession, Streamed};
-
-use crate::models::TranscriptionEngine;
-
-/// Which decode path a recording will use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Route {
-    /// Growing-window re-decode with LocalAgreement-2 confirmation.
-    LocalAgreement,
-    /// The model's own incremental session.
-    Streaming,
-}
-
-impl Route {
-    /// Choose the path for a loaded engine.
-    pub fn for_engine(engine: &TranscriptionEngine) -> Self {
-        if engine.supports_streaming() {
-            Self::Streaming
-        } else {
-            Self::LocalAgreement
-        }
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::LocalAgreement => "local-agreement",
-            Self::Streaming => "streaming",
-        }
-    }
-}

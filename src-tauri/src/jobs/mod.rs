@@ -196,15 +196,6 @@ pub struct Jobs {
     list: Store<JobList>,
 }
 
-/// A job found nothing to do, or could not finish.
-struct Failure(String);
-
-impl From<String> for Failure {
-    fn from(message: String) -> Self {
-        Self(message)
-    }
-}
-
 impl Jobs {
     pub fn new() -> Self {
         Self {
@@ -426,7 +417,7 @@ pub async fn cancel(app: &AppHandle, transcript_id: i64) {
     if job.kind == JobKind::Import {
         discard(app, job.transcript_id).await;
     }
-    let _ = JobFinished(finish_of(&job, Ok(None))).emit(app);
+    let _ = JobFinished(finish_of(&job, Outcome::Cancelled)).emit(app);
 }
 
 /// Run queued jobs until there are none, on a blocking thread, keeping the
@@ -437,17 +428,15 @@ fn work(app: &AppHandle) {
     while let Some((job, stop)) = Jobs::next(app, &canceller) {
         // A panic fails this job only; the queue still has to move on, on a
         // fresh engine.
-        let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
             run(app, &job, &stop, &canceller, &mut engine)
         }))
         .unwrap_or_else(|_| {
             log::error!("transcription job {} panicked", job.transcript_id);
             engine = None;
-            Err(Failure(
-                "The transcription stopped unexpectedly.".to_string(),
-            ))
+            Outcome::Failed("The transcription stopped unexpectedly.".to_string())
         });
-        let finish = finish_of(&job, result);
+        let finish = finish_of(&job, outcome);
         if job.kind == JobKind::Import && finish.outcome != JobOutcome::Done {
             tauri::async_runtime::block_on(discard(app, job.transcript_id));
         }
@@ -461,13 +450,19 @@ struct Done {
     entry: TranscriptResponse,
 }
 
-fn finish_of(job: &Job, result: Result<Option<Done>, Failure>) -> JobFinish {
-    let (outcome, done, message) = match result {
-        Ok(Some(done)) => (JobOutcome::Done, Some(done), None),
-        Ok(None) => (JobOutcome::Cancelled, None, None),
-        Err(Failure(message)) => (JobOutcome::Failed, None, Some(message)),
+/// How a job ended.
+enum Outcome {
+    Done(Box<Done>),
+    Cancelled,
+    Failed(String),
+}
+
+fn finish_of(job: &Job, outcome: Outcome) -> JobFinish {
+    let (outcome, previous, entry, message) = match outcome {
+        Outcome::Done(done) => (JobOutcome::Done, done.previous, Some(done.entry), None),
+        Outcome::Cancelled => (JobOutcome::Cancelled, None, None, None),
+        Outcome::Failed(message) => (JobOutcome::Failed, None, None, Some(message)),
     };
-    let (previous, entry) = done.map_or((None, None), |d| (d.previous, Some(d.entry)));
     JobFinish {
         transcript_id: job.transcript_id,
         kind: job.kind,
@@ -493,24 +488,24 @@ async fn discard(app: &AppHandle, transcript_id: i64) {
     }
 }
 
-/// The whole job, on a blocking thread. `Ok(None)` is a cancel.
+/// The whole job, on a blocking thread.
 fn run(
     app: &AppHandle,
     job: &Job,
     stop: &Stop,
     canceller: &Canceller,
     engine: &mut Option<TranscriptionEngine>,
-) -> Result<Option<Done>, Failure> {
-    let samples = app
-        .state::<Recordings>()
-        .read(job.transcript_id)
-        .map_err(|e| {
+) -> Outcome {
+    let samples = match app.state::<Recordings>().read(job.transcript_id) {
+        Ok(samples) => samples,
+        Err(e) => {
             log::warn!(
                 "could not read the audio of entry {}: {e}",
                 job.transcript_id
             );
-            Failure("The saved audio couldn't be read.".to_string())
-        })?;
+            return Outcome::Failed("The saved audio couldn't be read.".to_string());
+        }
+    };
     let language = job.language.as_deref();
     if engine
         .as_ref()
@@ -518,32 +513,38 @@ fn run(
     {
         // The previous model goes before the next one loads.
         *engine = None;
-        let Some(loaded) = load_engine(app, job.model, stop, canceller)? else {
-            return Ok(None);
-        };
-        *engine = Some(loaded);
+        match load_engine(app, job.model, stop, canceller) {
+            Ok(Some(loaded)) => *engine = Some(loaded),
+            Ok(None) => return Outcome::Cancelled,
+            Err(message) => return Outcome::Failed(message),
+        }
     }
     let engine = engine.as_ref().expect("loaded above");
-    let Some(text) = transcribe(app, engine, &samples, language, stop, canceller)? else {
-        return Ok(None);
+    let text = match transcribe(app, engine, &samples, language, stop, canceller) {
+        Ok(Some(text)) => text,
+        Ok(None) => return Outcome::Cancelled,
+        Err(message) => return Outcome::Failed(message),
     };
     let output = engine.output_language(language);
     let text = remove_fillers(strip_leading_dashes(&text), output.as_deref());
     if text.is_empty() {
-        return Err(Failure("No speech was found in that audio.".to_string()));
+        return Outcome::Failed("No speech was found in that audio.".to_string());
     }
     if !stop.commit() {
-        return Ok(None);
+        return Outcome::Cancelled;
     }
-    tauri::async_runtime::block_on(save(app, job, &text, &engine.entry.id)).map(Some)
+    match tauri::async_runtime::block_on(save(app, job, &text, &engine.entry.id)) {
+        Ok(done) => Outcome::Done(Box::new(done)),
+        Err(message) => Outcome::Failed(message),
+    }
 }
 
 /// Write the job's text, dictionary-corrected, into its entry.
-async fn save(app: &AppHandle, job: &Job, text: &str, model_id: &str) -> Result<Done, Failure> {
+async fn save(app: &AppHandle, job: &Job, text: &str, model_id: &str) -> Result<Done, String> {
     let pool = app.state::<Database>().pool().await.map_err(|e| e.0)?;
     let text = app.state::<Dictionary>().correct(&pool, text).await;
     let repo = TranscriptRepository::new(pool);
-    let deleted = || Failure("That entry was deleted.".to_string());
+    let deleted = || "That entry was deleted.".to_string();
     let (old_text, old_model, mut entry) = repo
         .set_text(job.transcript_id, &text, model_id)
         .await
@@ -573,22 +574,16 @@ async fn save(app: &AppHandle, job: &Job, text: &str, model_id: &str) -> Result<
 /// `None` when the job was cancelled.
 fn load_engine(
     app: &AppHandle,
-    model: &ModelEntry,
+    model: &'static ModelEntry,
     stop: &Stop,
     canceller: &Canceller,
-) -> Result<Option<TranscriptionEngine>, Failure> {
+) -> Result<Option<TranscriptionEngine>, String> {
     let app_data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let models_dir = app.state::<ModelLibrary>().dir().to_path_buf();
     let loaded = yielding(app, stop, canceller, |mark| {
-        TranscriptionEngine::new(
-            &models_dir,
-            &app_data_dir,
-            Some(&model.id),
-            canceller.clone(),
-            mark,
-        )
+        TranscriptionEngine::new(&models_dir, &app_data_dir, model, canceller.clone(), mark)
     });
-    loaded.transpose().map_err(Failure)
+    loaded.transpose()
 }
 
 /// Decode chunk by chunk. `None` when cancelled.
@@ -599,7 +594,7 @@ fn transcribe(
     language: Option<&str>,
     stop: &Stop,
     canceller: &Canceller,
-) -> Result<Option<String>, Failure> {
+) -> Result<Option<String>, String> {
     let mut text = String::new();
     let mut start = 0;
     for end in chunks::ends(samples) {
@@ -615,10 +610,10 @@ fn transcribe(
             };
             // A cut-short chunk would lose words without saying so.
             if decoded.truncated {
-                return Err(Failure(
+                return Err(
                     "Part of the audio couldn't be transcribed, so nothing was changed."
                         .to_string(),
-                ));
+                );
             }
             let part = join_words(decoded.segments.iter().flat_map(|s| &s.words));
             if !text.is_empty() && !part.is_empty() {

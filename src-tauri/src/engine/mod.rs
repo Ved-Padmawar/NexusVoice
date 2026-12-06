@@ -7,18 +7,21 @@
 //!
 //! - `protocol`: the framed request/response protocol between the two.
 //! - `supervisor`: the parent side, one [`Supervisor`] per loaded model.
+//! - `process`: the parent's handle on one worker process and its pipes.
 //! - `worker`: the child process.
 //!
 //! Adapted from Handy's `engine_supervisor` (<https://github.com/cjpais/Handy>),
 //! MIT License, Copyright (c) 2025 CJ Pais.
 
+mod process;
 mod protocol;
 mod supervisor;
 mod worker;
 
+pub use process::{record_launched_exe, worker_exe};
 pub use supervisor::{
-    gpu_unavailable, record_launched_exe, worker_exe, CancelMark, Canceller, EngineError,
-    Finalized, Ran, StreamHandle, Supervisor, WorkerSpec,
+    gpu_unavailable, CancelMark, Canceller, EngineError, Finalized, Ran, StreamHandle, Supervisor,
+    WorkerSpec,
 };
 
 /// Hidden first argument that turns the executable into a worker.

@@ -1,28 +1,10 @@
-//! Backend detection and model selection.
+//! Model recommendation.
 //!
 //! Model metadata lives in [`crate::models::catalog`]; this module decides
-//! *which* catalog entry to use for the current hardware and user override.
+//! *which* catalog entry suits the current hardware, and resolves a persisted
+//! override to a catalog id.
 
 use super::catalog::{self, ModelEntry};
-
-/// Which transcribe.cpp backend to use for inference (auto-detected, not
-/// user-configurable).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Backend {
-    Cuda,
-    Vulkan,
-    Cpu,
-}
-
-impl Backend {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Cuda => "cuda",
-            Self::Vulkan => "vulkan",
-            Self::Cpu => "cpu",
-        }
-    }
-}
 
 /// Overrides written by versions that stored a size keyword rather than a model
 /// id. Mapped on read so an upgrade keeps the user's existing choice.
@@ -47,15 +29,10 @@ pub fn canonical_override(value: &str) -> Option<&'static str> {
         .map(|(_, id)| *id)
 }
 
-/// Detect backend from hardware.
-pub fn detect_backend() -> Backend {
-    let profile = crate::platform::hardware::cached_profile();
-    match profile.execution_provider.as_str() {
-        "cuda" => Backend::Cuda,
-        "vulkan" => Backend::Vulkan,
-        _ => Backend::Cpu,
-    }
-}
+/// Tier ceilings, named for the model each targets on a stock catalog.
+const LARGE_TURBO: u32 = 50;
+const MEDIUM: u32 = 40;
+const SMALL: u32 = 30;
 
 /// Highest-tier model at or below `max_tier`, falling back to the lowest tier
 /// in the catalog. The catalog is non-empty, so this always resolves.
@@ -86,11 +63,6 @@ pub fn recommend_from_profile(
     vram_gb: f32,
     ram_gb: f32,
 ) -> &'static ModelEntry {
-    /// Tier ceilings, named for the model each targets on a stock catalog.
-    const LARGE_TURBO: u32 = 50;
-    const MEDIUM: u32 = 40;
-    const SMALL: u32 = 30;
-
     let ceiling = match execution_provider {
         "cuda" => vram_ceiling(vram_gb),
         "vulkan" => {
@@ -119,25 +91,12 @@ pub fn recommend_from_profile(
 
 fn vram_ceiling(vram_gb: f32) -> u32 {
     if vram_gb >= 4.0 {
-        50
+        LARGE_TURBO
     } else if vram_gb >= 2.0 {
-        40
+        MEDIUM
     } else {
-        30
+        SMALL
     }
-}
-
-/// Resolve the active model: the user's override when it names a known model,
-/// otherwise the hardware recommendation.
-pub fn select_model(backend: Backend, override_id: Option<&str>) -> &'static ModelEntry {
-    if let Some(entry) = override_id
-        .and_then(canonical_override)
-        .and_then(catalog::find)
-    {
-        return entry;
-    }
-    let profile = crate::platform::hardware::cached_profile();
-    recommend_from_profile(backend.as_str(), profile.vram_gb, profile.ram_gb)
 }
 
 #[cfg(test)]

@@ -5,9 +5,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::text::llm::FormatConfig;
+use serde::Deserialize;
 
-use super::formatter::{Endpoint, FormatterSettings};
+use super::formatter::{Endpoint, FormatterSettings, DEFAULT_PROVIDER};
 use super::{HotkeyBindings, Secrets, SettingsFile};
 
 const HOTKEYS: &str = "hotkeys.json";
@@ -16,6 +16,31 @@ const MODEL_UNLOAD: &str = "model_unload";
 const LANGUAGE: &str = "language";
 const INPUT_DEVICE: &str = "input_device";
 const FORMATTER: &str = "format_config.json";
+
+/// `format_config.json` as earlier versions wrote it: one profile per provider.
+/// Every field may be missing; an absent one must load, not wipe the setup.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyFormatConfig {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default = "default_provider")]
+    provider: String,
+    #[serde(default)]
+    profiles: HashMap<String, LegacyProfile>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct LegacyProfile {
+    base_url: String,
+    model: String,
+    api_key: String,
+}
+
+fn default_provider() -> String {
+    DEFAULT_PROVIDER.to_string()
+}
 
 pub struct Imported {
     pub file: SettingsFile,
@@ -64,7 +89,7 @@ pub fn import(dir: &Path, secrets: &Secrets) -> Imported {
     let language = trimmed(read(LANGUAGE));
     let input_device = trimmed(read(INPUT_DEVICE));
     let formatter = read(FORMATTER)
-        .and_then(|json| serde_json::from_str::<FormatConfig>(&json).ok())
+        .and_then(|json| serde_json::from_str::<LegacyFormatConfig>(&json).ok())
         .map_or_default(|config| formatter_from(config, secrets));
 
     Imported {
@@ -83,7 +108,7 @@ pub fn import(dir: &Path, secrets: &Secrets) -> Imported {
 
 /// A key that cannot be moved into the store is dropped rather than written
 /// back to disk; the user re-enters it.
-fn formatter_from(config: FormatConfig, secrets: &Secrets) -> FormatterSettings {
+fn formatter_from(config: LegacyFormatConfig, secrets: &Secrets) -> FormatterSettings {
     let endpoints = config
         .profiles
         .into_iter()

@@ -3,7 +3,7 @@ import { LightningIcon, CheckIcon, HardDrivesIcon, GraphicsCardIcon, GlobeIcon, 
 import { useEventListener } from '../../shared/hooks'
 import { extractErrorMessage } from '../../shared/errors'
 import { cn } from '../../shared/utils'
-import { formatModelSize, isStreaming, modelNameToId, sortForDisplay, type ModelId } from './models'
+import { formatModelSize, isStreaming, recommendedModelId, sortForDisplay, type ModelId } from './models'
 import {
   NO_MODELS, startDownload, useActiveModelDownloaded, useActiveModelId, useCatalog, useDownload, useHardwareProfile,
 } from './queries'
@@ -20,7 +20,7 @@ export function ModelPickerModal() {
   const profile = hardware.data
   // Until the user picks, the pick is the recommendation.
   const [picked, setPicked] = useState<ModelId | null>(null)
-  const recommended = profile ? modelNameToId(profile.recommendedModel, catalog) : null
+  const recommended = recommendedModelId(profile, catalog)
   const selected = picked ?? recommended
   const [confirming, setConfirming] = useState(false)
   const [confirmed, setConfirmed] = useState(false)

@@ -38,28 +38,7 @@ pub async fn format_transcript(
 
     let system = build_system_prompt(destination);
 
-    let active = cfg.active();
-    let completion = if cfg.provider == "anthropic" {
-        anthropic::send(cfg, &system, raw, max_tokens, 0.3, REQUEST_TIMEOUT).await?
-    } else {
-        let body = ChatRequest {
-            model: active.model.trim(),
-            messages: vec![
-                ChatMessage {
-                    role: "system",
-                    content: &system,
-                },
-                ChatMessage {
-                    role: "user",
-                    content: raw,
-                },
-            ],
-            temperature: 0.3,
-            stream: false,
-            max_tokens: Some(max_tokens),
-        };
-        openai::send_chat(cfg, &body, REQUEST_TIMEOUT).await?
-    };
+    let completion = complete(cfg, &system, raw, max_tokens, 0.3, REQUEST_TIMEOUT).await?;
 
     accept(&completion)
 }
@@ -87,28 +66,42 @@ fn accept(completion: &Completion) -> Result<String, String> {
 pub async fn test_connection(cfg: &FormatConfig) -> Result<(), String> {
     const TEST_TIMEOUT: Duration = Duration::from_secs(15);
 
-    if cfg.provider == "anthropic" {
-        return anthropic::send(cfg, "Reply with one word.", "hi", 1, 0.0, TEST_TIMEOUT)
-            .await
-            .map(|_| ());
-    }
-
-    let active = cfg.active();
-    let body = ChatRequest {
-        model: active.model.trim(),
-        messages: vec![ChatMessage {
-            role: "user",
-            content: "hi",
-        }],
-        temperature: 0.0,
-        stream: false,
-        max_tokens: Some(1),
-    };
     // A non-empty response isn't required (max_tokens=1 may yield little); a
     // successful HTTP round-trip with a parseable body means we're connected.
-    openai::send_chat(cfg, &body, TEST_TIMEOUT)
+    complete(cfg, "Reply with one word.", "hi", 1, 0.0, TEST_TIMEOUT)
         .await
         .map(|_| ())
+}
+
+/// One request to whichever transport the provider speaks.
+async fn complete(
+    cfg: &FormatConfig,
+    system: &str,
+    user: &str,
+    max_tokens: u32,
+    temperature: f32,
+    timeout: Duration,
+) -> Result<Completion, String> {
+    if cfg.is_anthropic() {
+        return anthropic::send(cfg, system, user, max_tokens, temperature, timeout).await;
+    }
+    let body = ChatRequest {
+        model: cfg.model.trim(),
+        messages: vec![
+            ChatMessage {
+                role: "system",
+                content: system,
+            },
+            ChatMessage {
+                role: "user",
+                content: user,
+            },
+        ],
+        temperature,
+        stream: false,
+        max_tokens: Some(max_tokens),
+    };
+    openai::send_chat(cfg, &body, timeout).await
 }
 
 /// Generation cap for one formatting request: ~2× the input's tokens (≈ 4 chars

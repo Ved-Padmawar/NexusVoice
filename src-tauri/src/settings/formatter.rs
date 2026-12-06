@@ -6,11 +6,11 @@ use std::collections::{BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::text::llm::config::{check_base_url, FormatConfig, Profile};
+use crate::text::llm::config::{check_base_url, is_anthropic, FormatConfig};
 
 use super::Secrets;
 
-const DEFAULT_PROVIDER: &str = "ollama";
+pub(super) const DEFAULT_PROVIDER: &str = "ollama";
 
 /// One provider's endpoint as saved. Its key is in the credential store.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,7 +114,7 @@ impl FormatterDraft {
     /// Reject an address no request could reach. An empty address is a draft
     /// in progress, not an error.
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.provider == "anthropic" || self.profile.base_url.trim().is_empty() {
+        if is_anthropic(&self.provider) || self.profile.base_url.trim().is_empty() {
             return Ok(());
         }
         check_base_url(&self.profile.base_url)
@@ -151,14 +151,11 @@ fn active_config(
     endpoint: Endpoint,
     api_key: String,
 ) -> FormatConfig {
-    let profile = Profile {
-        base_url: endpoint.base_url,
-        model: endpoint.model,
-        api_key,
-    };
     FormatConfig {
         enabled,
         provider: provider.to_string(),
-        profiles: HashMap::from([(provider.to_string(), profile)]),
+        base_url: endpoint.base_url,
+        model: endpoint.model,
+        api_key,
     }
 }

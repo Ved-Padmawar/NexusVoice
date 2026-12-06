@@ -66,10 +66,9 @@ pub async fn send(
 ) -> Result<Completion, String> {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     let client = CLIENT.get_or_init(reqwest::Client::new);
-    let active = cfg.active();
 
     let body = Request {
-        model: active.model.trim(),
+        model: cfg.model.trim(),
         system,
         messages: vec![Message {
             role: "user",
@@ -85,7 +84,7 @@ pub async fn send(
         .json(&body)
         .timeout(timeout);
 
-    let key = active.api_key.trim();
+    let key = cfg.api_key.trim();
     if !key.is_empty() {
         req = req.header("x-api-key", key);
     }

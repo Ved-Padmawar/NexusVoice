@@ -3,7 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { CheckIcon, PauseIcon, PlayIcon } from '@phosphor-icons/react'
 import { commands, type TranscriptionPartial } from '../shared/bindings'
 import { extractErrorMessage } from '../shared/errors'
-import { useEventListener } from '../shared/hooks'
+import { useEventListener, useFlash } from '../shared/hooks'
 import { useSlice } from '../app/mirror'
 import { useDownloadSummary } from '../features/models/queries'
 import { usePillSettings } from '../features/settings/queries'
@@ -12,7 +12,7 @@ import { pillThemeDef } from './pillThemes'
 import { CARD_W, usePillGeometry } from './usePillGeometry'
 import './PillApp.css'
 
-const PILL_WIDTH: Record<string, number> = {
+const PILL_WIDTH = {
   idle: 104,
   recording: 80,
   dictation: 104,
@@ -20,9 +20,9 @@ const PILL_WIDTH: Record<string, number> = {
   processing: 32,
   downloading: 32,
   error: 104,
-}
+} as const
 
-type PillState = 'idle' | 'recording' | 'dictation' | 'dictation-paused' | 'processing' | 'error' | 'downloading'
+type PillState = keyof typeof PILL_WIDTH
 
 // Partials bypass React state so only <LiveText> re-renders per frame.
 // Clearing keeps the last text so the card's exit fade still shows it.
@@ -90,12 +90,12 @@ type SessionState = Exclude<PillState, 'downloading'>
 
 export function PillApp() {
   const status = useSlice('recording', recording => recording.status)
-  const [errorShown, setErrorShown] = useState(false)
+  const [errorShown, flashError, clearError] = useFlash(false, 3000)
   // Any state but idle replaces the error, which doesn't come back after it.
   const [seenStatus, setSeenStatus] = useState(status)
   if (status !== seenStatus) {
     setSeenStatus(status)
-    if (status !== 'idle') setErrorShown(false)
+    if (status !== 'idle') clearError()
   }
   const session: SessionState = errorShown ? 'error' : status
   const [errorMsg, setErrorMsg] = useState('')
@@ -103,9 +103,7 @@ export function PillApp() {
   const downloadPct = useDownloadSummary()
   // Downloads show only when nothing else needs the pill.
   const state: PillState = session === 'idle' && downloadPct !== null ? 'downloading' : session
-  const [tooltip, setTooltip] = useState('')
-  const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [tooltip, showTooltip] = useFlash('', 3000)
   const barsRef = useRef<(HTMLSpanElement | null)[]>([])
   const { theme: pillTheme, waveformStyle, liveTranscript } = usePillSettings()
   const hasPartial = useSyncExternalStore(subscribePartial, getHasPartial)
@@ -165,23 +163,10 @@ export function PillApp() {
     }
   }, [])
 
-  const showTooltip = useCallback((msg: string) => {
-    setTooltip(msg)
-    if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current)
-    tooltipTimerRef.current = setTimeout(() => setTooltip(''), 3000)
-  }, [])
-
   const showError = useCallback((msg: string) => {
     setErrorMsg(msg)
-    setErrorShown(true)
-    if (errorTimerRef.current) clearTimeout(errorTimerRef.current)
-    errorTimerRef.current = setTimeout(() => setErrorShown(false), 3000)
-  }, [])
-
-  useEffect(() => () => {
-    if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current)
-    if (errorTimerRef.current) clearTimeout(errorTimerRef.current)
-  }, [])
+    flashError(true)
+  }, [flashError])
 
   useEventListener('transcriptionPartial', (p) => {
     if (p.committed || p.tentative) setPartial(p)

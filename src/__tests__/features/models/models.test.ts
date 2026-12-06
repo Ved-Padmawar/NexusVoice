@@ -2,10 +2,11 @@ import { describe, it, expect } from 'vitest'
 import {
   formatModelSize,
   isStreaming,
-  modelNameToId,
+  recommendedModelId,
   sortForDisplay,
   type CatalogModel,
 } from '../../../features/models/models'
+import type { HardwareProfile } from '../../../shared/types'
 
 function model(overrides: Partial<CatalogModel> = {}): CatalogModel {
   return {
@@ -42,26 +43,27 @@ describe('isStreaming', () => {
   })
 })
 
-describe('modelNameToId', () => {
+describe('recommendedModelId', () => {
   const catalog = [model(), model({ id: 'parakeet-unified-en-0.6b', displayName: 'Parakeet Unified EN 0.6B' })]
+  const profileFor = (recommendedModel: string) => ({ recommendedModel }) as HardwareProfile
 
   it('resolves a backend display name to its catalog id', () => {
-    expect(modelNameToId('Parakeet Unified EN 0.6B', catalog)).toBe('parakeet-unified-en-0.6b')
+    expect(recommendedModelId(profileFor('Parakeet Unified EN 0.6B'), catalog)).toBe('parakeet-unified-en-0.6b')
   })
 
   it('matches case-insensitively', () => {
     // Must resolve a NON-first entry: the fallback returns catalog[0], so
     // asserting against the first entry passes even with matching removed.
-    expect(modelNameToId('parakeet unified en 0.6b', catalog)).toBe('parakeet-unified-en-0.6b')
-    expect(modelNameToId('PARAKEET UNIFIED EN 0.6B', catalog)).toBe('parakeet-unified-en-0.6b')
+    expect(recommendedModelId(profileFor('parakeet unified en 0.6b'), catalog)).toBe('parakeet-unified-en-0.6b')
+    expect(recommendedModelId(profileFor('PARAKEET UNIFIED EN 0.6B'), catalog)).toBe('parakeet-unified-en-0.6b')
   })
 
   it('falls back to the first entry when nothing matches', () => {
-    expect(modelNameToId('Unknown Model', catalog)).toBe('whisper-medium')
+    expect(recommendedModelId(profileFor('Unknown Model'), catalog)).toBe('whisper-medium')
   })
 
   it('returns null for an empty catalog', () => {
-    expect(modelNameToId('Whisper Medium', [])).toBeNull()
+    expect(recommendedModelId(profileFor('Whisper Medium'), [])).toBeNull()
   })
 })
 

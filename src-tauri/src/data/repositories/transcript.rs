@@ -24,6 +24,8 @@ pub struct Filter<'a> {
     pub app: Option<&'a str>,
 }
 
+const COLUMNS: &str = "t.id, t.content, t.word_count, t.duration_seconds, t.target_app, t.pinned, t.has_audio, t.source_name, t.model, t.pending, t.revision, t.created_at";
+
 /// Only the conditions that are set: `(? IS NULL OR x >= ?)` hides a bound
 /// from the planner, which then scans from the newest row. The cursor is a row
 /// value, which SQLite seeks; it scans `a < ? OR (a = ? AND b < ?)`.
@@ -48,8 +50,8 @@ fn keyset_sql(sort_desc: bool, cursor: Option<Cursor<'_>>, filter: &Filter<'_>) 
         format!("WHERE {}", conditions.join(" AND "))
     };
     format!(
-        "SELECT id, content, word_count, duration_seconds, target_app, pinned, has_audio, source_name, model, pending, revision, created_at
-         FROM transcripts
+        "SELECT {COLUMNS}
+         FROM transcripts t
          {filter}
          ORDER BY created_at {order}, id {order}
          LIMIT ?"
@@ -369,56 +371,31 @@ impl TranscriptRepository {
         filter: &Filter<'_>,
         sort_desc: bool,
     ) -> Result<Vec<Transcript>, sqlx::Error> {
-        let sql = match (sort_desc, cursor.is_some()) {
-            (true, true) => {
-                "SELECT t.id, t.content, t.word_count, t.duration_seconds, t.target_app, t.pinned, t.has_audio, t.source_name, t.model, t.pending, t.revision, t.created_at
-                 FROM transcripts_fts
-                 JOIN transcripts t ON transcripts_fts.rowid = t.id
-                 WHERE transcripts_fts MATCH ?
-                   AND (? IS NULL OR t.created_at >= ?)
-                   AND (? IS NULL OR t.created_at <= ?)
-                   AND (? IS NULL OR t.target_app = ?)
-                   AND transcripts_fts.rowid < ?
-                 ORDER BY transcripts_fts.rowid DESC
-                 LIMIT ?"
-            }
-            (false, true) => {
-                "SELECT t.id, t.content, t.word_count, t.duration_seconds, t.target_app, t.pinned, t.has_audio, t.source_name, t.model, t.pending, t.revision, t.created_at
-                 FROM transcripts_fts
-                 JOIN transcripts t ON transcripts_fts.rowid = t.id
-                 WHERE transcripts_fts MATCH ?
-                   AND (? IS NULL OR t.created_at >= ?)
-                   AND (? IS NULL OR t.created_at <= ?)
-                   AND (? IS NULL OR t.target_app = ?)
-                   AND transcripts_fts.rowid > ?
-                 ORDER BY transcripts_fts.rowid ASC
-                 LIMIT ?"
-            }
-            (true, false) => {
-                "SELECT t.id, t.content, t.word_count, t.duration_seconds, t.target_app, t.pinned, t.has_audio, t.source_name, t.model, t.pending, t.revision, t.created_at
-                 FROM transcripts_fts
-                 JOIN transcripts t ON transcripts_fts.rowid = t.id
-                 WHERE transcripts_fts MATCH ?
-                   AND (? IS NULL OR t.created_at >= ?)
-                   AND (? IS NULL OR t.created_at <= ?)
-                   AND (? IS NULL OR t.target_app = ?)
-                 ORDER BY transcripts_fts.rowid DESC
-                 LIMIT ?"
-            }
-            (false, false) => {
-                "SELECT t.id, t.content, t.word_count, t.duration_seconds, t.target_app, t.pinned, t.has_audio, t.source_name, t.model, t.pending, t.revision, t.created_at
-                 FROM transcripts_fts
-                 JOIN transcripts t ON transcripts_fts.rowid = t.id
-                 WHERE transcripts_fts MATCH ?
-                   AND (? IS NULL OR t.created_at >= ?)
-                   AND (? IS NULL OR t.created_at <= ?)
-                   AND (? IS NULL OR t.target_app = ?)
-                 ORDER BY transcripts_fts.rowid ASC
-                 LIMIT ?"
-            }
+        // Only fixed fragments are interpolated; the cursor binds after the filter.
+        let (after, order) = if sort_desc {
+            ("<", "DESC")
+        } else {
+            (">", "ASC")
         };
+        let after = if cursor.is_some() {
+            format!("AND transcripts_fts.rowid {after} ?")
+        } else {
+            String::new()
+        };
+        let sql = format!(
+            "SELECT {COLUMNS}
+             FROM transcripts_fts
+             JOIN transcripts t ON transcripts_fts.rowid = t.id
+             WHERE transcripts_fts MATCH ?
+               AND (? IS NULL OR t.created_at >= ?)
+               AND (? IS NULL OR t.created_at <= ?)
+               AND (? IS NULL OR t.target_app = ?)
+               {after}
+             ORDER BY transcripts_fts.rowid {order}
+             LIMIT ?"
+        );
 
-        let mut q = sqlx::query_as::<_, Transcript>(sql)
+        let mut q = sqlx::query_as::<_, Transcript>(sqlx::AssertSqlSafe(sql))
             .bind(query)
             .bind(filter.from)
             .bind(filter.from)

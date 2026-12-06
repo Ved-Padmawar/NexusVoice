@@ -1,4 +1,4 @@
-import type { CatalogModel } from '../../shared/types'
+import type { CatalogModel, HardwareProfile } from '../../shared/types'
 
 export type { CatalogModel }
 
@@ -34,10 +34,11 @@ export function sortForDisplay(catalog: CatalogModel[]): CatalogModel[] {
   })
 }
 
-/** A model's display name (e.g. the recommended one) as a catalog id; the first
- *  entry when nothing matches. */
-export function modelNameToId(name: string, catalog: CatalogModel[]): ModelId | null {
-  if (catalog.length === 0) return null
-  const match = catalog.find(m => m.displayName.toLowerCase() === name.toLowerCase())
+/** The catalog id of the model recommended for this hardware; the first entry
+ *  when its name matches nothing, null without a profile or a catalog. */
+export function recommendedModelId(profile: HardwareProfile | undefined, catalog: CatalogModel[]): ModelId | null {
+  if (!profile || catalog.length === 0) return null
+  const name = profile.recommendedModel.toLowerCase()
+  const match = catalog.find(m => m.displayName.toLowerCase() === name)
   return match?.id ?? catalog[0].id
 }

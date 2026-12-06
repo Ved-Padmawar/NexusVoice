@@ -354,6 +354,35 @@ async fn search_ascending_walks_forward() {
 }
 
 #[tokio::test]
+async fn search_ascending_pages_forward_without_repeats() {
+    let pool = pool().await;
+    for i in 1..=4 {
+        insert(
+            &pool,
+            &format!("report {i}"),
+            &format!("2026-01-0{i} 00:00:00"),
+        )
+        .await;
+    }
+    let repo = TranscriptRepository::new(pool);
+
+    let page2 = repo
+        .search(
+            "\"report\"",
+            2,
+            Some(Cursor {
+                created_at: "",
+                id: 2,
+            }),
+            &Filter::default(),
+            false,
+        )
+        .await
+        .expect("page 2");
+    assert_eq!(page2.iter().map(|r| r.id).collect::<Vec<_>>(), vec![3, 4]);
+}
+
+#[tokio::test]
 async fn search_respects_the_date_range() {
     let pool = pool().await;
     for i in 1..=5 {

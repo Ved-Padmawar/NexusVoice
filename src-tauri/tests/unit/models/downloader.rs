@@ -73,7 +73,7 @@ async fn a_stream_without_content_length_cannot_write_past_the_limit() {
     .await
     .unwrap_err();
     server.join().unwrap();
-    assert_eq!(error, TOO_LARGE);
+    assert_eq!(error, DownloadError::Failed(TOO_LARGE.to_string()));
     assert!(part.metadata().unwrap().len() <= 4);
 }
 
@@ -108,7 +108,7 @@ async fn a_cancel_does_not_wait_for_a_stalled_server_to_answer() {
     server.abort();
     assert_eq!(
         result.expect("cancel must not wait out the read timeout"),
-        Err(CANCELLED.to_string())
+        Err(DownloadError::Cancelled)
     );
 }
 

@@ -1,61 +1,26 @@
 //! The formatter as one request sees it: provider, endpoint and key. Built by
-//! `settings`, which also reads the pre-`settings.json` file in this shape.
+//! `settings` from the saved endpoint of the active provider.
 
-use std::collections::HashMap;
-
-use serde::Deserialize;
-
-/// One provider's endpoint details.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Profile {
+#[derive(Debug, Clone)]
+pub struct FormatConfig {
+    /// Whether the LLM formatting stage runs.
+    pub enabled: bool,
+    /// Preset id of the active provider (`"ollama"`, `"openai"`, …).
+    pub provider: String,
     /// Base URL up to (not including) `/chat/completions`. Unused by
     /// `anthropic`, which pins its own endpoint.
-    #[serde(default)]
     pub base_url: String,
     /// Model name/id, e.g. `qwen3:0.6b` or `gpt-4o-mini`.
-    #[serde(default)]
     pub model: String,
     /// API key. Empty → no `Authorization` header sent (local Ollama default).
-    #[serde(default)]
     pub api_key: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FormatConfig {
-    /// Whether the LLM formatting stage runs.
-    #[serde(default)]
-    pub enabled: bool,
-    /// Preset id of the active provider (`"ollama"`, `"openai"`, …).
-    #[serde(default = "default_provider")]
-    pub provider: String,
-    /// Endpoint details per provider id.
-    #[serde(default)]
-    pub profiles: HashMap<String, Profile>,
-}
-
-fn default_provider() -> String {
-    "ollama".to_string()
-}
-
-impl Default for FormatConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            provider: default_provider(),
-            profiles: HashMap::new(),
-        }
-    }
-}
-
 impl FormatConfig {
-    /// The active provider's details, or an empty profile if none is stored.
-    pub fn active(&self) -> Profile {
-        self.profiles
-            .get(&self.provider)
-            .cloned()
-            .unwrap_or_default()
+    /// Anthropic speaks its own Messages API; every other provider is
+    /// OpenAI-compatible.
+    pub fn is_anthropic(&self) -> bool {
+        is_anthropic(&self.provider)
     }
 
     /// Whether the config has the minimum needed to make a request.
@@ -64,11 +29,10 @@ impl FormatConfig {
     /// need `base_url` — every other provider is OpenAI-compatible and needs
     /// a valid one (see [`check_base_url`]).
     pub fn is_usable(&self) -> bool {
-        let p = self.active();
-        if !self.enabled || p.model.trim().is_empty() {
+        if !self.enabled || self.model.trim().is_empty() {
             return false;
         }
-        self.provider == "anthropic" || check_base_url(&p.base_url).is_ok()
+        self.is_anthropic() || check_base_url(&self.base_url).is_ok()
     }
 
     /// Full chat-completions endpoint URL.
@@ -80,8 +44,7 @@ impl FormatConfig {
     ///   Ollama, `OpenAI`, etc. all expect — so a missing `/v1` isn't a footgun;
     /// - otherwise append `/chat/completions` to whatever path was given.
     pub fn endpoint(&self) -> String {
-        let active = self.active();
-        let base = active.base_url.trim().trim_end_matches('/');
+        let base = self.base_url.trim().trim_end_matches('/');
 
         if base.ends_with("/chat/completions") {
             return base.to_string();
@@ -98,6 +61,11 @@ impl FormatConfig {
             format!("{base}/v1/chat/completions")
         }
     }
+}
+
+/// Whether the preset id names Anthropic, for callers that have only the id.
+pub fn is_anthropic(provider: &str) -> bool {
+    provider == "anthropic"
 }
 
 /// Whether `base_url` is an http(s) address with a host, or why not, in words

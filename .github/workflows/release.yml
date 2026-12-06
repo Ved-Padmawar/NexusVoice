@@ -289,7 +289,8 @@ jobs:
         with:
           cuda: "13.3.1"
           method: network
-          sub-packages: '["nvcc", "crt", "nvvm", "cudart", "cublas", "cublas_dev", "thrust"]'
+          # nvml_dev: the header ggml-cuda compiles against; NVML itself loads from the driver.
+          sub-packages: '["nvcc", "crt", "nvvm", "cudart", "cublas", "cublas_dev", "thrust", "nvml_dev"]'
 
       - name: Install CUDA toolkit (Linux)
         if: runner.os == 'Linux'
@@ -297,7 +298,7 @@ jobs:
         with:
           cuda: "13.3.1"
           method: network
-          sub-packages: '["nvcc", "crt", "cudart-dev", "cccl", "driver-dev"]'
+          sub-packages: '["nvcc", "crt", "cudart-dev", "cccl", "driver-dev", "nvml-dev"]'
           non-cuda-sub-packages: '["libcublas", "libcublas-dev"]'
 
       # nvcc needs cl.exe; Ninja avoids CUDA's Visual Studio integration.
