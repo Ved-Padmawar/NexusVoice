@@ -83,6 +83,9 @@ pub struct StreamingSession {
     prev_norm: Vec<String>,
     /// Leading hypothesis words that restate committed text.
     hyp_committed: usize,
+    /// The window was last cut at a pause, so how much committed text it
+    /// still covers is unknown until the next decode.
+    pause_cut: bool,
     segments: Vec<TimedSegment>,
     lead_trimmed: bool,
     leading_speech: LeadingSpeech,
@@ -159,6 +162,10 @@ impl StreamingSession {
             self.window_start += from_16k(skip_16k, native_rate);
             self.window_16k.drain(..skip_16k);
             self.lead_trimmed = true;
+            // The gate counted the silence just cut: wait for enough speech.
+            if !self.would_decode(total_len, native_rate) {
+                return;
+            }
         }
         self.decoded_len = total_len;
 
@@ -214,7 +221,7 @@ impl StreamingSession {
         let hyp: Vec<&Word> = self.segments.iter().flat_map(|s| &s.words).collect();
         let norm: Vec<String> = hyp.iter().map(|w| normalize_word(&w.text)).collect();
 
-        let overlap = trailing_overlap(&self.committed_norm, &norm);
+        let overlap = trailing_overlap(&self.committed_norm, &norm, self.in_window());
         let fresh_norm = &norm[overlap..];
         let agreed = common_prefix_len(&self.prev_norm, fresh_norm);
 
@@ -227,6 +234,12 @@ impl StreamingSession {
         }
         self.prev_norm = fresh_norm[agreed..].to_vec();
         self.hyp_committed = overlap + agreed;
+        self.pause_cut = false;
+    }
+
+    /// Committed words the window's audio still covers, if known.
+    fn in_window(&self) -> Option<usize> {
+        (!self.pause_cut).then_some(self.hyp_committed)
     }
 
     fn text(&self) -> String {
@@ -347,6 +360,7 @@ impl StreamingSession {
         self.advance_window(self.window_start + from_16k(cut, native_rate), native_rate);
         self.segments.clear();
         self.hyp_committed = 0;
+        self.pause_cut = true;
         true
     }
 
@@ -394,7 +408,7 @@ impl StreamingSession {
             }) => {
                 let hyp: Vec<Word> = segments.into_iter().flat_map(|s| s.words).collect();
                 let norm: Vec<String> = hyp.iter().map(|w| normalize_word(&w.text)).collect();
-                let overlap = trailing_overlap(&self.committed_norm, &norm);
+                let overlap = trailing_overlap(&self.committed_norm, &norm, self.in_window());
                 self.committed.extend(hyp.into_iter().skip(overlap));
                 Ok(FinalText {
                     text: self.text(),
@@ -426,17 +440,33 @@ pub fn finalize(
 }
 
 /// How many leading words of `hypothesis` restate the tail of `committed`.
-/// Re-decodes may reword it slightly ("as" → "ask not"), so the run need only
+/// Re-decodes may reword it slightly ("as" → "ask not"), so a run need only
 /// end on the last committed word and stay within [`OVERLAP_WORDS_PER_EDIT`].
-fn trailing_overlap(committed: &[String], hypothesis: &[String]) -> usize {
+///
+/// `in_window` is how many committed words the window's audio still covers,
+/// which the hypothesis restates give or take a reworded word or two. A run
+/// that far from it is new speech repeating the last committed word, not the
+/// seam; with no run that close, the count itself is the best guess. Unknown,
+/// the longest run wins.
+fn trailing_overlap(
+    committed: &[String],
+    hypothesis: &[String],
+    in_window: Option<usize>,
+) -> usize {
     let Some(last) = committed.last() else {
         return 0;
     };
-    (1..=hypothesis.len())
-        .rev()
+    let runs = (1..=hypothesis.len())
         .filter(|&end| hypothesis[end - 1] == *last)
-        .find(|&end| restates_tail(committed, &hypothesis[..end]))
-        .unwrap_or(0)
+        .filter(|&end| restates_tail(committed, &hypothesis[..end]));
+    match in_window {
+        Some(expected) => runs
+            .map(|end| (end.abs_diff(expected), end))
+            .filter(|&(off, _)| off <= expected / OVERLAP_WORDS_PER_EDIT)
+            .min_by_key(|&(off, end)| (off, std::cmp::Reverse(end)))
+            .map_or(expected.min(hypothesis.len()), |(_, end)| end),
+        None => runs.max().unwrap_or(0),
+    }
 }
 
 /// Word edit distance, back to front so one pass covers every tail length.

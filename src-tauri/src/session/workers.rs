@@ -8,7 +8,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-use crate::audio::{waveform::BANDS, MicStream, WaveformMeter};
+use crate::audio::{waveform::BANDS, MicStream, RecordingBuffer, WaveformMeter};
 use crate::bridge::events::{
     PillWaveform, TranscriptionPartial, TranscriptionPartialEnd, TranscriptionWarning,
 };
@@ -59,7 +59,7 @@ pub struct Capture {
     pub generation: Generation,
     /// Set while the user is recording; the workers run until it drops.
     pub capturing: Arc<AtomicBool>,
-    pub audio: Arc<Mutex<Vec<f32>>>,
+    pub audio: Arc<Mutex<RecordingBuffer>>,
     pub sample_rate: Arc<Mutex<u32>>,
     pub waveform: Arc<WaveformMeter>,
     pub mic: Arc<MicStream>,
@@ -195,7 +195,7 @@ fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
                 if !ticket.is_current() {
                     break;
                 }
-                let chunk = buf[fed..].to_vec();
+                let chunk = buf.copy_from(fed);
                 fed = buf.len();
                 chunk
             };
@@ -224,7 +224,8 @@ fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
             if !capturing {
                 break;
             }
-            std::thread::sleep(STREAM_POLL);
+            // Woken by the disarm, so the tail is fed without waiting out a poll.
+            capture.mic.wait_while_armed(STREAM_POLL);
         }
 
         if ticket.is_current() {
@@ -277,7 +278,7 @@ fn spawn_local_agreement(app: &AppHandle, capture: Capture, ticket: Ticket) {
                 let buf = lock_recovering(&capture.audio);
                 session
                     .would_decode(buf.len(), rate)
-                    .then(|| buf[session.fed().min(buf.len())..].to_vec())
+                    .then(|| buf.copy_from(session.fed()))
             }) else {
                 preview.send(&app, &ticket, false, || session.partial());
                 continue;

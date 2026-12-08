@@ -1,11 +1,11 @@
 use std::sync::{atomic::AtomicBool, Arc, Mutex};
 
 use super::{collapse_devices, grant_arm, InputDevice, MicStream};
-use crate::audio::WaveformMeter;
+use crate::audio::{RecordingBuffer, WaveformMeter};
 
 fn mic() -> MicStream {
     MicStream::new(
-        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(Mutex::new(RecordingBuffer::default())),
         Arc::new(Mutex::new(44_100)),
         Arc::new(WaveformMeter::new(44_100)),
         Arc::new(AtomicBool::new(false)),

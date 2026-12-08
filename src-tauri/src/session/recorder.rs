@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-use crate::audio::{chime::Chime, error::friendly_capture_error, MicStream, WaveformMeter};
+use crate::audio::{
+    chime::Chime, error::friendly_capture_error, MicStream, RecordingBuffer, WaveformMeter,
+};
 use crate::bridge::events::{TranscriptionComplete, TranscriptionError, TranscriptionWarning};
 use crate::jobs::Jobs;
 use crate::mirror::{Patch, Slice, Store};
@@ -25,9 +27,6 @@ use super::workers::{self, Capture, Generation};
 const MIN_DURATION_SECS: f64 = 0.3;
 /// A warm stream delivers on the next callback; a cold open takes longer.
 const READY_TIMEOUT: Duration = Duration::from_secs(3);
-/// Finalize takes the buffer, leaving it with no capacity. Reserved at start so
-/// the audio callback isn't reallocating under the buffer lock.
-const RESERVE_SECS: usize = 30;
 /// Silence left where a hands-free dictation was paused; long enough for the
 /// model to hear a sentence end.
 const PAUSE_GAP_MS: usize = 1000;
@@ -154,7 +153,7 @@ pub struct Recorder {
 impl Recorder {
     pub fn new() -> Self {
         let paused = Arc::new(AtomicBool::new(false));
-        let audio = Arc::new(Mutex::new(Vec::new()));
+        let audio = Arc::new(Mutex::new(RecordingBuffer::default()));
         let sample_rate = Arc::new(Mutex::new(44_100));
         let waveform = Arc::new(WaveformMeter::new(44_100));
         let mic = Arc::new(MicStream::new(
@@ -436,9 +435,7 @@ impl Recorder {
         self.pause_gap_samples.store(0, Ordering::SeqCst);
         {
             let rate = *lock_recovering(&self.capture.sample_rate) as usize;
-            let mut audio = lock_recovering(&self.capture.audio);
-            audio.clear();
-            audio.reserve(rate * RESERVE_SECS);
+            lock_recovering(&self.capture.audio).reset(rate);
         }
         *lock_recovering(&self.capture.session) = Some(StreamingSession::new());
         *lock_recovering(&self.capture.streamed) = None;
@@ -492,8 +489,7 @@ impl Recorder {
         let mut audio = lock_recovering(&self.capture.audio);
         if !audio.is_empty() {
             let gap = rate * PAUSE_GAP_MS / 1000;
-            let length = audio.len() + gap;
-            audio.resize(length, 0.0);
+            audio.extend(std::iter::repeat_n(0.0, gap));
             self.pause_gap_samples.fetch_add(gap, Ordering::SeqCst);
         }
     }
@@ -635,7 +631,7 @@ impl Recorder {
         // Taking the session waits out any in-flight stream decode.
         let session = lock_recovering(&self.capture.session).take();
         let streamed = lock_recovering(&self.capture.streamed).take();
-        let samples = std::mem::take(&mut *lock_recovering(&self.capture.audio));
+        let samples = lock_recovering(&self.capture.audio).take();
         let sample_rate = *lock_recovering(&self.capture.sample_rate);
 
         let duration_seconds = self.speaking_seconds(samples.len(), sample_rate);

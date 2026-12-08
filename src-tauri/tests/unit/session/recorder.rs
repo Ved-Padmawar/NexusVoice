@@ -17,7 +17,7 @@ fn backend_owns_pause_resume_commit_and_finalizing_until_reset() {
     assert!(recorder.capture.paused.load(Ordering::SeqCst));
     let paused = recorder.snapshot(&engine());
     assert_eq!(paused.status, RecordingStatus::DictationPaused);
-    lock_recovering(&recorder.capture.audio).push(0.5);
+    lock_recovering(&recorder.capture.audio).extend([0.5]);
     recorder.resume().unwrap();
     assert!(!recorder.capture.paused.load(Ordering::SeqCst));
     assert!(

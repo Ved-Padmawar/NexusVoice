@@ -18,7 +18,7 @@ use std::sync::{
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{ErrorKind, SampleFormat};
 
-use crate::audio::WaveformMeter;
+use crate::audio::{RecordingBuffer, WaveformMeter};
 use crate::sync::lock_recovering;
 
 /// How long a warm stream is kept with nothing recording. Long enough to cover
@@ -220,11 +220,13 @@ struct Shared {
     armed: AtomicU8,
     /// Set by `pause_dictation` — the callback drops samples but stays armed.
     paused: Arc<AtomicBool>,
-    buffer: Arc<Mutex<Vec<f32>>>,
+    buffer: Arc<Mutex<RecordingBuffer>>,
     waveform: Arc<WaveformMeter>,
     rate: Arc<Mutex<u32>>,
     /// Signalled on the first sample after arming.
     ready: Arc<(Mutex<bool>, Condvar)>,
+    /// Notified on every disarm.
+    disarmed: (Mutex<()>, Condvar),
     /// Why the device failed to open or died; cleared when taken.
     last_error: Mutex<Option<String>>,
     /// The open stream hit a fatal error and delivers nothing more.
@@ -247,7 +249,7 @@ pub struct MicStream {
 
 impl MicStream {
     pub fn new(
-        buffer: Arc<Mutex<Vec<f32>>>,
+        buffer: Arc<Mutex<RecordingBuffer>>,
         rate: Arc<Mutex<u32>>,
         waveform: Arc<WaveformMeter>,
         paused: Arc<AtomicBool>,
@@ -260,6 +262,7 @@ impl MicStream {
                 waveform,
                 rate,
                 ready: Arc::new((Mutex::new(false), Condvar::new())),
+                disarmed: (Mutex::new(()), Condvar::new()),
                 last_error: Mutex::new(None),
                 dead: AtomicBool::new(false),
                 keep_open: AtomicBool::new(false),
@@ -310,6 +313,18 @@ impl MicStream {
     /// Stop capturing immediately, with no post-roll.
     pub fn disarm(&self) {
         self.shared.armed.store(DISARMED, Ordering::SeqCst);
+        let (lock, cvar) = &self.shared.disarmed;
+        let _held = lock_recovering(lock);
+        cvar.notify_all();
+    }
+
+    /// Wait up to `timeout`, returning as soon as the recording releases the
+    /// device.
+    pub fn wait_while_armed(&self, timeout: std::time::Duration) {
+        let (lock, cvar) = &self.shared.disarmed;
+        let _held = cvar
+            .wait_timeout_while(lock_recovering(lock), timeout, |()| self.is_armed())
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
     }
 
     /// Stop capturing after the post-roll, so trailing speech still lands.
@@ -497,7 +512,9 @@ where
                         frame.iter().map(|s| s.to_f32()).sum::<f32>() / n
                     }));
                 }
-                cb.waveform.push(&buf[start..]);
+                for appended in buf.slices_from(start) {
+                    cb.waveform.push(appended);
+                }
                 drop(buf);
                 // First sample of this recording — unblock the start wait.
                 let (rlock, rcvar) = &*cb.ready;

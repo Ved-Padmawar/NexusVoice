@@ -135,7 +135,7 @@ fn prompt_keeps_only_the_last_words() {
 #[test]
 fn overlap_is_zero_when_the_hypothesis_restates_nothing() {
     assert_eq!(
-        trailing_overlap(&words(&["one", "two"]), &words(&["three"])),
+        trailing_overlap(&words(&["one", "two"]), &words(&["three"]), Some(0)),
         0
     );
 }
@@ -144,22 +144,25 @@ fn overlap_is_zero_when_the_hypothesis_restates_nothing() {
 fn overlap_covers_a_hypothesis_that_restates_the_whole_window() {
     let committed = words(&["one", "two", "three"]);
     let hyp = words(&["two", "three", "four"]);
-    assert_eq!(trailing_overlap(&committed, &hyp), 2);
+    assert_eq!(trailing_overlap(&committed, &hyp, Some(2)), 2);
 }
 
 #[test]
-fn overlap_prefers_the_longest_match() {
-    // "the" alone also matches, but the four-word run is the real seam.
+fn overlap_prefers_the_longest_match_when_the_window_is_unknown() {
+    // "the" alone also matches, but the four-word run is the likelier seam.
     let committed = words(&["and", "the", "cat", "sat", "the"]);
     let hyp = words(&["the", "cat", "sat", "the", "mat"]);
-    assert_eq!(trailing_overlap(&committed, &hyp), 4);
+    assert_eq!(trailing_overlap(&committed, &hyp, None), 4);
 }
 
 #[test]
 fn overlap_survives_a_hypothesis_one_word_short() {
     // The old count-based skip shifted every later word for exactly this case.
     let committed = words(&["alpha", "beta", "gamma"]);
-    assert_eq!(trailing_overlap(&committed, &words(&["gamma", "delta"])), 1);
+    assert_eq!(
+        trailing_overlap(&committed, &words(&["gamma", "delta"]), Some(1)),
+        1
+    );
 }
 
 #[test]
@@ -179,7 +182,7 @@ fn overlap_tolerates_a_reworded_restatement() {
     let hyp = words(&[
         "ask", "not", "what", "your", "country", "can", "do", "for", "you", "ask", "what", "you",
     ]);
-    assert_eq!(trailing_overlap(&committed, &hyp), 9);
+    assert_eq!(trailing_overlap(&committed, &hyp, Some(9)), 9);
 }
 
 #[test]
@@ -187,12 +190,42 @@ fn overlap_needs_an_exact_match_for_a_short_run() {
     // New speech that echoes the last words must not be dropped.
     let committed = words(&["it", "was", "red"]);
     let hyp = words(&["it", "is", "red", "now"]);
-    assert_eq!(trailing_overlap(&committed, &hyp), 0);
+    assert_eq!(trailing_overlap(&committed, &hyp, None), 0);
+}
+
+#[test]
+fn overlap_ends_where_the_window_says_not_at_a_later_repeat() {
+    // whisper-small, live: the later "the" passed the edit budget and dropped
+    // "migration step the" from the transcript.
+    let said = "i looked at the build logs this morning and the failure comes from the";
+    let committed = words(&said.split(' ').collect::<Vec<_>>());
+    let heard = format!("{said} migration step the database schema");
+    let hyp = words(&heard.split(' ').collect::<Vec<_>>());
+    assert_eq!(trailing_overlap(&committed, &hyp, Some(14)), 14);
+}
+
+#[test]
+fn a_restatement_too_reworded_to_match_is_not_committed_twice() {
+    // parakeet-110m, live: the re-decode fixed words the committed text got
+    // wrong, matched nothing, and the whole restatement was committed again.
+    let committed = words(&["the", "old", "column", "names"]);
+    let hyp = words(&[
+        "the", "seed", "script", "writes", "the", "old", "column", "names", "i",
+    ]);
+    assert_eq!(trailing_overlap(&committed, &hyp, Some(8)), 8);
+}
+
+#[test]
+fn new_speech_repeating_the_last_committed_word_is_kept_after_a_trim() {
+    // "I like it. It works." cut after "it": the window holds no committed words.
+    let committed = words(&["i", "like", "it"]);
+    let hyp = words(&["it", "works"]);
+    assert_eq!(trailing_overlap(&committed, &hyp, Some(0)), 0);
 }
 
 #[test]
 fn overlap_is_zero_against_empty_committed_text() {
-    assert_eq!(trailing_overlap(&[], &words(&["one"])), 0);
+    assert_eq!(trailing_overlap(&[], &words(&["one"]), Some(0)), 0);
 }
 
 #[test]
