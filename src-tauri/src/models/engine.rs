@@ -250,13 +250,13 @@ impl TranscriptionEngine {
 /// locale for it (`en` → `en-GB`), since models advertise BCP-47; an
 /// unsupported one falls back to the model's English, else auto-detect.
 fn resolve_language(advertised: &[String], language: Option<&str>) -> Option<String> {
-    use crate::models::language::{primary_of, DEFAULT};
+    use crate::models::language::{identity, primary_of, DEFAULT};
 
     let code = language?;
     if advertised.is_empty() || advertised.iter().any(|l| l == code) {
         return Some(code.to_string());
     }
-    if let Some(locale) = advertised.iter().find(|l| primary_of(l) == code) {
+    if let Some(locale) = advertised.iter().find(|l| identity(l) == identity(code)) {
         return Some(locale.clone());
     }
     advertised

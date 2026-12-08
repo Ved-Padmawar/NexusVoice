@@ -7,6 +7,7 @@ import openrouter from '../assets/providers/openrouter.svg?react'
 import nvidia from '../assets/providers/nvidia.svg?react'
 import ibm from '../assets/providers/ibm.svg?react'
 import qwen from '../assets/providers/qwen.svg?react'
+import cohere from '../assets/providers/cohere.svg?react'
 import moonshinePng from '../assets/providers/moonshine.png'
 
 /** Every vendor logo, for the provider picker and the model catalog. Inlined
@@ -14,7 +15,7 @@ import moonshinePng from '../assets/providers/moonshine.png'
 
 type Vendor = {
   Mark: ComponentType<SVGProps<SVGSVGElement>>
-  /** Brand colour, or `null` when the file carries its own (Claude, Qwen). */
+  /** Brand colour, or `null` when the file carries its own (Claude, Qwen, Cohere). */
   color: string | null
 }
 
@@ -27,6 +28,7 @@ export const VENDORS = {
   nvidia: { Mark: nvidia, color: '#76B900' },
   ibm: { Mark: ibm, color: '#0F62FE' },
   qwen: { Mark: qwen, color: null },
+  cohere: { Mark: cohere, color: null },
 } as const satisfies Record<string, Vendor>
 
 export type VendorId = keyof typeof VENDORS
@@ -46,7 +48,13 @@ const FAMILY_VENDOR: Record<string, VendorId | RasterId> = {
   canary: 'nvidia',
   granite: 'ibm',
   qwen3asr: 'qwen',
+  cohere: 'cohere',
   moonshine: 'moonshine',
+}
+
+export const VENDOR_NAME: Record<VendorId | RasterId, string> = {
+  openai: 'OpenAI', anthropic: 'Anthropic', ollama: 'Ollama', lmstudio: 'LM Studio', openrouter: 'OpenRouter',
+  nvidia: 'NVIDIA', ibm: 'IBM', qwen: 'Qwen', cohere: 'Cohere', moonshine: 'Moonshine',
 }
 
 export function vendorForFamily(family: string): VendorId | RasterId | null {

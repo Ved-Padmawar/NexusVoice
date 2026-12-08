@@ -2,11 +2,10 @@ import { describe, it, expect } from 'vitest'
 import {
   formatModelSize,
   isStreaming,
-  recommendedModelId,
-  sortForDisplay,
+  accuracyGrade,
+  pickRole,
   type CatalogModel,
 } from '../../../features/models/models'
-import type { HardwareProfile } from '../../../shared/types'
 
 function model(overrides: Partial<CatalogModel> = {}): CatalogModel {
   return {
@@ -19,6 +18,7 @@ function model(overrides: Partial<CatalogModel> = {}): CatalogModel {
     multilingual: false,
     description: 'Balanced performance',
     detail: 'Great for most machines.',
+    waitSeconds: 2,
     ...overrides,
   }
 }
@@ -43,69 +43,22 @@ describe('isStreaming', () => {
   })
 })
 
-describe('recommendedModelId', () => {
-  const catalog = [model(), model({ id: 'parakeet-unified-en-0.6b', displayName: 'Parakeet Unified EN 0.6B' })]
-  const profileFor = (recommendedModel: string) => ({ recommendedModel }) as HardwareProfile
+describe('pickRole', () => {
+  const picks = { best: 'parakeet', fast: 'parakeet', accurate: 'whisper-large' }
 
-  it('resolves a backend display name to its catalog id', () => {
-    expect(recommendedModelId(profileFor('Parakeet Unified EN 0.6B'), catalog)).toBe('parakeet-unified-en-0.6b')
+  it('names the strongest role a model holds', () => {
+    expect(pickRole(picks, 'parakeet')).toBe('best')
+    expect(pickRole({ ...picks, best: 'other' }, 'parakeet')).toBe('fast')
+    expect(pickRole(picks, 'whisper-large')).toBe('accurate')
   })
 
-  it('matches case-insensitively', () => {
-    // Must resolve a NON-first entry: the fallback returns catalog[0], so
-    // asserting against the first entry passes even with matching removed.
-    expect(recommendedModelId(profileFor('parakeet unified en 0.6b'), catalog)).toBe('parakeet-unified-en-0.6b')
-    expect(recommendedModelId(profileFor('PARAKEET UNIFIED EN 0.6B'), catalog)).toBe('parakeet-unified-en-0.6b')
-  })
-
-  it('falls back to the first entry when nothing matches', () => {
-    expect(recommendedModelId(profileFor('Unknown Model'), catalog)).toBe('whisper-medium')
-  })
-
-  it('returns null for an empty catalog', () => {
-    expect(recommendedModelId(profileFor('Whisper Medium'), [])).toBeNull()
+  it('is null for a model that is no pick', () => {
+    expect(pickRole(picks, 'whisper-tiny')).toBeNull()
   })
 })
 
-describe('sortForDisplay', () => {
-  const of = (family: string, sizeBytes: number, id = `${family}-${sizeBytes}`) =>
-    model({ id, family, sizeBytes })
-
-  it('groups families in the curated order, not alphabetically', () => {
-    const sorted = sortForDisplay([of('moonshine', 1), of('whisper', 1), of('nemotron', 1)])
-    expect(sorted.map(m => m.family)).toEqual(['whisper', 'nemotron', 'moonshine'])
+describe('accuracyGrade', () => {
+  it("follows Handy's bands, a step of ∛2 per sign", () => {
+    expect([2, 3.5, 4.5, 5, 9.9, 15, 25, 30].map(accuracyGrade)).toEqual(['A+', 'A', 'A−', 'B+', 'B−', 'C', 'D', 'F'])
   })
-
-  it('orders smallest model first within a family', () => {
-    const sorted = sortForDisplay([of('whisper', 900), of('whisper', 100), of('whisper', 500)])
-    expect(sorted.map(m => m.sizeBytes)).toEqual([100, 500, 900])
-  })
-
-  it('sorts unlisted families after every known one', () => {
-    const sorted = sortForDisplay([of('mystery', 1), of('moonshine', 1), of('whisper', 1)])
-    expect(sorted.map(m => m.family)).toEqual(['whisper', 'moonshine', 'mystery'])
-  })
-
-  it('orders unlisted families alphabetically rather than by input order', () => {
-    // They share a rank, so without the tiebreak the order is whatever the
-    // backend happened to send — the picker would reshuffle between launches.
-    const sorted = sortForDisplay([of('zeta', 1), of('alpha', 1), of('mid', 1)])
-    expect(sorted.map(m => m.family)).toEqual(['alpha', 'mid', 'zeta'])
-  })
-
-  it('does not mutate the catalog it was given', () => {
-    // The array comes straight from the query cache; sorting it in place would
-    // reorder what every other consumer sees.
-    const input = [of('moonshine', 1), of('whisper', 1)]
-    const before = input.map(m => m.family)
-    sortForDisplay(input)
-    expect(input.map(m => m.family)).toEqual(before)
-  })
-
-  it('keeps family grouping ahead of size', () => {
-    // A large whisper model still precedes a tiny moonshine one.
-    const sorted = sortForDisplay([of('moonshine', 1), of('whisper', 9_000_000_000)])
-    expect(sorted.map(m => m.family)).toEqual(['whisper', 'moonshine'])
-  })
-
 })

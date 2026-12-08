@@ -33,12 +33,13 @@ const PAUSE_FRAMES: usize = 12;
 /// Audio a trim must leave behind — decoders need ≥1 s.
 const MIN_WINDOW_SECS: f64 = 2.0;
 const PROMPT_TAIL_WORDS: usize = 30;
+/// One word edit allowed per this many restated words; shorter runs match exactly.
+const OVERLAP_WORDS_PER_EDIT: usize = 4;
 
 /// earshot requires exactly 256 samples (16 ms) per frame.
 const VAD_CHUNK_16K: usize = 256;
-const VAD_SPEECH_ENTER: f32 = 0.5;
-/// Levelled room noise scores ~0.5, levelled quiet speech ~0.8.
-const VAD_LEVELED_SPEECH_ENTER: f32 = 0.7;
+/// Mic hiss with no one speaking scores up to ~0.67; quiet speech ~0.8+.
+const VAD_SPEECH_ENTER: f32 = 0.7;
 const VAD_PAD_FRAMES: usize = 2;
 
 pub struct FinalText {
@@ -369,7 +370,7 @@ impl StreamingSession {
         }
         if !self.lead_trimmed {
             // Decoding silence makes Whisper invent text ("Thanks for watching!").
-            let Some(skip_16k) = final_speech_offset(&self.window_16k) else {
+            let Some(skip_16k) = lead_speech_offset(&self.window_16k) else {
                 return Ok(FinalText::complete(self.text()));
             };
             self.window_16k.drain(..skip_16k);
@@ -425,12 +426,38 @@ pub fn finalize(
 }
 
 /// How many leading words of `hypothesis` restate the tail of `committed`.
+/// Re-decodes may reword it slightly ("as" → "ask not"), so the run need only
+/// end on the last committed word and stay within [`OVERLAP_WORDS_PER_EDIT`].
 fn trailing_overlap(committed: &[String], hypothesis: &[String]) -> usize {
-    let max = committed.len().min(hypothesis.len());
-    (1..=max)
+    let Some(last) = committed.last() else {
+        return 0;
+    };
+    (1..=hypothesis.len())
         .rev()
-        .find(|&k| committed[committed.len() - k..] == hypothesis[..k])
+        .filter(|&end| hypothesis[end - 1] == *last)
+        .find(|&end| restates_tail(committed, &hypothesis[..end]))
         .unwrap_or(0)
+}
+
+/// Word edit distance, back to front so one pass covers every tail length.
+fn restates_tail(committed: &[String], run: &[String]) -> bool {
+    let longest_tail = (run.len() + run.len() / OVERLAP_WORDS_PER_EDIT).min(committed.len());
+    let tail: Vec<&String> = committed.iter().rev().take(longest_tail).collect();
+    // `row[k]`: edits between the last `k` committed words and the run so far.
+    let mut row: Vec<usize> = (0..=tail.len()).collect();
+    for (done, word) in run.iter().rev().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = done + 1;
+        for (k, committed_word) in tail.iter().enumerate() {
+            let substitute = diagonal + usize::from(*committed_word != word);
+            diagonal = row[k + 1];
+            row[k + 1] = substitute.min(row[k] + 1).min(diagonal + 1);
+        }
+    }
+    row.iter()
+        .enumerate()
+        .skip(1)
+        .any(|(k, &edits)| edits * OVERLAP_WORDS_PER_EDIT <= k.max(run.len()))
 }
 
 /// Models flip "Okay," ↔ "okay" between decodes; agreement shouldn't reset over that.
@@ -483,7 +510,7 @@ impl LeadingSpeech {
         for frame in frames {
             let start = self.scanned;
             self.scanned += VAD_CHUNK_16K;
-            if vad.predict_f32(frame) >= VAD_SPEECH_ENTER {
+            if vad.predict(frame.as_slice()).as_f32() >= VAD_SPEECH_ENTER {
                 self.found = Some(start.saturating_sub(VAD_PAD_FRAMES * VAD_CHUNK_16K));
                 self.detector = None;
                 break;
@@ -499,18 +526,17 @@ impl LeadingSpeech {
 /// Only the lead-in is ever trimmed — marking the *end* of speech this way
 /// silently truncates real dictation. Interior pauses are left alone.
 fn lead_speech_offset(samples_16k: &[f32]) -> Option<usize> {
-    speech_offset(samples_16k, VAD_SPEECH_ENTER)
-}
+    let mut vad = earshot::Detector::default_boxed();
 
-/// Quiet speech can score under the threshold raw; levelling lifts room noise
-/// too, so the levelled second look is held to a stricter one.
-fn final_speech_offset(samples_16k: &[f32]) -> Option<usize> {
-    lead_speech_offset(samples_16k).or_else(|| {
-        speech_offset(
-            &crate::models::preprocess::normalize_level(samples_16k),
-            VAD_LEVELED_SPEECH_ENTER,
-        )
-    })
+    // A trailing partial frame is ignored; at 16 ms it is below our padding.
+    let first = samples_16k
+        .as_chunks::<VAD_CHUNK_16K>()
+        .0
+        .iter()
+        .position(|frame| vad.predict(frame.as_slice()).as_f32() >= VAD_SPEECH_ENTER)?;
+
+    let start = first.saturating_sub(VAD_PAD_FRAMES) * VAD_CHUNK_16K;
+    (start < samples_16k.len()).then_some(start)
 }
 
 /// Whether a recording holds speech at all, by the test finalize applies
@@ -521,7 +547,7 @@ pub fn contains_speech(samples: &[f32], native_rate: u32) -> bool {
         converted.extend(converter.finish()?);
         Ok(converted)
     });
-    at_16k.is_ok_and(|samples| final_speech_offset(&samples).is_some())
+    at_16k.is_ok_and(|samples| lead_speech_offset(&samples).is_some())
 }
 
 /// Middle of the last [`PAUSE_FRAMES`]-long run of non-speech frames that sits
@@ -535,7 +561,7 @@ fn last_covered_pause(samples_16k: &[f32], committed: usize, total: usize) -> Op
         .as_chunks::<VAD_CHUNK_16K>()
         .0
         .iter()
-        .map(|frame| vad.predict_f32(frame) >= VAD_SPEECH_ENTER)
+        .map(|frame| vad.predict(frame.as_slice()).as_f32() >= VAD_SPEECH_ENTER)
         .collect();
     let speech_frames = speech.iter().filter(|&&s| s).count();
     let covered = speech_frames * committed / (total * PAUSE_COVERAGE_DIVISOR);
@@ -562,20 +588,6 @@ fn last_covered_pause(samples_16k: &[f32], committed: usize, total: usize) -> Op
         }
     }
     middle.map(|frame| frame * VAD_CHUNK_16K)
-}
-
-fn speech_offset(samples_16k: &[f32], enter: f32) -> Option<usize> {
-    let mut vad = earshot::Detector::default_boxed();
-
-    // A trailing partial frame is ignored; at 16 ms it is below our padding.
-    let first = samples_16k
-        .as_chunks::<VAD_CHUNK_16K>()
-        .0
-        .iter()
-        .position(|frame| vad.predict_f32(frame) >= enter)?;
-
-    let start = first.saturating_sub(VAD_PAD_FRAMES) * VAD_CHUNK_16K;
-    (start < samples_16k.len()).then_some(start)
 }
 
 #[cfg(test)]

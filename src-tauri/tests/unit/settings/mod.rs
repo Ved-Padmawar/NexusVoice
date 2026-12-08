@@ -303,3 +303,23 @@ fn only_an_explicit_model_change_resets_an_incompatible_language() {
         Some(language::DEFAULT)
     );
 }
+
+#[test]
+fn a_setup_language_drops_a_model_that_cannot_speak_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = load(dir.path());
+    settings
+        .select_model(catalog::find("parakeet-tdt-0.6b-v2"))
+        .unwrap();
+    settings.set_setup_language("ja".into()).unwrap().unwrap();
+    assert!(language::model_covers(settings.active_model(), "ja"));
+    assert_eq!(settings.model(), None);
+}
+
+#[test]
+fn a_setup_language_no_model_speaks_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = load(dir.path());
+    assert!(settings.set_setup_language("xx".into()).unwrap().is_none());
+    assert_eq!(settings.language(), None);
+}

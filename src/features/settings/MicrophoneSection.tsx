@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, memo } from 'react'
+import { useState, useEffect, useCallback, useRef, memo } from 'react'
 import { MicrophoneIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
@@ -35,7 +35,8 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
   const devicesQuery = useInputDevices()
   const devices = devicesQuery.data ?? NO_DEVICES
   const refetchDevices = devicesQuery.refetch
-  const [refreshing, setRefreshing] = useState(false)
+  const [spinning, setSpinning] = useState(false)
+  const listing = useRef(false)
   const savedId = useSlice('settings', settings => settings.inputDevice)
   const { pending, choose } = useChoice('settings', 'inputDevice', saveDevice, saveFailed)
 
@@ -47,12 +48,16 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
     if (devicesQuery.error) listFailed(devicesQuery.error)
   }, [devicesQuery.error])
 
-  // Refresh keeps the controls interactive; only the icon spins while it runs.
+  // Refresh keeps the controls interactive; only the icon spins. Listing takes
+  // milliseconds, so the icon finishes the turn it is on: always at least one
+  // full turn, and it stops upright.
   const refresh = useCallback(() => {
-    if (refreshing) return
-    setRefreshing(true)
-    void refetchDevices().finally(() => setRefreshing(false))
-  }, [refreshing, refetchDevices])
+    if (spinning) return
+    setSpinning(true)
+    listing.current = true
+    void refetchDevices().finally(() => { listing.current = false })
+  }, [spinning, refetchDevices])
+  const turned = useCallback(() => { if (!listing.current) setSpinning(false) }, [])
 
   const listed = labelled(devices)
   const defaultLabel = listed.find(d => d.isDefault)?.label
@@ -91,7 +96,7 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
           data-tip-pos="bottom"
           className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-2 transition hover:bg-surface-hover hover:text-fg disabled:opacity-50"
         >
-          <ArrowsClockwiseIcon size={14} weight="bold" className={refreshing ? 'animate-spin' : undefined} />
+          <ArrowsClockwiseIcon size={14} weight="bold" className={spinning ? 'animate-spin' : undefined} onAnimationIteration={turned} />
         </button>
       </div>
     </SettingRow>

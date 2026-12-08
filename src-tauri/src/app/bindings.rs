@@ -33,6 +33,8 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::cancel_model_download,
             commands::set_model_override,
             commands::set_language,
+            commands::set_setup_language,
+            commands::get_languages,
             commands::set_model_unload,
             commands::get_hardware_profile,
             commands::get_model_catalog,

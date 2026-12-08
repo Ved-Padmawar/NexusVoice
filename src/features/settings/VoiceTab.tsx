@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo } from 'react'
 import { CaretRightIcon, HardDrivesIcon } from '@phosphor-icons/react'
-import { formatModelSize, isStreaming, recommendedModelId, type CatalogModel, type ModelId } from '../models/models'
+import { formatModelSize, isStreaming, pickRole, type CatalogModel, type ModelId } from '../models/models'
 import { toast } from 'sonner'
 import { extractErrorMessage } from '../../shared/errors'
 import { Button } from '../../shared/ui/Button'
@@ -8,7 +8,7 @@ import { Segmented } from '../../shared/ui/Segmented'
 import { ModelCard } from '../models/ModelCard'
 import { ModelManagerModal } from '../models/ModelManagerModal'
 import {
-  NO_MODELS, switchModel, useActiveModelId, useCatalog, useDownloadedModels, useHardwareProfile,
+  NO_MODELS, switchModel, useActiveModelId, useCatalog, useDownloadedModels, useRankedLanguageName, useRanking,
 } from '../models/queries'
 import { LanguageSection } from './LanguageSection'
 import { useKeptByRecording } from './queries'
@@ -28,10 +28,11 @@ export function VoiceTab() {
   const catalog = useCatalog().data ?? NO_MODELS
   const onDisk = useDownloadedModels()
   const selected = useActiveModelId()
-  const profile = useHardwareProfile().data
+  const { picks, models: ranked } = useRanking()
+  const errorById = useMemo(() => new Map(ranked.map(r => [r.id, r.errorPercent])), [ranked])
+  const rankedIn = useRankedLanguageName()
 
   const onDiskVariants = useMemo(() => new Set(onDisk.map(m => m.variant)), [onDisk])
-  const recommendedVariant = recommendedModelId(profile, catalog)
   // `selected` is set even with nothing downloaded, so require the file too.
   const loadedVariant = onDiskVariants.has(selected) ? selected : null
   const modelKept = useKeptByRecording('model')
@@ -96,7 +97,9 @@ export function VoiceTab() {
               loaded={loadedVariant === model.id}
               waiting={loadedVariant === model.id && modelKept}
               installed={onDiskVariants.has(model.id)}
-              recommended={recommendedVariant === model.id}
+              role={pickRole(picks, model.id)}
+              errorPercent={errorById.get(model.id)}
+              language={rankedIn}
               disabled={modelSaving}
               onUse={handleUseModel}
             />

@@ -27,7 +27,7 @@ use crate::sync::lock_recovering;
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(tag = "slice", content = "value", rename_all = "camelCase")]
 pub enum Patch {
-    Settings(SettingsView),
+    Settings(Box<SettingsView>),
     /// The shortcuts the OS granted, which can be fewer than the saved ones.
     Hotkeys(HotkeyBindings),
     /// The models on disk.

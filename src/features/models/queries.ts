@@ -17,7 +17,7 @@ export function useCatalog() {
   })
 }
 
-/** GPU, memory, backend and the recommended model. The backend can change when
+/** GPU, memory and backend. The backend can change when
  *  a model loads, so each view that shows it asks again as it opens. */
 export function useHardwareProfile() {
   return useQuery({
@@ -40,6 +40,28 @@ export const rescanModels = () => { commands.rescanModels().catch(() => {}) }
 export function useDownloadedModels() {
   useEffect(rescanModels, [])
   return useModelsOnDisk()
+}
+
+/** The models for the saved language on this machine, best first. */
+export function useRanking() {
+  return useSlice('settings', settings => settings.ranking)
+}
+
+/** The name of the language the ranking is for; auto-detect is ranked on English. */
+export function useRankedLanguageName() {
+  const language = useSlice('settings', settings => settings.ranking.language)
+  const languages = useLanguages().data
+  if (language === 'auto') return 'English'
+  return languages?.find(l => l.code === language)?.name ?? language
+}
+
+/** Every language some model speaks; it never changes while the app runs. */
+export function useLanguages() {
+  return useQuery({
+    queryKey: queryKeys.languages,
+    queryFn: () => commands.getLanguages(),
+    staleTime: Infinity,
+  })
 }
 
 /** Catalog id of the model recordings use. */

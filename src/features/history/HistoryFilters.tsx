@@ -13,7 +13,7 @@ export function ToolbarButton({ className, ...props }: ComponentProps<'button'>)
     <button
       type="button"
       className={cn(
-        'grid size-8 cursor-pointer place-items-center rounded-lg bg-panel text-fg-2 ring-1 ring-inset ring-line-soft transition hover:text-fg hover:ring-line disabled:opacity-50',
+        'grid size-8 cursor-pointer place-items-center rounded-lg bg-panel text-fg-2 ring-1 ring-inset ring-line-soft transition hover:text-fg hover:ring-muted disabled:opacity-50',
         className,
       )}
       {...props}

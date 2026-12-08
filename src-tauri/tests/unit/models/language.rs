@@ -76,3 +76,13 @@ fn a_locale_is_named_by_its_primary_subtag() {
     assert_eq!(primary_of("de-DE"), "de");
     assert_eq!(primary_of("de"), "de");
 }
+
+#[test]
+fn a_language_is_matched_under_another_models_code_for_it() {
+    // Whisper calls Norwegian `no`, Nemotron `nb-NO`: one language, so a
+    // choice made with one must not reset or fall back on the other.
+    let whisper = catalog::find("whisper-small").unwrap();
+    assert!(model_covers(whisper, "nb"));
+    assert_eq!(offered_for(&["no", "en"], "nb"), Some("no"));
+    assert_eq!(identity("nb-NO"), identity("no"));
+}

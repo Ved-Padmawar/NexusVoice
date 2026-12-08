@@ -8,7 +8,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ModelPickerModal } from '../../../features/models/ModelPickerModal'
 import { useAppStore } from '../../../app/store/useAppStore'
-import { mirror, renderWithQuery, settingsAt, type Send } from '../../utils'
+import type { ModelRanking, SettingsView } from '../../../shared/bindings'
+import { mirror, renderWithQuery, settingsAt as anySettingsAt, type Send } from '../../utils'
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
 
@@ -23,7 +24,17 @@ const model = (id: string, displayName: string) => ({
   sizeBytes: 75_000_000,
   multilingual: true,
   pipelines: ['localAgreement'],
+  waitSeconds: 1,
 })
+
+const ranked = (language: string, best: string): ModelRanking => ({
+  language,
+  picks: { best, fast: best, accurate: best },
+  models: [{ id: 'whisper-tiny', errorPercent: 9 }, { id: 'parakeet', errorPercent: 6 }],
+})
+/** Settings with both models ranked for English, Whisper Tiny the pick. */
+const settingsAt = (rev: number, change: Partial<SettingsView> = {}) =>
+  anySettingsAt(rev, { ranking: ranked('en', 'whisper-tiny'), ...change })
 
 let handlers: Map<string, (e: { payload: unknown }) => void>
 let send: Send
@@ -49,7 +60,7 @@ beforeEach(async () => {
     switch (cmd) {
       case 'get_model_catalog': return Promise.resolve([model('whisper-tiny', 'Whisper Tiny'), model('parakeet', 'Parakeet')])
       case 'get_hardware_profile':
-        return Promise.resolve({ gpuName: 'GPU', executionProvider: 'cpu', vramGb: 0, recommendedModel: 'Whisper Tiny' })
+        return Promise.resolve({ gpuName: 'GPU', executionProvider: 'cpu', vramGb: 0 })
       case 'start_model_download': return Promise.resolve({ rev: 1 })
       default: return Promise.resolve(null)
     }
@@ -97,20 +108,24 @@ describe('ModelPickerModal', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /download & continue/i })).toBeEnabled())
   })
 
-  it('keeps a hand pick when the hardware recommendation arrives later', async () => {
-    let recommend!: (profile: unknown) => void
-    const base = mockInvoke.getMockImplementation()!
-    mockInvoke.mockImplementation((cmd, args) =>
-      cmd === 'get_hardware_profile' ? new Promise(resolve => { recommend = resolve }) : base(cmd, args))
+  it('keeps a hand pick when the recommendation changes later', async () => {
     renderWithQuery(<ModelPickerModal />)
-    fireEvent.click(await screen.findByRole('button', { name: /parakeet/i }))
-    await act(async () => {
-      recommend({ gpuName: 'GPU', executionProvider: 'cpu', vramGb: 0, recommendedModel: 'Whisper Tiny' })
-    })
+    fireEvent.click(await screen.findByRole('radio', { name: /parakeet/i }))
+    await send(settingsAt(++rev, { ranking: { ...ranked('en', 'whisper-tiny'), picks: { best: 'whisper-tiny', fast: 'parakeet', accurate: 'whisper-tiny' } } }))
 
     fireEvent.click(screen.getByRole('button', { name: /download & continue/i }))
     await waitFor(() =>
       expect(mockInvoke).toHaveBeenCalledWith('start_model_download', { id: 'parakeet', activate: true }))
+  })
+
+  it('drops a hand pick for the new language’s recommendation', async () => {
+    renderWithQuery(<ModelPickerModal />)
+    fireEvent.click(await screen.findByRole('radio', { name: /parakeet/i }))
+    await send(settingsAt(++rev, { ranking: ranked('de', 'whisper-tiny') }))
+
+    fireEvent.click(screen.getByRole('button', { name: /download & continue/i }))
+    await waitFor(() =>
+      expect(mockInvoke).toHaveBeenCalledWith('start_model_download', { id: 'whisper-tiny', activate: true }))
   })
 
   it('returns to the list when the download is cancelled, even while it is still starting', async () => {
@@ -125,7 +140,7 @@ describe('ModelPickerModal', () => {
 
   it('keeps the confirmed pick when another model is clicked while its download starts', async () => {
     await confirmDownload()
-    fireEvent.click(screen.getByRole('button', { name: /parakeet/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /parakeet/i }))
     await queued()
 
     await activeIs('whisper-tiny', ['whisper-tiny'])

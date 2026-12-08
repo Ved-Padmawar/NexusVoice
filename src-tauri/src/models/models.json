@@ -1,6 +1,6 @@
 {
-  "$comment": "Model catalog. Adding a model = adding an entry here; no Rust changes needed. `pipelines` lists every path a model supports (a model may support both); `default_pipeline` is the one used unless the user overrides it. Sizes are exact download sizes in bytes. `languages` are the codes the model accepts, copied from its GGUF `general.languages`; `language_names` names every one of them (by primary subtag).",
-  "language_names": {"af": "Afrikaans", "am": "Amharic", "ar": "Arabic", "as": "Assamese", "az": "Azerbaijani", "ba": "Bashkir", "be": "Belarusian", "bg": "Bulgarian", "bn": "Bengali", "bo": "Tibetan", "br": "Breton", "bs": "Bosnian", "ca": "Catalan", "cs": "Czech", "cy": "Welsh", "da": "Danish", "de": "German", "el": "Greek", "en": "English", "es": "Spanish", "et": "Estonian", "eu": "Basque", "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fo": "Faroese", "fr": "French", "gl": "Galician", "gu": "Gujarati", "ha": "Hausa", "haw": "Hawaiian", "he": "Hebrew", "hi": "Hindi", "hr": "Croatian", "ht": "Haitian Creole", "hu": "Hungarian", "hy": "Armenian", "id": "Indonesian", "is": "Icelandic", "it": "Italian", "ja": "Japanese", "jw": "Javanese", "ka": "Georgian", "kk": "Kazakh", "km": "Khmer", "kn": "Kannada", "ko": "Korean", "la": "Latin", "lb": "Luxembourgish", "ln": "Lingala", "lo": "Lao", "lt": "Lithuanian", "lv": "Latvian", "mg": "Malagasy", "mi": "Maori", "mk": "Macedonian", "ml": "Malayalam", "mn": "Mongolian", "mr": "Marathi", "ms": "Malay", "mt": "Maltese", "my": "Burmese", "nb": "Norwegian Bokmål", "ne": "Nepali", "nl": "Dutch", "nn": "Norwegian Nynorsk", "no": "Norwegian", "oc": "Occitan", "pa": "Punjabi", "pl": "Polish", "ps": "Pashto", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian", "sa": "Sanskrit", "sd": "Sindhi", "si": "Sinhala", "sk": "Slovak", "sl": "Slovenian", "sn": "Shona", "so": "Somali", "sq": "Albanian", "sr": "Serbian", "su": "Sundanese", "sv": "Swedish", "sw": "Swahili", "ta": "Tamil", "te": "Telugu", "tg": "Tajik", "th": "Thai", "tk": "Turkmen", "tl": "Tagalog", "tr": "Turkish", "tt": "Tatar", "uk": "Ukrainian", "ur": "Urdu", "uz": "Uzbek", "vi": "Vietnamese", "yi": "Yiddish", "yo": "Yoruba", "yue": "Cantonese", "zh": "Chinese"},
+  "$comment": "Model catalog. Adding a model = adding an entry here; no Rust changes needed. `pipelines` lists every path a model supports (a model may support both); `default_pipeline` is the one used unless the user overrides it. Sizes are exact download sizes in bytes. `languages` are the codes the model accepts, copied from its GGUF `general.languages`; `language_names` names every one of them (by primary subtag). `benchmark` drives the recommendation: `gpu_xrt`/`cpu_xrt` are times faster than real time, `errors` the FLEURS word (or character) error rate in percent per primary subtag. Copied from @handy-computer/models 0.5.0 (MIT; github.com/handy-computer/models), measured at Q8_0 on a Ryzen 7 4750U (Vulkan and CPU).",
+  "language_names": {"af": "Afrikaans", "am": "Amharic", "ar": "Arabic", "as": "Assamese", "az": "Azerbaijani", "ba": "Bashkir", "be": "Belarusian", "bg": "Bulgarian", "bn": "Bengali", "bo": "Tibetan", "br": "Breton", "bs": "Bosnian", "ca": "Catalan", "cs": "Czech", "cy": "Welsh", "da": "Danish", "de": "German", "el": "Greek", "en": "English", "es": "Spanish", "et": "Estonian", "eu": "Basque", "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fo": "Faroese", "fr": "French", "gl": "Galician", "gu": "Gujarati", "ha": "Hausa", "haw": "Hawaiian", "he": "Hebrew", "hi": "Hindi", "hr": "Croatian", "ht": "Haitian Creole", "hu": "Hungarian", "hy": "Armenian", "id": "Indonesian", "is": "Icelandic", "it": "Italian", "ja": "Japanese", "jw": "Javanese", "jv": "Javanese", "ka": "Georgian", "kk": "Kazakh", "km": "Khmer", "kn": "Kannada", "ko": "Korean", "la": "Latin", "lb": "Luxembourgish", "ln": "Lingala", "lo": "Lao", "lt": "Lithuanian", "lv": "Latvian", "mg": "Malagasy", "mi": "Maori", "mk": "Macedonian", "ml": "Malayalam", "mn": "Mongolian", "mr": "Marathi", "ms": "Malay", "mt": "Maltese", "my": "Burmese", "nb": "Norwegian Bokmål", "ne": "Nepali", "nl": "Dutch", "nn": "Norwegian Nynorsk", "no": "Norwegian", "oc": "Occitan", "pa": "Punjabi", "pl": "Polish", "ps": "Pashto", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian", "sa": "Sanskrit", "sd": "Sindhi", "si": "Sinhala", "sk": "Slovak", "sl": "Slovenian", "sn": "Shona", "so": "Somali", "sq": "Albanian", "sr": "Serbian", "su": "Sundanese", "sv": "Swedish", "sw": "Swahili", "ta": "Tamil", "te": "Telugu", "tg": "Tajik", "th": "Thai", "tk": "Turkmen", "tl": "Tagalog", "tr": "Turkish", "tt": "Tatar", "uk": "Ukrainian", "ur": "Urdu", "uz": "Uzbek", "vi": "Vietnamese", "yi": "Yiddish", "yo": "Yoruba", "yue": "Cantonese", "zh": "Chinese"},
   "models": [
     {
       "id": "whisper-tiny",
@@ -15,6 +15,7 @@
       "size_bytes": 44211616,
       "multilingual": true,
       "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "zh"],
+      "benchmark": {"gpu_xrt": 43.09, "cpu_xrt": 39.755, "errors": {"af": 95.3, "am": 122.14, "ar": 67.48, "as": 100.56, "az": 94.73, "be": 96.03, "bg": 84.87, "bn": 100.37, "bs": 87.22, "ca": 46.33, "cs": 87.17, "cy": 116.68, "da": 88.42, "de": 31.56, "el": 77.76, "en": 13.84, "es": 18.95, "et": 101.33, "fa": 100.18, "fi": 68.58, "fr": 44.19, "gl": 59.44, "gu": 100.26, "ha": 105.17, "he": 77.35, "hi": 101.52, "hr": 84.36, "hu": 90.54, "hy": 110.5, "id": 60.49, "is": 115.88, "it": 31.24, "ja": 39.38, "jw": 106.07, "ka": 110.34, "kk": 136.56, "km": 111.78, "kn": 100.32, "ko": 19.07, "lb": 99.69, "ln": 103.55, "lo": 105.48, "lt": 105, "lv": 95.98, "mi": 96.27, "mk": 78.61, "ml": 100.03, "mn": 110.21, "mr": 100.82, "ms": 62.17, "mt": 99.85, "my": 108.53, "ne": 101.3, "nl": 54.86, "no": 67.36, "oc": 96.44, "pa": 100.54, "pl": 54.22, "ps": 101.04, "pt": 24.07, "ro": 82.43, "ru": 35.64, "sd": 105.42, "sk": 82.2, "sl": 91.29, "sn": 118.33, "so": 105.31, "sr": 89.2, "sv": 59.36, "sw": 99.96, "ta": 87.46, "te": 101.18, "tg": 102.39, "th": 54.82, "tl": 70.63, "tr": 47.98, "uk": 57.49, "ur": 71.42, "uz": 103.19, "vi": 64.49, "yo": 102.29, "zh": 41.91}},
       "tier": 10,
       "description": "Fastest, lowest accuracy",
       "detail": "Ultra-lightweight model for very low-end hardware. Best when speed matters more than accuracy."
@@ -32,6 +33,7 @@
       "size_bytes": 63786048,
       "multilingual": true,
       "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "zh"],
+      "benchmark": {"gpu_xrt": 29.015, "cpu_xrt": 19.33, "errors": {"af": 83.05, "am": 150.97, "ar": 52.74, "as": 100.6, "az": 81.22, "be": 92.72, "bg": 70.53, "bn": 100.73, "bs": 71.53, "ca": 29.48, "cs": 70.14, "cy": 98.19, "da": 63.85, "de": 19.69, "el": 59.14, "en": 9.88, "es": 11.15, "et": 81.71, "fa": 87.72, "fi": 49.46, "fr": 27.91, "gl": 50.06, "gu": 100.4, "ha": 108.15, "he": 65.56, "hi": 100.01, "hr": 64.23, "hu": 72.26, "hy": 127.56, "id": 38.02, "is": 99.32, "it": 17.26, "ja": 25.28, "jw": 93.07, "ka": 117.78, "kk": 99.79, "km": 134.48, "kn": 102.88, "ko": 12.98, "lb": 107.78, "ln": 102.73, "lo": 104.35, "lt": 91.78, "lv": 84.6, "mi": 81.65, "mk": 63.95, "ml": 102.84, "mn": 124.42, "mr": 100.42, "ms": 40.87, "mt": 103.46, "my": 130.63, "ne": 101.15, "nl": 36.75, "no": 49.26, "oc": 88.62, "pa": 101.13, "pl": 35.68, "ps": 101.19, "pt": 13.91, "ro": 62.16, "ru": 22.92, "sd": 103.23, "sk": 65.77, "sl": 77.9, "sn": 134.76, "so": 107.06, "sr": 69.25, "sv": 42.4, "sw": 100.69, "ta": 58.84, "te": 101.77, "tg": 108.3, "th": 38.1, "tl": 49.32, "tr": 31.09, "uk": 42.03, "ur": 55.42, "uz": 111.42, "vi": 42.6, "yo": 103.28, "zh": 36.21}},
       "tier": 20,
       "description": "Fast, basic accuracy",
       "detail": "Lightweight model for low-end hardware. Good for simple dictation where speed is preferred."
@@ -47,6 +49,7 @@
       "size_bytes": 135373280,
       "multilingual": false,
       "languages": ["en"],
+      "benchmark": {"gpu_xrt": 76.455, "cpu_xrt": 50.03, "errors": {"en": 6.11}},
       "tier": 22,
       "description": "Tiny English, near-instant",
       "detail": "NVIDIA NeMo Parakeet TDT-CTC 110M. Very small English-only model that is near-instant even on CPU."
@@ -64,6 +67,7 @@
       "size_bytes": 198506848,
       "multilingual": false,
       "languages": ["en"],
+      "benchmark": {"gpu_xrt": 21.77, "cpu_xrt": 13.535, "errors": {"en": 8.55}},
       "tier": 25,
       "description": "Streaming, lightweight",
       "detail": "Compact streaming model. Low memory use with responsive partial results."
@@ -81,6 +85,7 @@
       "size_bytes": 218447552,
       "multilingual": true,
       "languages": ["en", "de", "es", "fr"],
+      "benchmark": {"gpu_xrt": 33.085, "cpu_xrt": 21.73, "errors": {"en": 5.98, "de": 7.33, "es": 6.54, "fr": 8.53}},
       "tier": 26,
       "description": "Fast, multilingual",
       "detail": "NVIDIA NeMo Canary Flash. Fast multilingual transcription with punctuation."
@@ -98,6 +103,7 @@
       "size_bytes": 193749056,
       "multilingual": true,
       "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "zh"],
+      "benchmark": {"gpu_xrt": 11.695, "cpu_xrt": 5.86, "errors": {"af": 62.2, "am": 128.3, "ar": 32.15, "as": 104.15, "az": 51.64, "be": 76.85, "bg": 40.39, "bn": 103.04, "bs": 42.35, "ca": 14.19, "cs": 40.57, "cy": 64.47, "da": 35.52, "de": 9.86, "el": 33.98, "en": 6.51, "es": 5.92, "et": 54.79, "fa": 58.44, "fi": 26.48, "fr": 13.3, "gl": 32.72, "gu": 104.02, "ha": 94.21, "he": 46.06, "hi": 42.05, "hr": 36.05, "hu": 42.39, "hy": 87.84, "id": 18.02, "is": 74.54, "it": 7.97, "ja": 12.81, "jw": 94.42, "ka": 130.64, "kk": 73.54, "km": 116.96, "kn": 99.65, "ko": 7.7, "lb": 110.02, "ln": 98.65, "lo": 101.52, "lt": 70.21, "lv": 57.42, "mi": 62.82, "mk": 41.53, "ml": 100.35, "mn": 142.37, "mr": 63.66, "ms": 21.48, "mt": 97.32, "my": 132.91, "ne": 70.48, "nl": 18.48, "no": 25.53, "oc": 90.43, "pa": 101.31, "pl": 16.82, "ps": 93.61, "pt": 7.65, "ro": 33.88, "ru": 11.9, "sd": 112.24, "sk": 36.05, "sl": 52.7, "sn": 132.9, "so": 103.39, "sr": 44.91, "sv": 23.1, "sw": 76.22, "ta": 35.35, "te": 102.23, "tg": 86.78, "th": 22.55, "tl": 28.52, "tr": 15.95, "uk": 20.42, "ur": 39.75, "uz": 114.92, "vi": 22.47, "yo": 118.5, "zh": 23.06}},
       "tier": 30,
       "description": "Standard, lower accuracy",
       "detail": "Best for low-end CPUs or machines with less than 2 GB VRAM. Good balance of speed and quality."
@@ -115,6 +121,7 @@
       "size_bytes": 582746048,
       "multilingual": true,
       "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "zh"],
+      "benchmark": {"gpu_xrt": 4.085, "cpu_xrt": 1.925, "errors": {"af": 47.33, "am": 116.27, "ar": 21.9, "as": 101.63, "az": 34.57, "be": 61.87, "bg": 23, "bn": 102.52, "bs": 26.69, "ca": 8.02, "cs": 22.85, "cy": 40.08, "da": 21.17, "de": 6.23, "el": 20.06, "en": 4.64, "es": 3.8, "et": 31.52, "fa": 42.57, "fi": 14.67, "fr": 8.07, "gl": 22.24, "gu": 104.11, "ha": 95.12, "he": 33.69, "hi": 26.09, "hr": 21.19, "hu": 26.07, "hy": 58.42, "id": 10.79, "is": 51.6, "it": 4.17, "ja": 7.35, "jw": 73.01, "ka": 128.01, "kk": 53.09, "km": 108.92, "kn": 87.3, "ko": 5.46, "lb": 98.33, "ln": 92.09, "lo": 101.16, "lt": 43.34, "lv": 33.58, "mi": 95.79, "mk": 24.75, "ml": 101, "mn": 110.55, "mr": 58.43, "ms": 13.23, "mt": 85.06, "my": 117.51, "ne": 54.08, "nl": 10.4, "no": 13.66, "oc": 81.55, "pa": 103.19, "pl": 8.59, "ps": 105.77, "pt": 5.07, "ro": 24.17, "ru": 7.3, "sd": 132.27, "sk": 18.73, "sl": 33.98, "sn": 134.28, "so": 102.63, "sr": 55.14, "sv": 12.47, "sw": 57.09, "ta": 23.72, "te": 102.69, "tg": 76.32, "th": 16.08, "tl": 18.36, "tr": 9.35, "uk": 11.59, "ur": 28.67, "uz": 115.02, "vi": 13.74, "yo": 109, "zh": 13.13}},
       "tier": 40,
       "description": "Balanced performance",
       "detail": "Great for most machines. Works well on integrated GPUs and CPUs with 6+ GB RAM."
@@ -130,6 +137,7 @@
       "size_bytes": 600408576,
       "multilingual": false,
       "languages": ["en"],
+      "benchmark": {"gpu_xrt": 27.435, "cpu_xrt": 14.27, "errors": {"en": 4.11}},
       "tier": 42,
       "description": "Fast, accurate English",
       "detail": "NVIDIA NeMo Parakeet TDT v2. Offline English-only transcription that runs well on any hardware."
@@ -147,6 +155,7 @@
       "size_bytes": 645356192,
       "multilingual": true,
       "languages": ["zh", "en", "yue", "ar", "de", "fr", "es", "pt", "id", "it", "ko", "ru", "th", "vi", "ja", "tr", "hi", "ms", "nl", "sv", "da", "fi", "pl", "cs", "fil", "fa", "el", "ro", "hu", "mk"],
+      "benchmark": {"gpu_xrt": 9.705, "cpu_xrt": 5.295, "errors": {"zh": 7.57, "en": 4.23, "yue": 7.91, "ar": 24.51, "de": 6.8, "fr": 7.76, "es": 4.88, "pt": 6.57, "id": 8.49, "it": 5.19, "ko": 5.82, "ru": 10.3, "th": 8.81, "vi": 9.32, "ja": 8.61, "tr": 16.74, "hi": 12.68, "ms": 17.18, "nl": 13.9, "sv": 35.72, "da": 36.07, "fi": 46.49, "pl": 25.06, "cs": 44.5, "fil": 35.43, "fa": 50.3, "el": 49.12, "ro": 40.65, "hu": 56.24, "mk": 35.09}},
       "tier": 44,
       "description": "Multilingual, accurate",
       "detail": "Qwen3 speech recognition. Strong multilingual accuracy at a modest size."
@@ -164,6 +173,7 @@
       "size_bytes": 610342240,
       "multilingual": true,
       "languages": ["bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu", "it", "lv", "lt", "mt", "pl", "pt", "ro", "ru", "sk", "sl", "es", "sv", "uk"],
+      "benchmark": {"gpu_xrt": 25.065, "cpu_xrt": 13.655, "errors": {"bg": 12.81, "hr": 12.59, "cs": 12.31, "da": 18.64, "nl": 7.66, "en": 4.83, "et": 17.96, "fi": 13.3, "fr": 5.3, "de": 5.24, "el": 35.33, "hu": 16.06, "it": 3.02, "lv": 23.77, "lt": 22.2, "mt": 20.63, "pl": 7.37, "pt": 4.96, "ro": 12.62, "ru": 6.54, "sk": 10.19, "sl": 24.3, "es": 3.65, "sv": 15.25, "uk": 6.84}},
       "tier": 45,
       "description": "Multilingual, very fast",
       "detail": "NVIDIA NeMo Parakeet TDT v3. Offline multilingual transcription with excellent speed."
@@ -179,6 +189,7 @@
       "size_bytes": 611196832,
       "multilingual": true,
       "languages": ["en", "de", "fr", "es", "it", "pt", "ru", "uk", "hr", "sl", "lv", "lt", "et", "fi", "sv", "da", "nl", "pl", "cs", "sk", "hu", "ro", "bg", "el", "mt"],
+      "benchmark": {"gpu_xrt": 23, "cpu_xrt": 13.29, "errors": {"en": 4.26, "de": 4.58, "fr": 4.66, "es": 3.06, "it": 2.34, "pt": 4.16, "ru": 5.63, "uk": 5.71, "hr": 11.3, "sl": 18.98, "lv": 18.04, "lt": 17.06, "et": 14.44, "fi": 11.14, "sv": 12.83, "da": 15.98, "nl": 6.7, "pl": 6.16, "cs": 11.04, "sk": 7.83, "hu": 13.09, "ro": 10.12, "bg": 11.04, "el": 32.25, "mt": 17.01}},
       "tier": 45,
       "description": "Most accurate for European languages",
       "detail": "NVIDIA NeMo Parakeet Ultra. Offline transcription with the best accuracy across 25 European languages."
@@ -196,6 +207,7 @@
       "size_bytes": 621356512,
       "multilingual": true,
       "languages": ["en-US", "en-GB", "es-US", "es-ES", "fr-FR", "fr-CA", "it-IT", "pt-BR", "pt-PT", "nl-NL", "de-DE", "tr-TR", "ru-RU", "ar-AR", "hi-IN", "ja-JP", "ko-KR", "vi-VN", "uk-UA", "pl-PL", "sv-SE", "cs-CZ", "nb-NO", "da-DK", "bg-BG", "fi-FI", "hr-HR", "sk-SK", "zh-CN", "hu-HU", "ro-RO", "et-EE"],
+      "benchmark": {"gpu_xrt": 17.135, "cpu_xrt": 10.59, "errors": {"en": 7.9, "es": 6.3, "fr": 10.78, "it": 5.78, "pt": 8.52, "nl": 13.61, "de": 10.33, "tr": 15.4, "ru": 12.61, "ar": 15.93, "hi": 8.61, "ja": 13.52, "ko": 8.89, "vi": 13.96, "uk": 14.88, "pl": 17.54, "sv": 24.32, "cs": 23, "nb": 19.24, "da": 28.51, "bg": 22.02, "fi": 21.91, "hr": 26.21, "sk": 23.25, "zh": 18.87, "hu": 32.12, "ro": 28.28, "et": 31.84}},
       "tier": 46,
       "description": "Streaming, high accuracy",
       "detail": "NVIDIA Nemotron 3.5 streaming ASR. Purpose-built for realtime dictation."
@@ -214,6 +226,7 @@
       "size_bytes": 602191232,
       "multilingual": false,
       "languages": ["en"],
+      "benchmark": {"gpu_xrt": 25.28, "cpu_xrt": 13.955, "errors": {"en": 3.99}},
       "tier": 47,
       "description": "Streaming or offline, English",
       "detail": "NVIDIA NeMo Parakeet with buffered streaming. Runs live or offline; English only."
@@ -231,9 +244,28 @@
       "size_bytes": 391836000,
       "multilingual": false,
       "languages": ["en"],
+      "benchmark": {"gpu_xrt": 22.865, "cpu_xrt": 17.24, "errors": {"en": 4.61}},
       "tier": 48,
       "description": "English, accurate and compact",
       "detail": "IBM Granite Speech 5.0. A 470M encoder that decodes in a single pass, with top-tier English accuracy at a small size."
+    },
+    {
+      "id": "cohere-transcribe-2.0-nano",
+      "display_name": "Cohere Transcribe 2.0 Nano",
+      "family": "cohere",
+      "pipelines": [
+        "single-shot"
+      ],
+      "default_pipeline": "single-shot",
+      "filename": "cohere-transcribe-2.0-nano-Q6_K.gguf",
+      "url": "https://huggingface.co/thevedp/nexusvoice-models/resolve/main/cohere-transcribe-2.0-nano-Q6_K.gguf",
+      "size_bytes": 420820000,
+      "multilingual": true,
+      "languages": ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"],
+      "benchmark": {"gpu_xrt": 31.34, "cpu_xrt": 18.925, "errors": {"en": 4.05, "fr": 4.86, "de": 4.4, "it": 2.25, "es": 3.31, "pt": 4.16, "el": 8.07, "nl": 5.38, "pl": 6.34, "zh": 10.04, "ja": 4.57, "ko": 4.77, "vi": 6.71, "ar": 10.42}},
+      "tier": 49,
+      "description": "Multilingual, accurate and compact",
+      "detail": "Cohere Transcribe 2.0 Nano. A 456M model with strong accuracy across 14 languages at a small size."
     },
     {
       "id": "whisper-large-turbo",
@@ -248,6 +280,7 @@
       "size_bytes": 692536896,
       "multilingual": true,
       "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh"],
+      "benchmark": {"gpu_xrt": 3.095, "cpu_xrt": 1.43, "errors": {"af": 36.06, "am": 146.29, "ar": 15.48, "as": 101.22, "az": 23.15, "be": 50.65, "bg": 13.58, "bn": 67.53, "bs": 14.77, "ca": 5.42, "cs": 11.81, "cy": 36.42, "da": 13.6, "de": 4.54, "el": 13.26, "en": 4.38, "es": 3.12, "et": 18.44, "fa": 30.56, "fi": 8.29, "fr": 5.51, "gl": 12.76, "gu": 78.95, "ha": 97.24, "he": 29.71, "hi": 18.85, "hr": 12.54, "hu": 15.07, "hy": 45.62, "id": 7.2, "is": 21.39, "it": 2.77, "ja": 4.82, "jw": 53.8, "ka": 109.21, "kk": 21.27, "km": 95.2, "kn": 32.57, "ko": 5.24, "lb": 87.21, "ln": 75.39, "lo": 115.41, "lt": 25.11, "lv": 19.53, "mi": 48.91, "mk": 17.85, "ml": 98.75, "mn": 101.49, "mr": 36.12, "ms": 8.64, "mt": 70.92, "my": 121.67, "ne": 43.15, "nl": 5.98, "no": 9.1, "oc": 70.94, "pa": 99.53, "pl": 5.81, "ps": 91.81, "pt": 4.17, "ro": 10.9, "ru": 5.93, "sd": 122.1, "sk": 10.21, "sl": 20.56, "sn": 110.94, "so": 101.29, "sr": 32.36, "sv": 8.72, "sw": 33.96, "ta": 27.41, "te": 63.03, "tg": 106.06, "th": 13.15, "tl": 12.08, "tr": 6.97, "uk": 7.31, "ur": 23.19, "uz": 102.52, "vi": 9.48, "yo": 99.38, "yue": 34.62, "zh": 8.5}},
       "tier": 50,
       "description": "Highest accuracy, fast",
       "detail": "Recommended for GPUs with 4+ GB VRAM or systems with 12+ GB RAM. Highest transcription quality."
@@ -265,9 +298,28 @@
       "size_bytes": 1977417600,
       "multilingual": true,
       "languages": ["en", "fr", "de", "es", "pt"],
+      "benchmark": {"gpu_xrt": 3.995, "cpu_xrt": 2.145, "errors": {"en": 5.33, "fr": 6.76, "de": 6.07, "es": 4.08, "pt": 5.57}},
       "tier": 55,
       "description": "Very accurate, large",
       "detail": "IBM Granite Speech 4.1. Single-pass decoding with very high English accuracy across five languages. A 2.5 GB download; best on a GPU or 16+ GB RAM."
+    },
+    {
+      "id": "cohere-transcribe-2.0",
+      "display_name": "Cohere Transcribe 2.0",
+      "family": "cohere",
+      "pipelines": [
+        "single-shot"
+      ],
+      "default_pipeline": "single-shot",
+      "filename": "cohere-transcribe-2.0-Q6_K.gguf",
+      "url": "https://huggingface.co/thevedp/nexusvoice-models/resolve/main/cohere-transcribe-2.0-Q6_K.gguf",
+      "size_bytes": 1838045568,
+      "multilingual": true,
+      "languages": ["en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"],
+      "benchmark": {"gpu_xrt": 9.41, "cpu_xrt": 5.085, "errors": {"en": 3.27, "fr": 3.68, "de": 3.31, "it": 1.99, "es": 2.92, "pt": 3.54, "el": 5.32, "nl": 4.48, "pl": 3.72, "zh": 7.63, "ja": 3.14, "ko": 4.05, "vi": 4.15, "ar": 9.19}},
+      "tier": 56,
+      "description": "Very accurate, multilingual",
+      "detail": "Cohere Transcribe 2.0. A 2.1B model with top-tier accuracy across 14 languages. A 1.8 GB download; best on a GPU or 16+ GB RAM."
     },
     {
       "id": "whisper-large",
@@ -282,6 +334,7 @@
       "size_bytes": 1297130208,
       "multilingual": true,
       "languages": ["af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs", "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi", "fo", "fr", "gl", "gu", "haw", "ha", "he", "hi", "hr", "ht", "hu", "hy", "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb", "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt", "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru", "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw", "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "yi", "yo", "yue", "zh"],
+      "benchmark": {"gpu_xrt": 1.995, "cpu_xrt": 0.97, "errors": {"af": 32.43, "am": 132.7, "ar": 14.92, "as": 104.77, "az": 21.1, "be": 43.78, "bg": 12.82, "bn": 55.03, "bs": 13.5, "ca": 4.97, "cs": 10.5, "cy": 30.67, "da": 12.48, "de": 4.13, "el": 11.53, "en": 4.03, "es": 2.7, "et": 18.3, "fa": 30.11, "fi": 7.73, "fr": 5.39, "gl": 13.27, "gu": 66.38, "ha": 85.65, "he": 26.73, "hi": 17.06, "hr": 10.94, "hu": 13.4, "hy": 43.64, "id": 6.08, "is": 31.85, "it": 2.54, "ja": 4.81, "jw": 64.72, "ka": 93.97, "kk": 33.07, "km": 101.09, "kn": 31.99, "ko": 4.89, "lb": 85.67, "ln": 72.22, "lo": 100.28, "lt": 24.55, "lv": 19.21, "mi": 38.78, "mk": 15.09, "ml": 100.17, "mn": 85.6, "mr": 34.3, "ms": 7.59, "mt": 68.79, "my": 143.39, "ne": 40.44, "nl": 5.42, "no": 8.19, "oc": 69.15, "pa": 57.39, "pl": 4.69, "ps": 89.14, "pt": 3.88, "ro": 9.2, "ru": 4.96, "sd": 184.2, "sk": 9.25, "sl": 19.15, "sn": 115.38, "so": 91.1, "sr": 28.49, "sv": 7.8, "sw": 34.57, "ta": 20.04, "te": 65.84, "tg": 80.86, "th": 8.78, "tl": 11.82, "tr": 6.51, "uk": 6.28, "ur": 21.75, "uz": 86.28, "vi": 8.74, "yo": 97.26, "yue": 22.06, "zh": 7.98}},
       "tier": 60,
       "description": "Maximum accuracy",
       "detail": "Full multilingual Large v3. Requires 6+ GB VRAM. Slower than Turbo but marginally more accurate."

@@ -35,10 +35,23 @@ pub struct ModelEntry {
     pub multilingual: bool,
     /// Codes the model accepts, copied from its GGUF `general.languages`.
     pub languages: Vec<String>,
-    /// Capability ordering, ascending. Drives fallback and recommendation.
+    /// Capability ordering, ascending. Drives fallback and display order.
     pub tier: u32,
+    pub benchmark: Benchmark,
     pub description: String,
     pub detail: String,
+}
+
+/// Measured speed and accuracy, the inputs of [`crate::models::provider::recommend`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct Benchmark {
+    /// Times faster than real time on the benchmark GPU.
+    pub gpu_xrt: f64,
+    /// Times faster than real time on the benchmark CPU.
+    pub cpu_xrt: f64,
+    /// Error rate in percent, by primary language subtag. Unmeasured
+    /// languages are absent.
+    pub errors: HashMap<String, f64>,
 }
 
 impl ModelEntry {

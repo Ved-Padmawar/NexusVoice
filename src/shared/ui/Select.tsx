@@ -109,13 +109,15 @@ export function Select<T extends string>({
         />
       </button>
 
-      <Popover open={open} onOpenChange={setOpen} anchorRef={triggerRef} matchWidth={size === 'md'} offset={4} className={cn(size === 'sm' && 'min-w-32')}>
+      <Popover open={open} onOpenChange={setOpen} anchorRef={triggerRef} anchorMinWidth={size === 'md'} offset={4} className={cn(size === 'sm' ? 'min-w-32' : 'max-w-[min(280px,calc(100vw-16px))]')}>
         {searchable && (
           <div className="relative border-b border-line-soft p-2">
             <MagnifyingGlassIcon size={14} className="pointer-events-none absolute top-1/2 left-4.5 -translate-y-1/2 text-muted" />
             <input
               ref={searchRef}
               type="search"
+              // Takes the menu's width rather than widening it.
+              size={1}
               value={query}
               onChange={(e) => { setQuery(e.target.value); setActive(0) }}
               onKeyDown={onKeyDown}

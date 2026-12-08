@@ -141,6 +141,17 @@ fn a_bare_code_resolves_to_the_models_locale_for_it() {
 }
 
 #[test]
+fn a_code_resolves_to_the_models_own_code_for_that_language() {
+    // `nb` chosen before the model, Whisper loaded: it knows Norwegian as `no`.
+    let codes = advertised(&["en", "no", "tl"]);
+    assert_eq!(resolve_language(&codes, Some("nb")), Some("no".to_string()));
+    assert_eq!(
+        resolve_language(&codes, Some("fil")),
+        Some("tl".to_string())
+    );
+}
+
+#[test]
 fn a_model_advertising_nothing_accepts_any_hint() {
     // An empty capability list means "unconstrained", not "supports nothing" —
     // treating it as the latter would pin every such model to English.

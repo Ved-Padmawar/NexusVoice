@@ -1,10 +1,9 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
-import { KeyboardIcon, MicrophoneIcon, FloppyDiskIcon, XIcon, PencilSimpleIcon, RecordIcon, type Icon } from '@phosphor-icons/react'
+import { CheckIcon, CircleNotchIcon, KeyboardIcon, MicrophoneIcon, FloppyDiskIcon, XIcon, PencilSimpleIcon, RecordIcon, type Icon } from '@phosphor-icons/react'
 import { commands } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import type { HotkeyKind } from '../../shared/types'
-import { Button } from '../../shared/ui/Button'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
 import { mirrored, useSlice } from '../../app/mirror'
 
@@ -28,6 +27,9 @@ function getKeyName({ key, code }: KeyboardEvent): string {
 }
 
 const ORDER = ['Ctrl', 'Alt', 'Shift', 'Super']
+
+/** Every action is a same-size icon, so editing swaps them without a shift. */
+const ACTION = 'grid size-8 cursor-pointer place-items-center rounded-lg text-fg-2 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-2'
 
 function buildShortcut(keys: string[]): string {
   const mods: string[] = []
@@ -197,13 +199,29 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
         )}
       </button>
 
-      <span className="flex w-36 shrink-0 justify-end gap-1">
+      <span className="flex shrink-0 gap-1">
         {editing ? (
           <>
-            <Button variant="ghost" size="sm" onClick={cancelListening} disabled={saving}>Cancel</Button>
-            <Button variant="primary" size="sm" onClick={handleSaveHotkey} disabled={saving || pressedKeys.length === 0}>
-              {saving ? 'Saving…' : 'Save'}
-            </Button>
+            <button
+              type="button"
+              aria-label={`Save ${hotkeyName}`}
+              data-tip="Save"
+              disabled={saving || pressedKeys.length === 0}
+              onClick={handleSaveHotkey}
+              className={`${ACTION} bg-accent-soft text-accent-ink hover:bg-accent hover:text-accent-fg`}
+            >
+              {saving ? <CircleNotchIcon size={14} weight="bold" className="animate-spin" /> : <CheckIcon size={14} weight="bold" />}
+            </button>
+            <button
+              type="button"
+              aria-label="Cancel"
+              data-tip="Cancel"
+              disabled={saving}
+              onClick={cancelListening}
+              className={`${ACTION} hover:bg-field hover:text-fg`}
+            >
+              <XIcon size={14} />
+            </button>
           </>
         ) : (
           <>
@@ -212,7 +230,7 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
               aria-label={`Change ${hotkeyName}`}
               disabled={!currentHotkey}
               onClick={startListening}
-              className="grid size-8 cursor-pointer place-items-center rounded-lg text-fg-2 hover:bg-accent-soft hover:text-accent-ink disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-2"
+              className={`${ACTION} hover:bg-accent-soft hover:text-accent-ink`}
             >
               <PencilSimpleIcon size={14} />
             </button>
@@ -221,7 +239,7 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
               aria-label={`Remove ${hotkeyName}`}
               disabled={!currentHotkey}
               onClick={handleRemoveHotkey}
-              className="grid size-8 cursor-pointer place-items-center rounded-lg text-fg-2 hover:bg-danger-soft hover:text-danger disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-2"
+              className={`${ACTION} hover:bg-danger-soft hover:text-danger`}
             >
               <XIcon size={14} />
             </button>

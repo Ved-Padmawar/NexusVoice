@@ -11,6 +11,7 @@ import { Button } from '../../shared/ui/Button'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { Select } from '../../shared/ui/Select'
 import { useActiveModelName } from '../models/queries'
+import { ToolbarButton } from './HistoryFilters'
 
 const EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 
@@ -91,9 +92,9 @@ export function ImportControls() {
 function ImportButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   return (
     <span data-tip={disabled ? 'Reading the file…' : 'Transcribe an audio file into History'} data-tip-align="end">
-      <Button variant="chip" size="icon" aria-label="Import audio" disabled={disabled} onClick={onClick}>
-        <UploadSimpleIcon size={15} />
-      </Button>
+      <ToolbarButton aria-label="Import audio" disabled={disabled} onClick={onClick}>
+        <UploadSimpleIcon size={14} weight="bold" />
+      </ToolbarButton>
     </span>
   )
 }

@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.21.2-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.22.0-violet?style=flat-square)
 
 </div>
 
@@ -92,16 +92,18 @@ If **Smart Formatting** is enabled, the transcript is sent to your configured LL
 
 ## Models
 
-Twelve models across the Whisper, Parakeet, Nemotron, Qwen3-ASR, Canary and
-Moonshine families. A few of the picks:
+Nineteen models across the Whisper, Parakeet, Nemotron, Qwen3-ASR, Canary,
+Moonshine, Granite and Cohere families. A few of the picks:
 
 | Model                       |   Size   | Notes                              |
 |-----------------------------|:--------:|------------------------------------|
-| Whisper Large v3 Turbo      | 693&nbsp;MB | Best accuracy, fast on GPU      |
+| Cohere Transcribe 2.0       | 1.8&nbsp;GB | Top accuracy in 14 languages, best on GPU |
+| Whisper Large v3 Turbo      | 693&nbsp;MB | 99 languages, fast on GPU       |
 | Whisper Medium              | 583&nbsp;MB | Great accuracy, runs well on CPU |
 | Parakeet Unified EN 0.6B    | 602&nbsp;MB | Live or on-release, English only |
 | Parakeet TDT 0.6B v3        | 610&nbsp;MB | Multilingual, very fast         |
 | Nemotron ASR Streaming 0.6B | 621&nbsp;MB | Live, built for realtime dictation |
+| Cohere Transcribe 2.0 Nano  | 421&nbsp;MB | Strong accuracy in 14 languages, small |
 | Moonshine Streaming Small   | 199&nbsp;MB | Live, low memory use            |
 | Whisper Tiny                | 44&nbsp;MB  | Fastest, lowest accuracy        |
 

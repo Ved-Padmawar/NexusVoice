@@ -1,4 +1,4 @@
-//! Model selection: hardware recommendation and override resolution.
+//! Model selection: benchmark recommendation and override resolution.
 
 use super::*;
 
@@ -34,26 +34,67 @@ fn every_legacy_keyword_maps_to_a_real_model() {
     }
 }
 
-#[test]
-fn more_vram_never_recommends_a_weaker_model() {
-    let low = recommend_from_profile("cuda", 1.0, 16.0);
-    let mid = recommend_from_profile("cuda", 3.0, 16.0);
-    let high = recommend_from_profile("cuda", 8.0, 16.0);
-    assert!(low.tier <= mid.tier);
-    assert!(mid.tier <= high.tier);
+fn every_language() -> Vec<&'static str> {
+    let mut codes: Vec<&str> = catalog::all()
+        .iter()
+        .flat_map(|m| m.languages.iter().map(String::as_str))
+        .collect();
+    codes.sort_unstable();
+    codes.dedup();
+    codes
+}
+
+fn picks_of(picks: Picks) -> [&'static ModelEntry; 3] {
+    [picks.best, picks.fast, picks.accurate]
 }
 
 #[test]
-fn cpu_recommendation_scales_with_ram() {
-    let low = recommend_from_profile("cpu", 0.0, 4.0);
-    let high = recommend_from_profile("cpu", 0.0, 16.0);
-    assert!(low.tier <= high.tier);
+fn every_pick_speaks_the_saved_language() {
+    for code in every_language() {
+        for on_gpu in [true, false] {
+            for m in picks_of(recommend(Some(code), on_gpu)) {
+                assert!(
+                    m.languages
+                        .iter()
+                        .any(|l| language::identity(l) == language::identity(code)),
+                    "{} recommended for '{code}', which it does not speak",
+                    m.id
+                );
+            }
+        }
+    }
 }
 
 #[test]
-fn igpu_with_no_vram_reading_falls_back_to_ram() {
-    // DXGI reports ~0 VRAM on integrated GPUs; must not collapse to the floor.
-    let igpu = recommend_from_profile("vulkan", 0.0, 16.0);
-    let weak = recommend_from_profile("vulkan", 0.0, 4.0);
-    assert!(igpu.tier > weak.tier);
+fn the_accurate_pick_is_never_less_accurate_than_the_best_pick() {
+    for code in every_language() {
+        let wanted = language::identity(code);
+        for on_gpu in [true, false] {
+            let picks = recommend(Some(code), on_gpu);
+            let error = |m: &ModelEntry| {
+                m.benchmark
+                    .errors
+                    .iter()
+                    .find(|(c, _)| language::identity(c) == wanted)
+                    .map(|(_, e)| *e)
+            };
+            if let (Some(best), Some(accurate)) = (error(picks.best), error(picks.accurate)) {
+                assert!(
+                    accurate <= best,
+                    "'{code}': {} beats {}",
+                    picks.best.id,
+                    picks.accurate.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_detect_recommends_only_multilingual_models() {
+    for on_gpu in [true, false] {
+        for m in picks_of(recommend(Some(language::AUTO), on_gpu)) {
+            assert!(m.multilingual, "{} is English-only", m.id);
+        }
+    }
 }

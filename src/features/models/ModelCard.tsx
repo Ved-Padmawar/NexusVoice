@@ -2,39 +2,14 @@ import { memo, useState, useEffect, useRef } from 'react'
 import {
   ArrowClockwiseIcon, CheckIcon, CpuIcon, DownloadSimpleIcon, HourglassMediumIcon, PlayIcon, WarningCircleIcon, XIcon,
 } from '@phosphor-icons/react'
-import { formatModelSize, isStreaming, type CatalogModel, type ModelId } from './models'
+import { formatModelSize, isStreaming, PICK_LABEL, type CatalogModel, type ModelId, type PickRole } from './models'
 import { Button } from '../../shared/ui/Button'
 import { Popover } from '../../shared/ui/Popover'
 import { VendorMark } from '../../shared/ui/VendorMark'
-import { vendorForFamily } from '../../shared/vendors'
+import { VENDOR_NAME, vendorForFamily } from '../../shared/vendors'
+import { AccuracyMeter } from './Meter'
 import { cn } from '../../shared/utils'
 import { cancelDownload, startDownload, useDownload } from './queries'
-
-const VENDOR_NAME: Record<string, string> = {
-  openai: 'OpenAI', nvidia: 'NVIDIA', ibm: 'IBM', qwen: 'Qwen', moonshine: 'Moonshine',
-}
-
-/** Quantised — a proportional bar made small models invisible slivers. */
-function weightTier(bytes: number): 0 | 1 | 2 | 3 {
-  if (bytes >= 1_000_000_000) return 3
-  if (bytes >= 600_000_000) return 2
-  if (bytes >= 180_000_000) return 1
-  return 0
-}
-
-const TIER_LABEL = ['Light', 'Medium', 'Heavy', 'Max'] as const
-const TIER_HEIGHT = ['h-1', 'h-1.5', 'h-2.25', 'h-3']
-
-function WeightMeter({ bytes }: { bytes: number }) {
-  const tier = weightTier(bytes)
-  return (
-    <span className="inline-flex h-3 items-end gap-0.5" data-tip={`${TIER_LABEL[tier]} download`}>
-      {TIER_HEIGHT.map((h, i) => (
-        <span key={h} className={cn('w-0.75 rounded-[1px]', h, i <= tier ? 'bg-fg-2' : 'bg-line')} />
-      ))}
-    </span>
-  )
-}
 
 const ACTION = 'flex-1 hover:bg-accent-soft hover:text-accent-ink hover:ring-accent-line [&_svg]:text-accent-ink'
 
@@ -93,7 +68,9 @@ export const ModelCard = memo(function ModelCard({
   loaded,
   waiting,
   installed,
-  recommended,
+  role,
+  errorPercent,
+  language,
   disabled,
   onUse,
 }: {
@@ -102,7 +79,11 @@ export const ModelCard = memo(function ModelCard({
   /** Chosen, but the recording in progress finishes on the previous model. */
   waiting: boolean
   installed: boolean
-  recommended: boolean
+  /** Its role among the recommended picks. */
+  role: PickRole | null
+  /** Words wrong in `language`: `null` unmeasured, `undefined` not spoken. */
+  errorPercent: number | null | undefined
+  language: string
   disabled: boolean
   onUse: (id: ModelId) => void
 }) {
@@ -127,21 +108,29 @@ export const ModelCard = memo(function ModelCard({
           <p className="flex items-center gap-1.5 text-2xs text-muted">
             {vendor && VENDOR_NAME[vendor]}
             {streaming && <span className="rounded-md bg-accent-2-soft px-1.5 font-semibold text-accent-2-ink">Streaming</span>}
-            {recommended && <span className="rounded-md bg-accent-soft px-1.5 font-semibold text-accent-ink">Recommended</span>}
+            {role && (
+              <span className={cn('rounded-md px-1.5 font-semibold', role === 'best' ? 'bg-accent-soft text-accent-ink' : 'bg-field text-fg-2')}>
+                {PICK_LABEL[role]}
+              </span>
+            )}
           </p>
-          <h3 className="mt-0.5 truncate text-sm font-semibold text-fg" title={model.displayName}>{model.displayName}</h3>
+          <h3 className="mt-0.5 truncate text-sm font-semibold text-fg">{model.displayName}</h3>
         </div>
       </header>
 
       <Description model={model} />
 
-      <dl className="grid grid-cols-2 gap-2 rounded-xl bg-field px-3 py-2">
+      {/* One row: spread across the card, each cell as wide as its content. */}
+      <dl className="flex justify-between gap-3 rounded-xl bg-field px-3 py-2 whitespace-nowrap">
+        <div>
+          <dt className="text-2xs text-muted">Accuracy</dt>
+          <dd className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-fg">
+            <AccuracyMeter errorPercent={errorPercent} language={language} />
+          </dd>
+        </div>
         <div>
           <dt className="text-2xs text-muted">Size</dt>
-          <dd className="mt-0.5 flex items-baseline gap-1.5 text-xs font-semibold whitespace-nowrap text-fg tabular-nums">
-            {formatModelSize(model.sizeBytes)}
-            <WeightMeter bytes={model.sizeBytes} />
-          </dd>
+          <dd className="mt-0.5 text-xs font-semibold text-fg tabular-nums">{formatModelSize(model.sizeBytes)}</dd>
         </div>
         <div>
           <dt className="text-2xs text-muted">Languages</dt>

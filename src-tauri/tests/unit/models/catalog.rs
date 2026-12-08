@@ -129,12 +129,25 @@ fn no_filename_contains_a_path_separator() {
 }
 
 #[test]
-fn tiers_are_distinct_enough_to_order_recommendations() {
-    // `best_at_or_below` picks the last entry at or under a ceiling, so the
-    // catalog needs more than one tier or every machine gets the same model.
-    let mut tiers: Vec<u32> = all().iter().map(|m| m.tier).collect();
-    tiers.dedup();
-    assert!(tiers.len() > 1, "catalog has only one tier");
+fn benchmarks_measure_only_languages_the_model_speaks() {
+    // An error keyed by the wrong code is never looked up: the model silently
+    // drops out of the recommendation for that language.
+    for m in all() {
+        assert!(
+            m.benchmark.gpu_xrt > 0.0 && m.benchmark.cpu_xrt > 0.0,
+            "{}: no speed",
+            m.id
+        );
+        for code in m.benchmark.errors.keys() {
+            assert!(
+                m.languages
+                    .iter()
+                    .any(|l| crate::models::language::primary_of(l) == code),
+                "{}: benchmark for '{code}', a language it does not list",
+                m.id
+            );
+        }
+    }
 }
 
 #[test]

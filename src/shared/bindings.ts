@@ -134,6 +134,19 @@ async setLanguage(code: string | null) : Promise<Committed> {
     return await TAURI_INVOKE("set_language", { code });
 },
 /**
+ * The language chosen with the first model, from every language some model
+ * speaks; the active model then follows the recommendation for it.
+ */
+async setSetupLanguage(code: string) : Promise<Committed> {
+    return await TAURI_INVOKE("set_setup_language", { code });
+},
+/**
+ * Every language some model speaks. Fixed for the life of the app.
+ */
+async getLanguages() : Promise<Language[]> {
+    return await TAURI_INVOKE("get_languages");
+},
+/**
  * Takes effect at the idle watcher's next check.
  */
 async setModelUnload(policy: ModelUnload) : Promise<Committed> {
@@ -336,7 +349,11 @@ export type CatalogModel = { id: string; displayName: string; family: string;
 /**
  * Every decode path this model supports.
  */
-pipelines: Pipeline[]; defaultPipeline: Pipeline; sizeBytes: number; multilingual: boolean; description: string; detail: string }
+pipelines: Pipeline[]; defaultPipeline: Pipeline; sizeBytes: number; multilingual: boolean; description: string; detail: string;
+/**
+ * Seconds to transcribe a 30 s dictation on this machine.
+ */
+waitSeconds: number }
 /**
  * What a window receives: the slices one commit changed, at its revision.
  * A window gets every revision, with no patches when none of its slices
@@ -411,7 +428,7 @@ export type HardwareProfileResponse = { gpuName: string;
 /**
  * Backend in use: the loaded model's, else the one it is expected to get.
  */
-executionProvider: string; vramGb: number; ramGb: number; recommendedModel: string }
+executionProvider: string; vramGb: number; ramGb: number }
 /**
  * The global shortcuts, by role. `None` leaves a role unbound.
  */
@@ -494,6 +511,14 @@ progress: number;
  * Waiting for a recording to finish.
  */
 paused: boolean }
+/**
+ * A language to choose before there is a model to ask.
+ */
+export type Language = {
+/**
+ * An [`identity`] such as `de`, or [`AUTO`].
+ */
+code: string; name: string }
 export type LanguageOption = {
 /**
  * ISO code, or `auto` for the detect-per-decode sentinel.
@@ -516,6 +541,22 @@ options: LanguageOption[] }
  * A model download was cancelled, from any window.
  */
 export type ModelDownloadCancelled = { id: string }
+/**
+ * [`Picks`] as catalog ids, for the windows.
+ */
+export type ModelPicks = { best: string; fast: string; accurate: string }
+/**
+ * The recommendation for one language, as the windows show it.
+ */
+export type ModelRanking = {
+/**
+ * The language ranked for: `auto` or an identity such as `de`.
+ */
+language: string; picks: ModelPicks;
+/**
+ * Every model that speaks it, best score first; unmeasured ones last.
+ */
+models: RankedModel[] }
 /**
  * When an idle model is unloaded.
  */
@@ -649,6 +690,14 @@ export type ProfileUpdate = { baseUrl: string; model: string;
 apiKey: string | null }
 export type ProfileView = { baseUrl: string; model: string; hasApiKey: boolean }
 /**
+ * One model that speaks the ranked language.
+ */
+export type RankedModel = { id: string;
+/**
+ * Share of words wrong in the language; `None` where it wasn't measured.
+ */
+errorPercent: number | null }
+/**
  * What a recording captures and decodes with. Each recording keeps the ones
  * it started with.
  */
@@ -675,9 +724,13 @@ export type SavedAudioStatus = { bytes: number; cleanupFailed: boolean }
 export type SettingsView = {
 /**
  * Catalog id of the model recordings use: the saved choice, else the
- * hardware pick.
+ * recommended pick.
  */
 activeModel: string;
+/**
+ * The models for the saved language on this machine, best first.
+ */
+ranking: ModelRanking;
 /**
  * The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`).
  */

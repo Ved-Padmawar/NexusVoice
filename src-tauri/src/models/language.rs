@@ -19,6 +19,20 @@ pub fn primary_of(code: &str) -> &str {
     code.split(['-', '_']).next().unwrap_or(code)
 }
 
+/// Codes that name one language differently across models and benchmarks,
+/// folded as @handy-computer/models folds them: Whisper's legacy codes.
+const ALIASES: &[(&str, &str)] = &[("tl", "fil"), ("no", "nb"), ("iw", "he"), ("jw", "jv")];
+
+/// The language a code names, to match codes across models: its primary
+/// subtag, with an alias folded (`no` → `nb`). Never a code to send a model.
+pub fn identity(code: &str) -> &str {
+    let primary = primary_of(code);
+    ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == primary)
+        .map_or(primary, |(_, to)| to)
+}
+
 /// Whether `model` can decode `code`; the two sentinels work on every model.
 pub fn model_covers(model: &ModelEntry, code: &str) -> bool {
     code == AUTO
@@ -26,7 +40,7 @@ pub fn model_covers(model: &ModelEntry, code: &str) -> bool {
         || model
             .languages
             .iter()
-            .any(|offered| offered == code || primary_of(offered) == code)
+            .any(|offered| offered == code || identity(offered) == identity(code))
 }
 
 /// The locale shown for [`DEFAULT`] when a model offers regions only.
@@ -38,7 +52,7 @@ pub fn offered_for<'a>(offered: &[&'a str], want: &str) -> Option<&'a str> {
     let find = |matches: &dyn Fn(&str) -> bool| offered.iter().copied().find(|code| matches(code));
     find(&|code| code == want)
         .or_else(|| find(&|code| want == DEFAULT && code == DEFAULT_LOCALE))
-        .or_else(|| find(&|code| primary_of(code) == primary_of(want)))
+        .or_else(|| find(&|code| identity(code) == identity(want)))
 }
 
 /// Display name for `code` from the catalog, else the code itself. Locales get
@@ -131,6 +145,49 @@ pub fn options(model: &ModelEntry, saved: Option<&str>) -> LanguageSettings {
         supported: true,
         options,
     }
+}
+
+/// A language to choose before there is a model to ask.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct Language {
+    /// An [`identity`] such as `de`, or [`AUTO`].
+    pub code: String,
+    pub name: String,
+}
+
+/// Every language some model speaks, by [`identity`]: auto-detect first,
+/// then by name.
+pub fn every_language() -> Vec<Language> {
+    let mut codes: Vec<&str> = crate::models::catalog::all()
+        .iter()
+        .flat_map(|m| m.languages.iter().map(|code| identity(code)))
+        .collect();
+    codes.sort_unstable();
+    codes.dedup();
+    let mut named: Vec<Language> = codes
+        .into_iter()
+        .map(|code| Language {
+            code: code.to_owned(),
+            name: display_name(code, false),
+        })
+        .collect();
+    named.sort_by_key(|l| l.name.to_lowercase());
+    std::iter::once(Language {
+        code: AUTO.to_owned(),
+        name: "Auto-detect".to_owned(),
+    })
+    .chain(named)
+    .collect()
+}
+
+/// Whether some model speaks `code`.
+pub fn is_spoken(code: &str) -> bool {
+    code == AUTO
+        || crate::models::catalog::all().iter().any(|m| {
+            m.languages
+                .iter()
+                .any(|offered| identity(offered) == identity(code))
+        })
 }
 
 #[cfg(test)]

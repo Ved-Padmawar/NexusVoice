@@ -223,19 +223,9 @@ fn spawn_open_database(app: tauri::AppHandle, db_path: std::path::PathBuf) {
 /// Hardware detection makes blocking syscalls, so it must not run on the main thread.
 fn spawn_log_hardware() {
     tauri::async_runtime::spawn(async move {
-        // The cached profile, so recommend_model() reuses this probe.
-        let (hw, recommended) = tokio::task::spawn_blocking(|| {
-            let hw = hardware::cached_profile().clone();
-            (hw, crate::models::provider::recommend_model())
-        })
-        .await
-        .unwrap_or_else(|_| {
-            // Detection failed; fall back to the catalog's entry level.
-            (
-                hardware::profile::HardwareProfile::default(),
-                &crate::models::catalog::all()[0],
-            )
-        });
+        let hw = tokio::task::spawn_blocking(|| hardware::cached_profile().clone())
+            .await
+            .unwrap_or_default();
 
         log::info!("NexusVoice v{} starting", env!("CARGO_PKG_VERSION"));
         log::info!("OS: {}", std::env::consts::OS);
@@ -246,6 +236,5 @@ fn spawn_log_hardware() {
             hw.execution_provider,
             hw.vram_gb
         );
-        log::info!("Recommended model: {}", recommended.display_name);
     });
 }

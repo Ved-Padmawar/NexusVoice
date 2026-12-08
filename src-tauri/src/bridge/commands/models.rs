@@ -9,8 +9,9 @@ use crate::models::cache::EngineCache;
 use crate::models::catalog::{self, ModelEntry, Pipeline};
 use crate::models::cuda::{CudaPack, PackState};
 use crate::models::idle::ModelUnload;
+use crate::models::language::{self, Language};
 use crate::models::library::ModelLibrary;
-use crate::models::provider::canonical_override;
+use crate::models::provider::{self, canonical_override};
 use crate::settings::Settings;
 
 use super::error::ApiError;
@@ -38,12 +39,15 @@ pub struct CatalogModel {
     pub multilingual: bool,
     pub description: String,
     pub detail: String,
+    /// Seconds to transcribe a 30 s dictation on this machine.
+    pub wait_seconds: f64,
 }
 
 /// Every model the app offers. Fixed for the life of the app.
 #[tauri::command]
 #[specta::specta]
 pub fn get_model_catalog() -> Vec<CatalogModel> {
+    let on_gpu = provider::on_gpu();
     catalog::all()
         .iter()
         .map(|entry| CatalogModel {
@@ -56,6 +60,7 @@ pub fn get_model_catalog() -> Vec<CatalogModel> {
             multilingual: entry.multilingual,
             description: entry.description.clone(),
             detail: entry.detail.clone(),
+            wait_seconds: provider::wait_on(entry, on_gpu),
         })
         .collect()
 }
@@ -125,6 +130,29 @@ pub fn set_language(
     Ok(committed)
 }
 
+/// The language chosen with the first model, from every language some model
+/// speaks; the active model then follows the recommendation for it.
+#[tauri::command]
+#[specta::specta]
+pub fn set_setup_language(
+    settings: State<'_, Settings>,
+    engine: State<'_, EngineCache>,
+    code: String,
+) -> Result<Committed, ApiError> {
+    let committed = settings
+        .set_setup_language(code)?
+        .ok_or_else(|| ApiError::new("invalid_language", "No model supports that language."))?;
+    engine.apply_language(&settings);
+    Ok(committed)
+}
+
+/// Every language some model speaks. Fixed for the life of the app.
+#[tauri::command]
+#[specta::specta]
+pub fn get_languages() -> Vec<Language> {
+    language::every_language()
+}
+
 /// Takes effect at the idle watcher's next check.
 #[tauri::command]
 #[specta::specta]
@@ -143,7 +171,6 @@ pub struct HardwareProfileResponse {
     pub execution_provider: String,
     pub vram_gb: f32,
     pub ram_gb: f32,
-    pub recommended_model: String,
 }
 
 #[tauri::command]
@@ -161,7 +188,7 @@ fn hardware_profile(
     loaded_backend: Option<String>,
     cuda_installed: bool,
 ) -> HardwareProfileResponse {
-    use crate::models::{cuda, provider::recommend_model};
+    use crate::models::cuda;
 
     let hw = crate::platform::hardware::cached_profile();
     // With no model loaded: what the next load will get. After a GPU failure
@@ -181,7 +208,6 @@ fn hardware_profile(
         execution_provider,
         vram_gb: hw.vram_gb,
         ram_gb: hw.ram_gb,
-        recommended_model: recommend_model().display_name.clone(),
     }
 }
 

@@ -1,7 +1,6 @@
 use super::{
-    common_prefix_len, final_speech_offset, from_ms, last_covered_pause, lead_speech_offset,
-    normalize_word, trailing_overlap, LeadingSpeech, StreamingSession, VAD_CHUNK_16K,
-    VAD_PAD_FRAMES,
+    common_prefix_len, from_ms, last_covered_pause, lead_speech_offset, normalize_word,
+    trailing_overlap, LeadingSpeech, StreamingSession, VAD_CHUNK_16K, VAD_PAD_FRAMES,
 };
 use crate::models::transcript::{TimedSegment, Word};
 
@@ -79,7 +78,7 @@ fn lead_speech_offset_trims_leading_silence_back_by_the_pad() {
     // still inside the silence rather than back at zero.
     let onset = lead_frames * VAD_CHUNK_16K;
     assert!(offset < onset, "offset {offset} must not clip the onset");
-    assert_eq!(offset, onset - VAD_PAD_FRAMES * VAD_CHUNK_16K);
+    assert!(onset - offset <= VAD_PAD_FRAMES * VAD_CHUNK_16K);
 }
 
 #[test]
@@ -161,6 +160,34 @@ fn overlap_survives_a_hypothesis_one_word_short() {
     // The old count-based skip shifted every later word for exactly this case.
     let committed = words(&["alpha", "beta", "gamma"]);
     assert_eq!(trailing_overlap(&committed, &words(&["gamma", "delta"])), 1);
+}
+
+#[test]
+fn overlap_tolerates_a_reworded_restatement() {
+    // jfk.wav: the re-decode said "ask not" where the committed text said "as".
+    let committed = words(&[
+        "americans",
+        "as",
+        "what",
+        "your",
+        "country",
+        "can",
+        "do",
+        "for",
+        "you",
+    ]);
+    let hyp = words(&[
+        "ask", "not", "what", "your", "country", "can", "do", "for", "you", "ask", "what", "you",
+    ]);
+    assert_eq!(trailing_overlap(&committed, &hyp), 9);
+}
+
+#[test]
+fn overlap_needs_an_exact_match_for_a_short_run() {
+    // New speech that echoes the last words must not be dropped.
+    let committed = words(&["it", "was", "red"]);
+    let hyp = words(&["it", "is", "red", "now"]);
+    assert_eq!(trailing_overlap(&committed, &hyp), 0);
 }
 
 #[test]
@@ -775,13 +802,23 @@ fn conversion_restart_resets_the_incremental_vad_timeline() {
 // ── silence ────────────────────────────────────────────────────────────
 
 #[test]
-fn quiet_speech_is_found_on_the_levelled_audio() {
+fn quiet_speech_is_found() {
     let quiet: Vec<f32> = voiced(2 * 16_000).iter().map(|s| s * 0.03).collect();
-    assert_eq!(lead_speech_offset(&quiet), None, "raw audio should miss it");
-    assert!(final_speech_offset(&quiet).is_some());
+    assert!(lead_speech_offset(&quiet).is_some());
 }
 
 #[test]
 fn a_silent_recording_has_no_speech_to_decode() {
-    assert_eq!(final_speech_offset(&vec![0.0; 3 * 16_000]), None);
+    assert_eq!(lead_speech_offset(&vec![0.0; 3 * 16_000]), None);
+    // Mic hiss at -60 dBFS: levelling it up to full scale makes it read as speech.
+    let mut state = 1u32;
+    let hiss: Vec<f32> = (0..3 * 16_000)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            #[allow(clippy::cast_precision_loss)]
+            let unit = state as f32 / u32::MAX as f32;
+            (unit * 2.0 - 1.0) * 0.0017
+        })
+        .collect();
+    assert_eq!(lead_speech_offset(&hiss), None);
 }

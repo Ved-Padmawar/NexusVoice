@@ -1,4 +1,5 @@
-import type { CatalogModel, HardwareProfile } from '../../shared/types'
+import type { ModelPicks } from '../../shared/bindings'
+import type { CatalogModel } from '../../shared/types'
 
 export type { CatalogModel }
 
@@ -16,29 +17,41 @@ export function isStreaming(model: CatalogModel): boolean {
   return model.pipelines.includes('streaming')
 }
 
-/** Family display order. Unlisted families sort after these, alphabetically. */
-const FAMILY_ORDER = ['whisper', 'parakeet', 'nemotron', 'qwen3-asr', 'canary', 'moonshine']
+export type PickRole = keyof ModelPicks
 
-/** Group the catalog by family, smallest model first within each. */
-export function sortForDisplay(catalog: CatalogModel[]): CatalogModel[] {
-  const rank = (family: string) => {
-    const i = FAMILY_ORDER.indexOf(family)
-    return i === -1 ? FAMILY_ORDER.length : i
-  }
-  return [...catalog].sort((a, b) => {
-    const byRank = rank(a.family) - rank(b.family)
-    if (byRank !== 0) return byRank
-    // Unlisted families share a rank; keep them deterministic.
-    if (a.family !== b.family) return a.family.localeCompare(b.family)
-    return a.sizeBytes - b.sizeBytes
-  })
+export const PICK_LABEL: Record<PickRole, string> = {
+  best: 'Recommended',
+  fast: 'Faster',
+  accurate: 'More accurate',
 }
 
-/** The catalog id of the model recommended for this hardware; the first entry
- *  when its name matches nothing, null without a profile or a catalog. */
-export function recommendedModelId(profile: HardwareProfile | undefined, catalog: CatalogModel[]): ModelId | null {
-  if (!profile || catalog.length === 0) return null
-  const name = profile.recommendedModel.toLowerCase()
-  const match = catalog.find(m => m.displayName.toLowerCase() === name)
-  return match?.id ?? catalog[0].id
+/** The strongest role `id` holds among Rust's picks, or null. */
+export function pickRole(picks: ModelPicks, id: ModelId): PickRole | null {
+  return (['best', 'fast', 'accurate'] as const).find(role => picks[role] === id) ?? null
+}
+
+/** Accuracy in Handy's grade bands: A under 5% of words wrong, B under 10%,
+ *  C under 20%, D under 30%. As signal bars, 0–4. */
+export function accuracyBars(errorPercent: number): number {
+  return [30, 20, 10, 5].filter(ceiling => errorPercent < ceiling).length
+}
+
+/** Handy's grade letter; each +/− step inside a band is a factor of ∛2. */
+export function accuracyGrade(errorPercent: number): string {
+  if (errorPercent >= 30) return 'F'
+  if (errorPercent >= 20) return 'D'
+  const [letter, ceiling] = errorPercent < 5 ? ['A', 5] : errorPercent < 10 ? ['B', 10] : ['C', 20] as const
+  const step = Math.cbrt(2)
+  if (errorPercent < ceiling / step ** 2) return `${letter}+`
+  return errorPercent < ceiling / step ? letter : `${letter}−`
+}
+
+/** The wait for a 30 s dictation as signal bars, 0–4, on Handy's speed
+ *  bands: under 1.5 s is instant. */
+export function speedBars(waitSeconds: number): number {
+  return [10, 5, 3, 1.5].filter(ceiling => waitSeconds < ceiling).length
+}
+
+export function formatWait(seconds: number): string {
+  return `${seconds.toFixed(seconds < 10 ? 1 : 0)} s`
 }

@@ -18,6 +18,7 @@ export const queryKeys = {
   dailyWords: (days: number, localDate: string, utcOffset: number, rev: number) => ['stats', 'daily', days, localDate, utcOffset, rev] as const,
   historyApps: (rev: number) => ['historyApps', rev] as const,
   catalog: ['catalog'] as const,
+  languages: ['languages'] as const,
   inputDevices: ['inputDevices'] as const,
   hardwareProfile: ['hardwareProfile'] as const,
 }

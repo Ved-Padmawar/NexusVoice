@@ -15,6 +15,11 @@ export function renderWithQuery(ui: ReactElement) {
 
 const DEFAULT_SETTINGS: SettingsView = {
   activeModel: 'whisper-tiny',
+  ranking: {
+    language: 'en',
+    picks: { best: 'whisper-tiny', fast: 'whisper-tiny', accurate: 'whisper-tiny' },
+    models: [{ id: 'whisper-tiny', errorPercent: 12 }],
+  },
   hotkeys: { pushToTalk: null, dictation: null, dictationCommit: null },
   language: { supported: false, options: [] },
   modelUnload: 'never',

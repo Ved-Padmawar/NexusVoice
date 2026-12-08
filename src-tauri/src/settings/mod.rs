@@ -17,7 +17,7 @@ use crate::mirror::{Committed, Patch, Slice, Store};
 use crate::models::catalog::{self, ModelEntry};
 use crate::models::idle::ModelUnload;
 use crate::models::language::{self, LanguageSettings};
-use crate::models::provider::{canonical_override, recommend_model};
+use crate::models::provider::{self, canonical_override, ModelRanking};
 use crate::sync::lock_recovering;
 use crate::text::llm::FormatConfig;
 
@@ -150,7 +150,7 @@ pub struct HotkeyBindings {
 struct SettingsFile {
     version: u32,
     hotkeys: HotkeyBindings,
-    /// Catalog id of the chosen model; `None` follows the hardware pick.
+    /// Catalog id of the chosen model; `None` follows the recommendation.
     model: Option<String>,
     model_unload: ModelUnload,
     /// ISO code or `auto`; `None` when never chosen.
@@ -170,7 +170,8 @@ struct SettingsFile {
 struct Saved {
     file: SettingsFile,
     keyed: BTreeSet<String>,
-    recommended: &'static str,
+    /// Whether models run on a GPU, which the recommendation weighs.
+    on_gpu: bool,
 }
 
 impl Saved {
@@ -180,8 +181,12 @@ impl Saved {
             .model
             .as_deref()
             .and_then(canonical_override)
-            .unwrap_or(self.recommended);
+            .unwrap_or_else(|| self.picks().best.id.as_str());
         catalog::find(id).expect("selected model is in the catalog")
+    }
+
+    fn picks(&self) -> provider::Picks {
+        provider::recommend(self.file.language.as_deref(), self.on_gpu)
     }
 
     fn set_key_status(&mut self, provider: &str, has_key: bool) {
@@ -198,8 +203,10 @@ impl Saved {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
     /// Catalog id of the model recordings use: the saved choice, else the
-    /// hardware pick.
+    /// recommended pick.
     pub active_model: String,
+    /// The models for the saved language on this machine, best first.
+    pub ranking: ModelRanking,
     /// The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`).
     pub hotkeys: HotkeyBindings,
     /// The active model's languages, with the saved one marked.
@@ -218,8 +225,9 @@ impl Slice for Saved {
     fn patch(&self) -> Patch {
         let file = &self.file;
         let model = self.active_model();
-        Patch::Settings(SettingsView {
+        Patch::Settings(Box::new(SettingsView {
             active_model: model.id.clone(),
+            ranking: provider::rank(file.language.as_deref(), self.on_gpu),
             hotkeys: file.hotkeys.clone(),
             language: language::options(model, file.language.as_deref()),
             model_unload: file.model_unload,
@@ -229,7 +237,7 @@ impl Slice for Saved {
             paste_mode: file.paste_mode,
             formatter: file.formatter.view(&self.keyed),
             pill: file.pill,
-        })
+        }))
     }
 }
 
@@ -270,7 +278,7 @@ impl Settings {
             saved: Store::new(Saved {
                 file,
                 keyed,
-                recommended: &recommend_model().id,
+                on_gpu: provider::on_gpu(),
             }),
             secrets,
             changing_formatter: Mutex::default(),
@@ -341,6 +349,19 @@ impl Settings {
     #[cfg(test)]
     fn set_language(&self, code: Option<String>) -> std::io::Result<Committed> {
         self.update(|s| s.file.language = code)
+    }
+
+    /// Choosing a language before any model: the choice of model goes back to
+    /// the recommendation, which speaks it.
+    pub fn set_setup_language(&self, code: String) -> std::io::Result<Option<Committed>> {
+        if !language::is_spoken(&code) {
+            return Ok(None);
+        }
+        self.update(|saved| {
+            saved.file.model = None;
+            saved.file.language = Some(code);
+        })
+        .map(Some)
     }
 
     pub fn set_supported_language(
