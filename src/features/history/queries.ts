@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { AT_REVISION } from '../../shared/atRevision'
 import { commands, type PageQuery } from '../../shared/bindings'
 import { createPendingDeletes, deleteWithUndo } from '../../shared/deleteWithUndo'
 import { extractErrorMessage } from '../../shared/errors'
@@ -44,10 +45,6 @@ const pageArg = (filters: TranscriptFilters, cursor: Cursor): PageQuery => ({
   ...cursor,
   ...filters,
 })
-
-/** A read of History at a revision is current for good. A failed one is
- *  retried, soon, so the change it was for still shows. */
-export const AT_REVISION = { staleTime: Infinity, retry: 2, retryDelay: (failures: number) => 100 * 2 ** failures } as const
 
 /** The newest pages an earlier revision of `list` read. */
 function earlierPages(list: readonly unknown[]): TranscriptPages | undefined {

@@ -42,7 +42,8 @@ export async function mirrorRust(slices: SliceName[]) {
   apply(await commands.subscribe(slices, new Channel<Change>(apply)))
 }
 
-function listen(listener: () => void) {
+/** Call `listener` after every change this window receives; returns the way to stop. */
+export function listen(listener: () => void) {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }

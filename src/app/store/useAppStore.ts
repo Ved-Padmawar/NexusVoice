@@ -6,6 +6,7 @@ import { createCudaSlice, type CudaSlice } from '../../features/models/cudaSlice
 import { createUiSlice, type UiSlice } from './uiSlice'
 import { createUpdateSlice, type UpdateSlice } from './updateSlice'
 import { stashLegacyPill } from './legacyPill'
+import { stashLegacyTheme } from './legacyTheme'
 
 export const STORE_PERSIST_KEY = 'nexus-voice-storage'
 
@@ -27,8 +28,8 @@ export const useAppStore = create<AppState>()(
       partialize: (state) => ({ activeRoute: state.activeRoute, activeSettingsTab: state.activeSettingsTab, modelChosen: state.modelChosen, cudaOfferSeen: state.cudaOfferSeen }),
       version: 5,
       migrate: (persisted, from) => {
-        // `theme` moved to the backend; a stale one would sit in the store unread.
-        const { pillTheme, waveformStyle, liveTranscript, ...rest } = (persisted ?? {}) as Record<string, unknown>
+        // `theme` moved to the backend; it is handed over once, not left in the store unread.
+        const { theme, pillTheme, waveformStyle, liveTranscript, ...rest } = (persisted ?? {}) as Record<string, unknown>
         if (from < 2) {
           // `steps` was replaced by `spectrum`.
           const style = waveformStyle === 'steps' ? 'spectrum' : waveformStyle
@@ -36,7 +37,7 @@ export const useAppStore = create<AppState>()(
           const set = Object.entries(pill).filter(([, v]) => v !== undefined)
           if (set.length > 0) stashLegacyPill(Object.fromEntries(set) as Partial<PillSettings>)
         }
-        delete rest.theme
+        stashLegacyTheme(theme)
         if (from < 3) {
           // The pill's themes moved into Appearance; hotkeys into General.
           if (rest.activeSettingsTab === 'pill') rest.activeSettingsTab = 'appearance'

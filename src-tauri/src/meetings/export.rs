@@ -38,23 +38,57 @@ impl Notes<'_> {
         self.speakers
             .iter()
             .find(|named| named.speaker == speaker)
-            .map_or_else(|| format!("Speaker {speaker}"), |named| named.name.clone())
+            .map_or_else(
+                || format!("Speaker {speaker}"),
+                |named| one_line(&named.name),
+            )
     }
 
-    /// When a line was said: the time of day for a live meeting, the offset
-    /// into the file for an import, as the window shows it.
+    /// When a line was said: the time of day for a live meeting, with the date
+    /// once it passes midnight, the offset into the file for an import.
     fn time(&self, start_ms: i64) -> String {
         match self.meeting.source {
             MeetingSource::Live => {
                 let start = Local.from_utc_datetime(&self.meeting.created_at);
-                (start + TimeDelta::milliseconds(start_ms))
-                    .format("%-I:%M:%S %p")
-                    .to_string()
+                let said = start + TimeDelta::milliseconds(start_ms);
+                let format = if said.date_naive() == start.date_naive() {
+                    "%-I:%M:%S %p"
+                } else {
+                    "%b %-d, %-I:%M:%S %p"
+                };
+                said.format(format).to_string()
             }
             MeetingSource::File => clock(start_ms),
         }
     }
 }
+
+/// Text on one line: a line break would end an SRT cue or a Markdown line.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `text` on one line, with Markdown's punctuation made literal.
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::new();
+    for c in one_line(text).chars() {
+        if "\\`*_[]<>#~|".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Longest title kept in a file name, in chars, so the path stays well under
+/// Windows' 260.
+const MAX_STEM_CHARS: usize = 100;
+
+/// Device names Windows refuses as a file name, whatever the extension.
+const RESERVED_NAMES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
 
 /// The file name for `meeting`: its title, with what a file name can't hold
 /// replaced.
@@ -62,6 +96,7 @@ pub fn file_name(meeting: &Meeting, format: MeetingExportFormat) -> String {
     let stem: String = meeting
         .title
         .chars()
+        .take(MAX_STEM_CHARS)
         .map(|c| match c {
             '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '-',
             c if c.is_control() => ' ',
@@ -69,9 +104,14 @@ pub fn file_name(meeting: &Meeting, format: MeetingExportFormat) -> String {
         })
         .collect();
     // Windows drops trailing dots and spaces, which would change the name.
-    let stem = stem.trim().trim_end_matches('.');
+    let stem = stem.trim_start().trim_end_matches(['.', ' ']);
     let stem = if stem.is_empty() { "Meeting" } else { stem };
-    format!("{stem}.{}", format.extension())
+    let device = stem.split('.').next().unwrap_or_default().trim_end();
+    let reserved = RESERVED_NAMES
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(device));
+    let prefix = if reserved { "_" } else { "" };
+    format!("{prefix}{stem}.{}", format.extension())
 }
 
 pub fn render(notes: &Notes, format: MeetingExportFormat) -> String {
@@ -94,18 +134,23 @@ fn heading(meeting: &Meeting) -> String {
 
 // Writing to a String can't fail.
 fn markdown(notes: &Notes) -> String {
-    let mut out = format!("# {}\n\n{}\n", notes.meeting.title, heading(notes.meeting));
+    let mut out = format!(
+        "# {}\n\n{}\n",
+        escape_markdown(&notes.meeting.title),
+        heading(notes.meeting)
+    );
     if let Some(summary) = &notes.meeting.summary {
-        let _ = write!(out, "\n## Summary\n\n{}\n", summary.trim());
+        // The notes carry their own `## Summary` and `## Action items` headings.
+        let _ = write!(out, "\n{}\n", summary.trim());
     }
     out += "\n## Transcript\n";
     for segment in notes.segments {
         let _ = write!(
             out,
             "\n**{}** \u{b7} {}\\\n{}\n",
-            notes.speaker(segment.speaker),
+            escape_markdown(&notes.speaker(segment.speaker)),
             notes.time(segment.start_ms),
-            segment.text
+            one_line(&segment.text)
         );
     }
     out
@@ -114,7 +159,14 @@ fn markdown(notes: &Notes) -> String {
 fn text(notes: &Notes) -> String {
     let mut out = format!("{}\n{}\n", notes.meeting.title, heading(notes.meeting));
     if let Some(summary) = &notes.meeting.summary {
-        let _ = write!(out, "\nSUMMARY\n\n{}\n", summary.trim());
+        out.push('\n');
+        for line in summary.trim().lines() {
+            match line.strip_prefix("## ") {
+                Some(heading) => out.push_str(&heading.to_uppercase()),
+                None => out.push_str(line),
+            }
+            out.push('\n');
+        }
     }
     out += "\nTRANSCRIPT\n";
     for segment in notes.segments {
@@ -123,7 +175,7 @@ fn text(notes: &Notes) -> String {
             "\n{} ({})\n{}\n",
             notes.speaker(segment.speaker),
             notes.time(segment.start_ms),
-            segment.text
+            one_line(&segment.text)
         );
     }
     out
@@ -153,7 +205,7 @@ fn subtitles(notes: &Notes) -> String {
                 cue(segment.start_ms),
                 cue(segment.end_ms.max(segment.start_ms)),
                 notes.speaker(segment.speaker),
-                segment.text
+                one_line(&segment.text)
             )
         })
         .collect::<Vec<_>>()

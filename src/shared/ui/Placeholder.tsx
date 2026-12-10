@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { cn } from '../shared/utils'
+import { cn } from '../utils'
 
 /** Fills the pane and centres what it holds, whichever state the pane is in. */
 export function Center({ children }: { children: ReactNode }) {

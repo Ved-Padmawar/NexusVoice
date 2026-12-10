@@ -70,6 +70,9 @@ pub struct DiarizerEntry {
     /// The most speakers it tells apart.
     pub max_speakers: u32,
     pub description: String,
+    /// The one the app picks until the user chooses another.
+    #[serde(default)]
+    pub recommended: bool,
 }
 
 /// What a download needs to know about a model file, speech or diarizer.
@@ -118,7 +121,6 @@ struct Catalog {
     /// Display name per primary language subtag, shared by every model.
     language_names: HashMap<String, String>,
     models: Vec<ModelEntry>,
-    /// Best first.
     diarizers: Vec<DiarizerEntry>,
 }
 
@@ -144,6 +146,10 @@ fn catalog() -> &'static Catalog {
             !catalog.diarizers.is_empty(),
             "models.json has no diarizers"
         );
+        assert!(
+            catalog.diarizers.iter().filter(|d| d.recommended).count() == 1,
+            "models.json must mark exactly one diarizer recommended"
+        );
         catalog.models.sort_by_key(|m| m.tier);
         catalog
     })
@@ -154,9 +160,16 @@ pub fn all() -> &'static [ModelEntry] {
     &catalog().models
 }
 
-/// Every diarization model, the recommended one first.
 pub fn diarizers() -> &'static [DiarizerEntry] {
     &catalog().diarizers
+}
+
+/// The diarization model used until the user picks another.
+pub fn recommended_diarizer() -> &'static DiarizerEntry {
+    diarizers()
+        .iter()
+        .find(|d| d.recommended)
+        .expect("the catalog marks one diarizer recommended")
 }
 
 /// Display name for a primary language subtag, e.g. `te` → `Telugu`.

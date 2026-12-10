@@ -6,6 +6,7 @@ import { extractErrorMessage } from '../../shared/errors'
 import { useSlice } from '../../app/mirror'
 import { useChoice } from '../../app/useChoice'
 import { takeLegacyPill } from '../../app/store/legacyPill'
+import { takeLegacyTheme } from '../../app/store/legacyTheme'
 import { queryKeys } from '../../shared/queryKeys'
 
 /** Devices come and go with no announcement, so each visit enumerates them again. */
@@ -62,5 +63,16 @@ export async function migrateLegacyPill() {
     for (const change of changes) await savePillSetting(change)
   } catch (e) {
     pillSaveFailed(e)
+  }
+}
+
+/** Hand the window theme an older version kept in the browser to Rust, once. */
+export async function migrateLegacyTheme() {
+  const legacy = takeLegacyTheme()
+  if (!legacy) return
+  try {
+    await commands.setTheme(legacy)
+  } catch (e) {
+    toast.error(extractErrorMessage(e, 'Could not save the theme'))
   }
 }

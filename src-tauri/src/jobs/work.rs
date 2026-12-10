@@ -1,9 +1,12 @@
-//! What a background job needs to run on an engine of its own: a cancel
-//! switch, giving way to dictation, loading its model, and decoding long audio
-//! in chunks. Shared by History's jobs and meeting processing.
+//! What background work needs to run on the one engine it shares: taking
+//! turns on it, a cancel switch, giving way to dictation, loading the model,
+//! and decoding long audio in chunks. Shared by History's jobs and meeting
+//! processing.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
@@ -51,8 +54,82 @@ impl Stop {
     }
 }
 
+pub enum Outcome<D> {
+    Done(D),
+    Cancelled,
+    Failed(String),
+}
+
+/// `Ok(None)` is a cancel, the way the engine and the chunk decoding report it.
+impl<D> From<Result<Option<D>, String>> for Outcome<D> {
+    fn from(result: Result<Option<D>, String>) -> Self {
+        match result {
+            Ok(Some(done)) => Self::Done(done),
+            Ok(None) => Self::Cancelled,
+            Err(message) => Self::Failed(message),
+        }
+    }
+}
+
+/// The one speech engine background work shares, so History's jobs and
+/// meeting processing never hold two copies of a model. They take turns, one
+/// item at a time, first come first served. Dictation keeps an engine of its
+/// own.
+pub struct Background {
+    /// Reaches the engine from before its model loads.
+    canceller: Canceller,
+    /// Held for the length of one item, so the engine is that item's alone.
+    engine: tokio::sync::Mutex<Option<TranscriptionEngine>>,
+    /// Workers waiting for their turn.
+    waiting: AtomicUsize,
+}
+
+impl Background {
+    pub fn new() -> Self {
+        Self {
+            canceller: Canceller::default(),
+            engine: tokio::sync::Mutex::new(None),
+            waiting: AtomicUsize::new(0),
+        }
+    }
+
+    /// Run a queue's items until it is empty, each in its own turn on the
+    /// engine. The engine is unloaded once no worker is waiting for it.
+    pub fn drain<I, D>(
+        &self,
+        next: impl Fn(&Canceller) -> Option<(I, Arc<Stop>)>,
+        run: impl Fn(&I, &Stop, &Canceller, &mut Option<TranscriptionEngine>) -> Outcome<D>,
+        finish: impl Fn(I, Outcome<D>),
+    ) {
+        loop {
+            // Waiting happens before the item is taken, so it still shows as
+            // queued.
+            self.waiting.fetch_add(1, Ordering::SeqCst);
+            let mut engine = self.engine.blocking_lock();
+            self.waiting.fetch_sub(1, Ordering::SeqCst);
+            let Some((item, stop)) = next(&self.canceller) else {
+                if self.waiting.load(Ordering::SeqCst) == 0 {
+                    *engine = None;
+                }
+                return;
+            };
+            // A panic fails this item only; the queue still has to move on, on
+            // a fresh engine.
+            let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                run(&item, &stop, &self.canceller, &mut engine)
+            }))
+            .unwrap_or_else(|_| {
+                log::error!("background work panicked");
+                *engine = None;
+                Outcome::Failed("Processing stopped unexpectedly.".to_string())
+            });
+            finish(item, outcome);
+        }
+    }
+}
+
 /// One running job's handle on the app: its switch, the canceller of the
-/// engines it loads, and how it shows that it waits for a recording.
+/// engine it loads, and how it shows that it waits for a recording.
 pub struct Work<'a> {
     pub app: &'a AppHandle,
     pub stop: &'a Stop,
@@ -62,9 +139,9 @@ pub struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// The engine in `slot`, loaded first when it isn't for `model`: an
-    /// engine of the jobs' own, so a job never holds dictation's. `None` when
-    /// the job was cancelled.
+    /// The engine in `slot`, loaded first when it isn't for `model`: the
+    /// background engine, so a job never holds dictation's. `None` when the
+    /// job was cancelled.
     pub fn engine<'e>(
         &self,
         slot: &'e mut Option<TranscriptionEngine>,

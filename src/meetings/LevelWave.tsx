@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { subscribeEveryFrame } from '../shared/frameClock'
-import { useRecordingLevel } from './queries'
+import { latest, listen } from '../app/mirror'
 
 /** A bar is sampled this often, so the scroll is steady however seldom the level arrives. */
 const SAMPLE_MS = 70
@@ -11,10 +11,7 @@ const MAX_BARS = 200
 /** The recording as a voice memo draws it: the newest level enters at the right
  *  edge and the history scrolls left across the full width, fading out at both ends. */
 export function LevelWave() {
-  const level = useRecordingLevel()
   const canvas = useRef<HTMLCanvasElement>(null)
-  const target = useRef(level)
-  useEffect(() => { target.current = level }, [level])
 
   useEffect(() => {
     const levels: number[] = []
@@ -24,14 +21,21 @@ export function LevelWave() {
     const ctx = el?.getContext('2d')
     if (!el || !ctx) return
 
+    // The level ticks several times a second; it is read here, not through React, so nothing redraws.
+    let target = 0
+    const readLevel = () => { target = latest('meetingSession').recording?.level ?? 0 }
+    readLevel()
+    const unlisten = listen(readLevel)
+
     // Size and colours are read when they change, not every frame: each read
     // would make the browser settle layout and styles first.
     let width = 0
     let height = 0
     let bar = ''
     let dot = ''
-    const dpr = window.devicePixelRatio || 1
+    let dpr = 1
     const measure = () => {
+      dpr = window.devicePixelRatio || 1
       width = el.clientWidth
       height = el.clientHeight
       el.width = Math.round(width * dpr)
@@ -49,7 +53,7 @@ export function LevelWave() {
     const stop = subscribeEveryFrame(dt => {
       sinceSample += dt * 1000
       while (sinceSample >= SAMPLE_MS) {
-        smoothed += (target.current - smoothed) * 0.6
+        smoothed += (target - smoothed) * 0.6
         levels.push(smoothed)
         sinceSample -= SAMPLE_MS
       }
@@ -81,6 +85,7 @@ export function LevelWave() {
     })
     return () => {
       stop()
+      unlisten()
       resized.disconnect()
       themed.disconnect()
     }
@@ -89,11 +94,7 @@ export function LevelWave() {
   return (
     <canvas
       ref={canvas}
-      role="meter"
-      aria-label="Input level"
-      aria-valuemin={0}
-      aria-valuemax={1}
-      aria-valuenow={level}
+      aria-hidden="true"
       className="mt-7.5 block h-22 w-100 min-[960px]:w-110"
     />
   )

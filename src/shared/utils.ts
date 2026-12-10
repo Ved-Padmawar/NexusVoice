@@ -29,7 +29,7 @@ export function localDateKey(date: Date): string {
 
 /** Playback time: `1:05`, or `1:02:03` past an hour. */
 export function fmtClock(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds))
+  const s = Math.max(0, Math.floor(seconds))
   const sec = String(s % 60).padStart(2, '0')
   if (s < 3600) return `${Math.floor(s / 60)}:${sec}`
   return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${sec}`

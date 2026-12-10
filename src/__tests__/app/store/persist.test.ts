@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { STORE_PERSIST_KEY, useAppStore } from '../../../app/store/useAppStore'
 import { takeLegacyPill } from '../../../app/store/legacyPill'
+import { takeLegacyTheme } from '../../../app/store/legacyTheme'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }))
@@ -14,7 +15,7 @@ const options = useAppStore.persist.getOptions()
 const migrate = (blob: unknown, from: number) => options.migrate!(blob, from) as unknown as Record<string, unknown>
 const partialize = options.partialize!
 
-beforeEach(() => { takeLegacyPill() })
+beforeEach(() => { takeLegacyPill(); takeLegacyTheme() })
 
 describe('persist — migrate', () => {
   it('hands the pill preferences older versions kept to the backend', () => {
@@ -24,8 +25,11 @@ describe('persist — migrate', () => {
     expect(out).toEqual({ modelChosen: true })
   })
 
-  it('drops the window theme, which the backend owns now', () => {
+  it('hands the window theme to the backend, and keeps only a valid one', () => {
     expect(migrate({ theme: 'midnight', modelChosen: true }, 4)).toEqual({ modelChosen: true })
+    expect(takeLegacyTheme()).toBe('midnight')
+    migrate({ theme: 'neon' }, 4)
+    expect(takeLegacyTheme()).toBeNull()
   })
 
   it('rewrites the removed "steps" waveform style to "spectrum" on the way', () => {

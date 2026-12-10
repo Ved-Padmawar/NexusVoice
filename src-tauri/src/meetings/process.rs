@@ -1,7 +1,6 @@
 //! Processing one meeting: transcribe it, label its speakers, summarize it,
 //! save it. Runs on a blocking thread that takes meetings off the queue.
 
-use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,12 +9,11 @@ use tauri::async_runtime::block_on;
 use tauri::{AppHandle, Manager};
 
 use super::assign;
-use super::{Meetings, Phase, Processing, Running};
-use crate::data::repositories::meeting::MeetingRepository;
+use super::{db_error, remove_audio, Meetings, Phase, Processing, Running};
 use crate::data::rows::meeting::{MeetingSegment, MeetingStatus};
 use crate::data::Database;
 use crate::engine::Canceller;
-use crate::jobs::{Stop, Work};
+use crate::jobs::{Jobs, Outcome, Stop, Work};
 use crate::models::diarizer::Diarizer;
 use crate::models::library::ModelLibrary;
 use crate::models::transcript::strip_leading_dashes;
@@ -28,49 +26,28 @@ use crate::text::remove_fillers;
 
 pub const CANCELLED: &str = "Processing was cancelled.";
 
-/// How a meeting's processing ended.
-enum Outcome {
-    Done,
-    Cancelled,
-    Failed(String),
-}
-
-/// Process queued meetings until there are none, keeping the speech engine
-/// loaded while the next meeting uses its model.
+/// Process queued meetings until there are none, on a blocking thread.
 pub fn work(app: &AppHandle) {
-    let canceller = Canceller::default();
-    let mut engine = None;
-    while let Some((id, stop)) = next(app, &canceller) {
-        // A panic fails this meeting only; the queue still has to move on, on
-        // a fresh engine.
-        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            run(app, id, &stop, &canceller, &mut engine)
-        }))
-        .unwrap_or_else(|_| {
-            log::error!("processing meeting {id} panicked");
-            engine = None;
-            Outcome::Failed("Processing stopped unexpectedly.".to_string())
-        });
-        let failure = match outcome {
-            Outcome::Done => None,
-            Outcome::Cancelled => Some(CANCELLED.to_string()),
-            Outcome::Failed(message) => Some(message),
-        };
-        if let Some(message) = failure {
-            let failed = repository(app)
-                .and_then(|repo| block_on(repo.fail(id, &message)).map_err(|e| e.to_string()));
-            if let Err(e) = failed {
-                log::warn!("could not record the failure of meeting {id}: {e}");
+    app.state::<Jobs>().background().drain(
+        |canceller| next(app, canceller),
+        |id, stop, canceller, engine| process(app, *id, stop, canceller, engine).into(),
+        |id, outcome| {
+            let failure = match outcome {
+                Outcome::Done(()) => None,
+                Outcome::Cancelled => Some(CANCELLED.to_string()),
+                Outcome::Failed(message) => Some(message),
+            };
+            if let Some(message) = failure {
+                let failed = block_on(super::repository(app))
+                    .map_err(|e| e.0)
+                    .and_then(|repo| block_on(repo.fail(id, &message)).map_err(|e| db_error(&e)));
+                if let Err(e) = failed {
+                    log::warn!("could not record the failure of meeting {id}: {e}");
+                }
             }
-        }
-        app.state::<Meetings>().edit(|state| state.running = None);
-    }
-}
-
-fn repository(app: &AppHandle) -> Result<MeetingRepository, String> {
-    block_on(app.state::<Database>().pool())
-        .map(MeetingRepository::new)
-        .map_err(|e| e.0)
+            app.state::<Meetings>().edit(|state| state.running = None);
+        },
+    );
 }
 
 /// Take the next queued meeting. `None` once the queue is empty.
@@ -111,20 +88,6 @@ fn enter(app: &AppHandle, phase: Phase) {
     });
 }
 
-fn run(
-    app: &AppHandle,
-    id: i64,
-    stop: &Stop,
-    canceller: &Canceller,
-    engine: &mut Option<TranscriptionEngine>,
-) -> Outcome {
-    match process(app, id, stop, canceller, engine) {
-        Ok(Some(())) => Outcome::Done,
-        Ok(None) => Outcome::Cancelled,
-        Err(message) => Outcome::Failed(message),
-    }
-}
-
 /// `None` when the meeting was cancelled or deleted.
 fn process(
     app: &AppHandle,
@@ -133,27 +96,18 @@ fn process(
     canceller: &Canceller,
     engine: &mut Option<TranscriptionEngine>,
 ) -> Result<Option<()>, String> {
-    let db_error = |e: sqlx::Error| {
-        log::warn!("meetings database operation failed: {e}");
-        "Couldn't reach your meetings.".to_string()
-    };
-    let repo = repository(app)?;
-    let Some(meeting) = block_on(repo.get(id)).map_err(db_error)? else {
+    let repo = block_on(super::repository(app)).map_err(|e| e.0)?;
+    let Some(meeting) = block_on(repo.get(id)).map_err(|e| db_error(&e))? else {
         return Ok(None);
     };
-    block_on(repo.set_status(id, MeetingStatus::Processing)).map_err(db_error)?;
+    block_on(repo.set_status(id, MeetingStatus::Processing)).map_err(|e| db_error(&e))?;
 
     let settings = app.state::<Settings>();
     let library = app.state::<ModelLibrary>();
     let model = settings.active_model();
     let diarizer = settings.diarizer();
-    // Before the long part, so a missing model fails at once.
-    if !library.is_downloaded(model) {
-        return Err("Download a speech model first.".to_string());
-    }
-    if !library.is_downloaded(diarizer) {
-        return Err(format!("Download {} first.", diarizer.display_name));
-    }
+    // Again here: a model can be deleted while the meeting waits in the queue.
+    super::models_on_disk(&settings, &library)?;
 
     let audio_file = meeting.audio_file.ok_or("This meeting has no audio.")?;
     let path = app.state::<Meetings>().audio_path(&audio_file);
@@ -220,14 +174,14 @@ fn process(
         return Ok(None);
     }
     let kept = meetings.keep_audio.then_some(audio_file.as_str());
-    if !block_on(repo.complete(id, &segments, summary.as_deref(), kept)).map_err(db_error)? {
+    if !block_on(repo.complete(id, &segments, summary.as_deref(), kept))
+        .map_err(|e| db_error(&e))?
+    {
         // Deleted meanwhile; its delete took the audio.
         return Ok(None);
     }
     if kept.is_none() {
-        if let Err(e) = std::fs::remove_file(&path) {
-            log::warn!("could not delete the audio of meeting {id}: {e}");
-        }
+        remove_audio(app, &audio_file);
     }
     Ok(Some(()))
 }

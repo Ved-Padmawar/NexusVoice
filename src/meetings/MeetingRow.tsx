@@ -1,5 +1,4 @@
 import { memo, useState, type ReactNode } from 'react'
-import { XIcon } from '@phosphor-icons/react'
 import type { MeetingListItem } from '../shared/bindings'
 import { cn, fmtClock } from '../shared/utils'
 import { navItem } from '../shared/ui/navItem'
@@ -7,7 +6,7 @@ import { renameMeeting } from './actions'
 import { InlineEdit } from './InlineEdit'
 import { MeetingMenu } from './MeetingMenu'
 import { PHASE_LABEL, formatDay, formatDuration, formatTime } from './format'
-import { usePhase, useProgress, useRecordingSeconds } from './queries'
+import { usePhase, useProgress, useRecordingId, useRecordingSeconds } from './queries'
 
 /** One anatomy for every unfinished state: a dot and a word, in the meta line's
  *  place. The word, not the dot's colour, says which. */
@@ -48,8 +47,12 @@ function RowBar({ id }: { id: number }) {
 }
 
 function Meta({ meeting }: { meeting: MeetingListItem }) {
+  const recordingId = useRecordingId()
   switch (meeting.status) {
-    case 'recording': return <RecordingStatus />
+    // Not the live one: a quit cut it short, and startup is recovering it.
+    case 'recording': return meeting.id === recordingId
+      ? <RecordingStatus />
+      : <Status className="text-muted" dot="rounded-full bg-transparent ring-[1.5px] ring-current ring-inset">Recovering</Status>
     case 'queued': return <Status className="text-muted" dot="rounded-full bg-transparent ring-[1.5px] ring-current ring-inset">Queued</Status>
     case 'processing': return <ProcessingStatus id={meeting.id} />
     case 'failed': return <Status className={DANGER_INK} dot="size-1.25 rotate-45 rounded-[1.5px]">Failed</Status>
@@ -71,14 +74,15 @@ export const MeetingRow = memo(function MeetingRow({ meeting, active, onSelect }
   const body = (
     <>
       {renaming ? (
-        <span className={cn(titleClass, 'relative')}>
+        <span className={cn(titleClass, 'flex items-center gap-0.5')}>
           <InlineEdit
             aria-label="Meeting name"
             value={title}
             editing
             onEditingChange={setRenaming}
+            withButtons
             onSave={renameMeeting(id)}
-            className="absolute inset-0 h-5 w-full field-sizing-fixed bg-transparent px-0 font-[inherit]"
+            className="h-5 min-w-0 flex-1 field-sizing-fixed bg-transparent px-0 font-[inherit]"
           />
         </span>
       ) : (
@@ -91,7 +95,7 @@ export const MeetingRow = memo(function MeetingRow({ meeting, active, onSelect }
   )
 
   return (
-    <li className={cn(navItem(active), 'group flex-col items-stretch gap-0 overflow-hidden py-2 pr-8.5 pl-3')}>
+    <li className={cn(navItem(active), 'group flex-col items-stretch gap-0 overflow-hidden py-2 pl-3', renaming ? 'pr-1.5' : 'pr-8.5')}>
       {renaming ? (
         <div>{body}</div>
       ) : (
@@ -104,17 +108,7 @@ export const MeetingRow = memo(function MeetingRow({ meeting, active, onSelect }
           {body}
         </button>
       )}
-      {renaming ? (
-        <button
-          type="button"
-          aria-label="Cancel rename"
-          onMouseDown={e => e.preventDefault()}
-          onClick={() => setRenaming(false)}
-          className="absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg"
-        >
-          <XIcon size={14} weight="bold" />
-        </button>
-      ) : (
+      {!renaming && (
         <MeetingMenu
           meeting={meeting}
           hasTranscript={meeting.hasTranscript}

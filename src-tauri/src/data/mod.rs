@@ -77,20 +77,27 @@ impl History {
     }
 }
 
-/// History's stores. Each test thread gets its own, like the mirror's hub.
-pub(super) fn history() -> &'static History {
-    #[cfg(not(test))]
-    {
-        static HISTORY: std::sync::LazyLock<History> = std::sync::LazyLock::new(History::new);
-        &HISTORY
-    }
-    #[cfg(test)]
-    {
-        thread_local! {
-            static HISTORY: &'static History = Box::leak(Box::new(History::new()));
+/// A `&'static` store made by `$make`: one for the process, but in tests one
+/// per thread, like the mirror's hub.
+macro_rules! store_per_process {
+    ($store:ty, $make:expr) => {{
+        #[cfg(not(test))]
+        {
+            static STORE: std::sync::LazyLock<$store> = std::sync::LazyLock::new(|| $make);
+            &STORE
         }
-        HISTORY.with(|history| *history)
-    }
+        #[cfg(test)]
+        {
+            thread_local! {
+                static STORE: &'static $store = Box::leak(Box::new($make));
+            }
+            STORE.with(|store| *store)
+        }
+    }};
+}
+
+pub(super) fn history() -> &'static History {
+    store_per_process!(History, History::new())
 }
 
 /// Writes to the meetings tables since launch. A window reads again what it
@@ -112,22 +119,8 @@ impl MeetingWrites {
     }
 }
 
-/// The meetings' revision store. Each test thread gets its own, like History's.
 pub(super) fn meeting_writes() -> &'static MeetingWrites {
-    #[cfg(not(test))]
-    {
-        static WRITES: std::sync::LazyLock<MeetingWrites> =
-            std::sync::LazyLock::new(|| MeetingWrites(Store::new(MeetingRevision(0))));
-        &WRITES
-    }
-    #[cfg(test)]
-    {
-        thread_local! {
-            static WRITES: &'static MeetingWrites =
-                Box::leak(Box::new(MeetingWrites(Store::new(MeetingRevision(0)))));
-        }
-        WRITES.with(|writes| *writes)
-    }
+    store_per_process!(MeetingWrites, MeetingWrites(Store::new(MeetingRevision(0))))
 }
 
 /// Database init failed. Commands surface this instead of waiting forever.

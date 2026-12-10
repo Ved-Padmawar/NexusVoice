@@ -163,7 +163,7 @@ async getModelCatalog() : Promise<CatalogModel[]> {
     return await TAURI_INVOKE("get_model_catalog");
 },
 /**
- * The speaker models meetings can use, recommended first. Fixed for the life
+ * The speaker models meetings can use. Fixed for the life
  * of the app.
  */
 async getDiarizerCatalog() : Promise<CatalogDiarizer[]> {
@@ -313,17 +313,12 @@ async importAudioFile(path: string, language: string | null) : Promise<null> {
 async setTheme(theme: AppTheme) : Promise<Committed> {
     return await TAURI_INVOKE("set_theme", { theme });
 },
-async setMeetingDiarizer(id: string) : Promise<Committed> {
-    return await TAURI_INVOKE("set_meeting_diarizer", { id });
-},
-async setMeetingSystemAudio(on: boolean) : Promise<Committed> {
-    return await TAURI_INVOKE("set_meeting_system_audio", { on });
-},
-async setMeetingSummary(on: boolean) : Promise<Committed> {
-    return await TAURI_INVOKE("set_meeting_summary", { on });
-},
-async setMeetingKeepAudio(on: boolean) : Promise<Committed> {
-    return await TAURI_INVOKE("set_meeting_keep_audio", { on });
+/**
+ * Validated here, so the settings file only ever holds a model the catalog
+ * has and a capture this system can do.
+ */
+async setMeetingSetting(change: MeetingSetting) : Promise<Committed> {
+    return await TAURI_INVOKE("set_meeting_setting", { change });
 },
 async startMeeting() : Promise<number> {
     return await TAURI_INVOKE("start_meeting");
@@ -402,6 +397,7 @@ cudaDownloadComplete: CudaDownloadComplete,
 cudaDownloadError: CudaDownloadError,
 jobFinished: JobFinished,
 languageReset: LanguageReset,
+meetingRecordingEnded: MeetingRecordingEnded,
 modelDownloadCancelled: ModelDownloadCancelled,
 pillWaveform: PillWaveform,
 transcriptionComplete: TranscriptionComplete,
@@ -414,6 +410,7 @@ cudaDownloadComplete: "cuda-download-complete",
 cudaDownloadError: "cuda-download-error",
 jobFinished: "job-finished",
 languageReset: "language-reset",
+meetingRecordingEnded: "meeting-recording-ended",
 modelDownloadCancelled: "model-download-cancelled",
 pillWaveform: "pill-waveform",
 transcriptionComplete: "transcription-complete",
@@ -443,7 +440,7 @@ export type CatalogDiarizer = { id: string; displayName: string; family: string;
 /**
  * The most speakers it tells apart.
  */
-maxSpeakers: number; description: string }
+maxSpeakers: number; description: string; recommended: boolean }
 export type CatalogModel = { id: string; displayName: string; family: string;
 /**
  * Every decode path this model supports.
@@ -678,6 +675,10 @@ export type MeetingListItem = { id: number; title: string; createdAt: string; du
  */
 hasAudio: boolean }
 /**
+ * A meeting's recording stopped by itself; the message says why, for the user.
+ */
+export type MeetingRecordingEnded = string
+/**
  * One line of a meeting: what one speaker said, and when.
  */
 export type MeetingSegment = {
@@ -693,6 +694,12 @@ export type MeetingSession = { recording: LiveMeeting | null; processing: Proces
  * Waiting for the one being processed, in order.
  */
 queued: number[] }
+/**
+ * One meeting preference, changed on its own, so two quick edits of
+ * different ones can't overwrite each other. A diarizer id is checked against
+ * the catalog before it gets here.
+ */
+export type MeetingSetting = { kind: "diarizer"; value: string } | { kind: "systemAudio"; value: boolean } | { kind: "summary"; value: boolean } | { kind: "keepAudio"; value: boolean }
 /**
  * How meetings are recorded and processed.
  */

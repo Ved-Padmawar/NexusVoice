@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { commands, type MeetingListItem } from '../shared/bindings'
 import { queryKeys } from '../shared/queryKeys'
 import { useRevision, useSlice } from '../app/mirror'
-import { AT_REVISION } from '../features/history/queries'
+import { AT_REVISION } from '../shared/atRevision'
 
 const meetingsQuery = (rev: number) => ({
   ...AT_REVISION,
@@ -42,8 +42,6 @@ export function useMeeting(id: number) {
 export const useRecordingId = () => useSlice('meetingSession', session => session.recording?.id ?? null)
 /** Whole seconds the live recording has run: redraws once a second, not four times. */
 export const useRecordingSeconds = () => useSlice('meetingSession', session => Math.floor((session.recording?.elapsedMs ?? 0) / 1000))
-/** Peak of the live recording's latest quarter second, 0 to 1; for the waveform alone. */
-export const useRecordingLevel = () => useSlice('meetingSession', session => session.recording?.level ?? 0)
 /** The id of the meeting being processed. */
 export const useProcessingId = () => useSlice('meetingSession', session => session.processing?.id ?? null)
 /** Meeting `id`'s processing progress, 0 to 1; null when it isn't processing. */

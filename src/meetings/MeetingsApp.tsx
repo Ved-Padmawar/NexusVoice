@@ -1,13 +1,14 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { MicrophoneIcon, UploadSimpleIcon, UsersThreeIcon } from '@phosphor-icons/react'
 import { Toaster } from 'sonner'
 import { extractErrorMessage } from '../shared/errors'
 import { Button } from '../shared/ui/Button'
 import { SectionState } from '../shared/ui/SectionState'
 import { TitleBar } from '../shared/ui/TitleBar'
-import { State } from './Center'
+import { State } from '../shared/ui/Placeholder'
+import { listenForRecordingEnded } from './actions'
 import { DeleteMeeting } from './DeleteMeeting'
-import { MeetingDetail } from './MeetingDetail'
+import { MeetingPane } from './MeetingPane'
 import { MeetingSettings } from './MeetingSettings'
 import { RecordingPanel } from './RecordingPanel'
 import { Sidebar } from './Sidebar'
@@ -42,6 +43,11 @@ export function MeetingsApp() {
   const openSettings = useCallback(() => setSettingsOpen(true), [])
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
 
+  useEffect(() => {
+    const listening = listenForRecordingEnded()
+    return () => { listening.then(stop => stop()).catch(() => {}) }
+  }, [])
+
   // Nothing chosen shows the recording, else the newest meeting.
   const shownId = selected ?? recordingId ?? meetings.data?.[0] ?? null
 
@@ -73,7 +79,7 @@ export function MeetingsApp() {
                 ) : shownId === recordingId ? (
                   <RecordingPanel id={shownId} onStopped={setSelected} />
                 ) : (
-                  <MeetingDetail key={shownId} id={shownId} onOpenSettings={openSettings} />
+                  <MeetingPane key={shownId} id={shownId} onOpenSettings={openSettings} />
                 )}
               </SectionState>
             </main>

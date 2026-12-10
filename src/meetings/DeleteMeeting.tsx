@@ -2,7 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react'
 import { commands } from '../shared/bindings'
 import { attempt } from './actions'
 import { AskDelete, type Target } from './askDelete'
-import { ConfirmModal } from './ConfirmModal'
+import { ConfirmModal } from '../shared/ui/ConfirmModal'
 import { useRecordingId } from './queries'
 
 /** The one confirmation every Delete and Discard in the window opens. */

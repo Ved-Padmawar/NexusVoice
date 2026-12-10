@@ -2,7 +2,8 @@
 //! asked) or imported from a file. A recording streams into a WAV as it goes.
 //! Once it ends, the meeting is queued for processing: transcribed, labelled
 //! with its speakers, optionally summarized, and saved. The queue runs one
-//! meeting at a time, on the machinery History's jobs use (`jobs::Work`).
+//! meeting at a time, on the background engine History's jobs share
+//! (`jobs::Background`).
 
 mod assign;
 pub mod export;
@@ -18,20 +19,25 @@ use std::time::Duration;
 use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
 
 use crate::audio::meeting_capture::{AudioSource, CaptureEvent, MeetingCapture};
+use crate::bridge::events::MeetingRecordingEnded;
 use crate::data::repositories::meeting::{MeetingRepository, NewMeeting};
 use crate::data::rows::meeting::{Meeting, MeetingSource, MeetingStatus};
-use crate::data::Database;
+use crate::data::{Database, DbUnavailable};
 use crate::engine::Canceller;
 use crate::jobs::Stop;
 use crate::mirror::{Patch, Slice, Store};
+use crate::models::library::ModelLibrary;
 use crate::recordings::wav::{self, Appender};
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
-/// The longest file an import takes; its decoded samples are held in memory.
-const MAX_IMPORT: Duration = Duration::from_hours(2);
+/// The longest meeting, imported or recorded: its samples are held in memory
+/// while it is processed, and diarization takes the whole recording in one
+/// frame.
+const MAX_LENGTH: Duration = Duration::from_hours(4);
 /// How much recorded audio passes between two updates of the level and time
 /// the windows show: a quarter second.
 const REPORT_EVERY: usize = wav::SAMPLE_RATE as usize / 4;
@@ -92,23 +98,35 @@ pub enum MeetingError {
     /// Asked of a meeting that is still being recorded.
     StillRecording,
     NotFound,
+    /// A model processing needs isn't downloaded.
+    ModelMissing(String),
     /// The user's file or choice is what's wrong.
     Invalid(String),
     Failed(String),
 }
 
+fn db_error(e: &sqlx::Error) -> String {
+    log::warn!("meetings database operation failed: {e}");
+    "Couldn't reach your meetings. Try again in a moment.".to_string()
+}
+
 impl From<sqlx::Error> for MeetingError {
     fn from(e: sqlx::Error) -> Self {
-        log::warn!("meetings database operation failed: {e}");
-        Self::Failed("Couldn't reach your meetings. Try again in a moment.".to_string())
+        Self::Failed(db_error(&e))
+    }
+}
+
+impl From<DbUnavailable> for MeetingError {
+    fn from(e: DbUnavailable) -> Self {
+        Self::Failed(e.0)
     }
 }
 
 struct Live {
     view: LiveMeeting,
     capture: MeetingCapture,
-    /// Writes the audio to its file; ends with the samples written.
-    writer: JoinHandle<Result<u64, String>>,
+    /// Writes the audio to its file until the capture ends.
+    writer: JoinHandle<()>,
 }
 
 struct Running {
@@ -180,6 +198,12 @@ impl Meetings {
         self.dir.join(file)
     }
 
+    /// Where a meeting's audio is, if it was kept and is still on disk.
+    pub fn saved_audio(&self, file: Option<&str>) -> Option<PathBuf> {
+        file.map(|file| self.audio_path(file))
+            .filter(|path| path.exists())
+    }
+
     /// A dictation started: cut the processing's model load or chunk, which it
     /// redoes afterwards.
     pub fn yield_to_dictation(&self) {
@@ -223,12 +247,8 @@ fn duration_ms(samples: u64) -> i64 {
     i64::try_from(samples * 1000 / u64::from(wav::SAMPLE_RATE)).unwrap_or(i64::MAX)
 }
 
-async fn repository(app: &AppHandle) -> Result<MeetingRepository, MeetingError> {
-    let pool = app
-        .state::<Database>()
-        .pool()
-        .await
-        .map_err(|e| MeetingError::Failed(e.0))?;
+async fn repository(app: &AppHandle) -> Result<MeetingRepository, DbUnavailable> {
+    let pool = app.state::<Database>().pool().await?;
     Ok(MeetingRepository::new(pool))
 }
 
@@ -254,6 +274,24 @@ async fn erase(app: &AppHandle, repo: &MeetingRepository, id: i64) {
     remove_audio(app, &file.unwrap_or_else(|| wav_name(id)));
 }
 
+/// Refuse while the speech model or the diarizer that processing uses isn't
+/// on disk, with what to download.
+fn models_on_disk(settings: &Settings, library: &ModelLibrary) -> Result<(), String> {
+    if !library.is_downloaded(settings.active_model()) {
+        return Err("Download a speech model first.".to_string());
+    }
+    let diarizer = settings.diarizer();
+    if !library.is_downloaded(diarizer) {
+        return Err(format!("Download {} first.", diarizer.display_name));
+    }
+    Ok(())
+}
+
+fn require_models(app: &AppHandle) -> Result<(), MeetingError> {
+    models_on_disk(&app.state::<Settings>(), &app.state::<ModelLibrary>())
+        .map_err(MeetingError::ModelMissing)
+}
+
 /// Start recording a meeting with the saved microphone, and the computer's
 /// sound when the setting asks for it.
 pub async fn start(app: &AppHandle) -> Result<i64, MeetingError> {
@@ -262,6 +300,7 @@ pub async fn start(app: &AppHandle) -> Result<i64, MeetingError> {
     if meetings.live_id().is_some() {
         return Err(MeetingError::AlreadyRecording);
     }
+    require_models(app)?;
     let settings = app.state::<Settings>();
     let mic = settings.input_device();
     let system_audio = settings.meetings().system_audio;
@@ -327,20 +366,32 @@ fn begin(app: &AppHandle, id: i64, mic: Option<&str>, system_audio: bool) -> Res
 }
 
 /// Append what a capture sends to the file until it ends, telling the windows
-/// the time and level as it goes. The samples written.
-fn write(
-    app: &AppHandle,
-    id: i64,
-    audio: &mpsc::Receiver<CaptureEvent>,
-    mut file: Appender,
-) -> Result<u64, String> {
+/// the time and level as it goes. When the file can't take more, the
+/// microphone stops, or the meeting reaches the longest length, it has the
+/// recording stopped as if the user had, keeping what the file holds.
+fn write(app: &AppHandle, id: i64, audio: &mpsc::Receiver<CaptureEvent>, mut file: Appender) {
+    let limit = u64::from(wav::SAMPLE_RATE) * MAX_LENGTH.as_secs();
     let mut written = 0;
     let mut unreported = 0;
     let mut peak = 0.0_f32;
+    // Stopping is under way; the capture still sends until it ends.
+    let mut ending = false;
     for event in audio {
         match event {
             CaptureEvent::Audio(samples) => {
-                file.append(&samples)?;
+                if ending {
+                    continue;
+                }
+                if let Err(e) = file.append(&samples) {
+                    log::warn!("meeting {id} could not be written: {e}");
+                    end_early(
+                        app,
+                        id,
+                        "The recording couldn't be saved any further, so it stopped. What was recorded is kept.",
+                    );
+                    ending = true;
+                    continue;
+                }
                 written += samples.len() as u64;
                 unreported += samples.len();
                 peak = samples
@@ -357,58 +408,112 @@ fn write(
                     unreported = 0;
                     peak = 0.0;
                 }
+                if written >= limit {
+                    log::info!("meeting {id} reached the longest length; stopping it");
+                    end_early(
+                        app,
+                        id,
+                        &format!(
+                            "The meeting reached {} hours, so the recording stopped.",
+                            MAX_LENGTH.as_secs() / 3600
+                        ),
+                    );
+                    ending = true;
+                }
             }
-            CaptureEvent::Failed { source, message } => {
-                let source = match source {
-                    AudioSource::Mic => "microphone",
-                    AudioSource::System => "computer's sound",
-                };
-                log::warn!("the {source} stopped during meeting {id}: {message}");
+            CaptureEvent::Failed {
+                source: AudioSource::Mic,
+                message,
+            } => {
+                log::warn!("the microphone stopped during meeting {id}: {message}");
+                if !ending {
+                    end_early(
+                        app,
+                        id,
+                        "The microphone stopped, so the recording did too. What was recorded is kept.",
+                    );
+                    ending = true;
+                }
             }
+            // The rest of the meeting is still on the microphone.
+            CaptureEvent::Failed {
+                source: AudioSource::System,
+                message,
+            } => log::warn!("the computer's sound stopped during meeting {id}: {message}"),
         }
     }
-    file.finish()
+    if let Err(e) = file.finish() {
+        log::warn!("meeting {id}'s recording didn't finish cleanly: {e}");
+    }
 }
 
-/// End a recording and wait for its audio to be written: the samples in the file.
-fn end(live: Live) -> Result<u64, String> {
+/// Stop meeting `id`'s recording from its writer, and tell the windows why.
+/// Nothing when the user stopped it first.
+fn end_early(app: &AppHandle, id: i64, why: &str) {
+    let app = app.clone();
+    let why = why.to_string();
+    tauri::async_runtime::spawn(async move {
+        match finish(&app, Some(id)).await {
+            Err(MeetingError::NotRecording) => return,
+            Err(e) => log::warn!("could not stop meeting {id}: {e:?}"),
+            Ok(()) => {}
+        }
+        let _ = MeetingRecordingEnded(why).emit(&app);
+    });
+}
+
+/// End a recording and wait for its audio to be written.
+fn end(live: Live) {
     live.capture.stop();
-    live.writer
-        .join()
-        .unwrap_or_else(|_| Err("The recording stopped unexpectedly.".to_string()))
+    if live.writer.join().is_err() {
+        log::error!("the meeting writer panicked");
+    }
 }
 
 /// Stop the recording and queue it for processing.
 pub async fn stop(app: &AppHandle) -> Result<(), MeetingError> {
+    finish(app, None).await
+}
+
+/// Stop the recording, when it is meeting `only` if one is given, and queue
+/// what it kept.
+async fn finish(app: &AppHandle, only: Option<i64>) -> Result<(), MeetingError> {
     let meetings = app.state::<Meetings>();
     let _lifecycle = meetings.lifecycle.lock().await;
     let repo = repository(app).await?;
     let live = meetings
-        .edit(|state| state.live.take())
+        .edit(|state| {
+            state
+                .live
+                .take_if(|live| only.is_none_or(|id| live.view.id == id))
+        })
         .ok_or(MeetingError::NotRecording)?;
     let id = live.view.id;
-    let ended = tauri::async_runtime::spawn_blocking(move || end(live))
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()))
-        .and_then(|samples| {
-            if samples == 0 {
-                Err("Nothing was recorded.".to_string())
-            } else {
-                Ok(samples)
-            }
-        });
-    match ended {
-        Ok(samples) => {
-            repo.set_recorded(id, duration_ms(samples), &wav_name(id))
-                .await?;
-            enqueue(app, id);
-            Ok(())
-        }
-        Err(message) => {
-            erase(app, &repo, id).await;
-            Err(MeetingError::Failed(message))
-        }
+    // A writer that failed or panicked still left a file that holds what it wrote.
+    let _ = tauri::async_runtime::spawn_blocking(move || end(live)).await;
+    if kept(app, &repo, id).await? {
+        enqueue(app, id);
+        Ok(())
+    } else {
+        erase(app, &repo, id).await;
+        Err(MeetingError::Failed("Nothing was recorded.".to_string()))
     }
+}
+
+/// Record on meeting `id` what its file holds, by the header every write
+/// updates, so however the recording ended it keeps what was written. False
+/// when the file holds nothing.
+async fn kept(app: &AppHandle, repo: &MeetingRepository, id: i64) -> Result<bool, MeetingError> {
+    let file = wav_name(id);
+    let samples = wav::samples_in(&app.state::<Meetings>().audio_path(&file)).unwrap_or_else(|e| {
+        log::warn!("could not read the recording of meeting {id}: {e}");
+        0
+    });
+    if samples == 0 {
+        return Ok(false);
+    }
+    repo.set_recorded(id, duration_ms(samples), &file).await?;
+    Ok(true)
 }
 
 /// Stop the recording and delete it.
@@ -428,10 +533,11 @@ pub async fn discard(app: &AppHandle) -> Result<(), MeetingError> {
 
 /// Add an audio file as a meeting and queue it for processing.
 pub async fn import(app: &AppHandle, path: &Path) -> Result<i64, MeetingError> {
+    require_models(app)?;
     let samples = {
         let path = path.to_path_buf();
         tauri::async_runtime::spawn_blocking(move || {
-            crate::audio::file::decode_16k(&path, MAX_IMPORT)
+            crate::audio::file::decode_16k(&path, MAX_LENGTH)
         })
         .await
         .map_err(|e| {
@@ -481,6 +587,7 @@ pub async fn import(app: &AppHandle, path: &Path) -> Result<i64, MeetingError> {
 
 /// Queue a failed meeting to be processed again.
 pub async fn retry(app: &AppHandle, id: i64) -> Result<(), MeetingError> {
+    require_models(app)?;
     let repo = repository(app).await?;
     let meeting = repo.get(id).await?.ok_or(MeetingError::NotFound)?;
     if meeting.status != MeetingStatus::Failed {
@@ -488,11 +595,10 @@ pub async fn retry(app: &AppHandle, id: i64) -> Result<(), MeetingError> {
             "Only a meeting that failed can be processed again.".to_string(),
         ));
     }
-    let has_audio = meeting
-        .audio_file
-        .as_deref()
-        .is_some_and(|file| app.state::<Meetings>().audio_path(file).exists());
-    if !has_audio {
+    let audio = app
+        .state::<Meetings>()
+        .saved_audio(meeting.audio_file.as_deref());
+    if audio.is_none() {
         return Err(MeetingError::Invalid(
             "This meeting's audio is no longer saved.".to_string(),
         ));
@@ -553,20 +659,12 @@ async fn recovered(
         repo.set_status(meeting.id, MeetingStatus::Queued).await?;
         return Ok(true);
     }
-    let file = wav_name(meeting.id);
-    let path = app.state::<Meetings>().audio_path(&file);
-    match wav::samples_in(&path) {
-        Ok(samples) if samples > 0 => {
-            repo.set_recorded(meeting.id, duration_ms(samples), &file)
-                .await?;
-            Ok(true)
-        }
-        _ => {
-            repo.fail(meeting.id, "The recording was lost.").await?;
-            remove_audio(app, &file);
-            Ok(false)
-        }
+    if kept(app, repo, meeting.id).await? {
+        return Ok(true);
     }
+    repo.fail(meeting.id, "The recording was lost.").await?;
+    remove_audio(app, &wav_name(meeting.id));
+    Ok(false)
 }
 
 /// Queue meeting `id` for processing, and start the thread that takes the

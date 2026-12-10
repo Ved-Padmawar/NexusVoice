@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { CopyIcon, PencilSimpleIcon } from '@phosphor-icons/react'
 import type { MeetingDetail } from '../shared/bindings'
 import { Button } from '../shared/ui/Button'
+import { ICON_BUTTON } from '../shared/ui/iconButton'
 import { plural } from '../shared/utils'
-import { copyText, renameMeeting } from './actions'
+import { copyToClipboard } from '../shared/clipboard'
+import { renameMeeting } from './actions'
 import { InlineEdit } from './InlineEdit'
 import { MeetingMenu } from './MeetingMenu'
 import { formatDay, formatDuration, formatTime, formatWeekday, transcriptText } from './format'
@@ -52,7 +54,7 @@ export function MeetingHeader({ meeting, tab }: { meeting: MeetingDetail; tab: T
               aria-label="Rename meeting"
               data-tip="Rename"
               onClick={() => setRenaming(true)}
-              className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg"
+              className={ICON_BUTTON}
             >
               <PencilSimpleIcon size={14} />
             </button>
@@ -66,7 +68,7 @@ export function MeetingHeader({ meeting, tab }: { meeting: MeetingDetail; tab: T
           size="sm"
           aria-label={summary ? 'Copy summary' : 'Copy transcript'}
           className={canCopy ? undefined : 'invisible'}
-          onClick={() => text && copyText(text, summary ? 'Summary copied' : 'Transcript copied')}
+          onClick={() => text && copyToClipboard(text, summary ? 'Summary copied' : 'Transcript copied')}
         >
           <CopyIcon size={13} />Copy
         </Button>

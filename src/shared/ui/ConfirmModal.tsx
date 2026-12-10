@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react'
-import { Button } from '../shared/ui/Button'
-import { Modal, ModalClose } from '../shared/ui/Modal'
+import { Button } from './Button'
+import { Modal, ModalClose } from './Modal'
 
 /** Asks before something that can't be undone. */
 export function ConfirmModal({ open, title, confirmLabel, onConfirm, onClose, children }: {

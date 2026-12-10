@@ -50,6 +50,10 @@ pub struct TranscriptionWarning(pub String);
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct JobFinished(pub crate::jobs::JobFinish);
 
+/// A meeting's recording stopped by itself; the message says why, for the user.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct MeetingRecordingEnded(pub String);
+
 /// Capture levels for the pill waveform, one per band, 0–1.
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct PillWaveform(pub [f32; BANDS]);

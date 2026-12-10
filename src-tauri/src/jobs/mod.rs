@@ -1,16 +1,15 @@
 //! Background transcription of a History entry's audio: an imported file, or
-//! a re-transcription. Jobs queue and run one at a time, in chunks, on an
-//! engine of their own, which stays loaded while the queue has jobs for its
-//! model. Dictation goes first: a recording that starts cuts the job's work,
-//! which is redone once the recording is done.
+//! a re-transcription. Jobs queue and run one at a time, in chunks, on the
+//! background engine they share with meeting processing, which stays loaded
+//! while the next job uses its model. Dictation goes first: a recording that
+//! starts cuts the job's work, which is redone once the recording is done.
 
 mod chunks;
 mod work;
 
-pub use work::{Stop, Work};
+pub use work::{Background, Outcome, Stop, Work};
 
 use std::collections::VecDeque;
-use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -27,7 +26,6 @@ use crate::data::repositories::transcript::TranscriptRepository;
 use crate::data::rows::transcript::Transcript;
 use crate::data::Database;
 use crate::engine::Canceller;
-
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::catalog::{self, ModelEntry};
 use crate::models::transcript::{join_words, strip_leading_dashes};
@@ -123,7 +121,7 @@ impl Job {
 struct Running {
     snapshot: JobSnapshot,
     stop: Arc<Stop>,
-    /// Reaches the jobs' engine from before its model loads.
+    /// Reaches the background engine from before its model loads.
     canceller: Canceller,
 }
 
@@ -157,6 +155,7 @@ impl Slice for JobList {
 
 pub struct Jobs {
     state: Mutex<State>,
+    background: Background,
     /// What the windows see; sent by `edit` under the state's lock.
     list: Store<JobList>,
 }
@@ -165,8 +164,14 @@ impl Jobs {
     pub fn new() -> Self {
         Self {
             state: Mutex::new(State::default()),
+            background: Background::new(),
             list: Store::new(JobList(Vec::new())),
         }
+    }
+
+    /// The engine History's jobs and meeting processing take turns on.
+    pub fn background(&self) -> &Background {
+        &self.background
     }
 
     /// Change the queue, and send its job list while still holding it, so the
@@ -385,29 +390,20 @@ pub async fn cancel(app: &AppHandle, transcript_id: i64) {
     let _ = JobFinished(finish_of(&job, Outcome::Cancelled)).emit(app);
 }
 
-/// Run queued jobs until there are none, on a blocking thread, keeping the
-/// engine loaded while the next job uses its model.
+/// Run queued jobs until there are none, on a blocking thread.
 fn work(app: &AppHandle) {
-    let canceller = Canceller::default();
-    let mut engine = None;
-    while let Some((job, stop)) = Jobs::next(app, &canceller) {
-        // A panic fails this job only; the queue still has to move on, on a
-        // fresh engine.
-        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            run(app, &job, &stop, &canceller, &mut engine)
-        }))
-        .unwrap_or_else(|_| {
-            log::error!("transcription job {} panicked", job.transcript_id);
-            engine = None;
-            Outcome::Failed("The transcription stopped unexpectedly.".to_string())
-        });
-        let finish = finish_of(&job, outcome);
-        if job.kind == JobKind::Import && finish.outcome != JobOutcome::Done {
-            tauri::async_runtime::block_on(discard(app, job.transcript_id));
-        }
-        app.state::<Jobs>().edit(|state| state.running = None);
-        let _ = JobFinished(finish).emit(app);
-    }
+    app.state::<Jobs>().background().drain(
+        |canceller| Jobs::next(app, canceller),
+        |job, stop, canceller, engine| run(app, job, stop, canceller, engine),
+        |job, outcome| {
+            let finish = finish_of(&job, outcome);
+            if job.kind == JobKind::Import && finish.outcome != JobOutcome::Done {
+                tauri::async_runtime::block_on(discard(app, job.transcript_id));
+            }
+            app.state::<Jobs>().edit(|state| state.running = None);
+            let _ = JobFinished(finish).emit(app);
+        },
+    );
 }
 
 struct Done {
@@ -415,14 +411,7 @@ struct Done {
     entry: TranscriptResponse,
 }
 
-/// How a job ended.
-enum Outcome {
-    Done(Box<Done>),
-    Cancelled,
-    Failed(String),
-}
-
-fn finish_of(job: &Job, outcome: Outcome) -> JobFinish {
+fn finish_of(job: &Job, outcome: Outcome<Done>) -> JobFinish {
     let (outcome, previous, entry, message) = match outcome {
         Outcome::Done(done) => (JobOutcome::Done, done.previous, Some(done.entry), None),
         Outcome::Cancelled => (JobOutcome::Cancelled, None, None, None),
@@ -460,7 +449,7 @@ fn run(
     stop: &Stop,
     canceller: &Canceller,
     engine: &mut Option<TranscriptionEngine>,
-) -> Outcome {
+) -> Outcome<Done> {
     let samples = match app.state::<Recordings>().read(job.transcript_id) {
         Ok(samples) => samples,
         Err(e) => {
@@ -497,7 +486,7 @@ fn run(
         return Outcome::Cancelled;
     }
     match tauri::async_runtime::block_on(save(app, job, &text, &engine.entry.id)) {
-        Ok(done) => Outcome::Done(Box::new(done)),
+        Ok(done) => Outcome::Done(done),
         Err(message) => Outcome::Failed(message),
     }
 }

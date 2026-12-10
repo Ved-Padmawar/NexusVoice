@@ -5,7 +5,7 @@ use tauri::State;
 use crate::audio::meeting_capture::system_audio_supported;
 use crate::mirror::Committed;
 use crate::models::catalog;
-use crate::settings::{AppTheme, PillSetting, Settings};
+use crate::settings::{AppTheme, MeetingSetting, PillSetting, Settings};
 
 use super::error::ApiError;
 
@@ -24,43 +24,28 @@ pub fn set_theme(settings: State<'_, Settings>, theme: AppTheme) -> Result<Commi
     Ok(settings.set_theme(theme)?)
 }
 
+/// Validated here, so the settings file only ever holds a model the catalog
+/// has and a capture this system can do.
 #[tauri::command]
 #[specta::specta]
-pub fn set_meeting_diarizer(
+pub fn set_meeting_setting(
     settings: State<'_, Settings>,
-    id: String,
+    change: MeetingSetting,
 ) -> Result<Committed, ApiError> {
-    let entry = catalog::find_diarizer(&id)
-        .ok_or_else(|| ApiError::new("invalid_input", "That speaker model doesn't exist."))?;
-    Ok(settings.set_diarizer(entry)?)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn set_meeting_system_audio(
-    settings: State<'_, Settings>,
-    on: bool,
-) -> Result<Committed, ApiError> {
-    if on && !system_audio_supported() {
-        return Err(ApiError::new(
-            "unsupported",
-            "Recording the computer's sound isn't supported on this system.",
-        ));
+    match &change {
+        MeetingSetting::Diarizer(id) if catalog::find_diarizer(id).is_none() => {
+            return Err(ApiError::new(
+                "invalid_input",
+                "That speaker model doesn't exist.",
+            ));
+        }
+        MeetingSetting::SystemAudio(true) if !system_audio_supported() => {
+            return Err(ApiError::new(
+                "unsupported",
+                "Recording the computer's sound isn't supported on this system.",
+            ));
+        }
+        _ => {}
     }
-    Ok(settings.set_meeting_system_audio(on)?)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn set_meeting_summary(settings: State<'_, Settings>, on: bool) -> Result<Committed, ApiError> {
-    Ok(settings.set_meeting_summary(on)?)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn set_meeting_keep_audio(
-    settings: State<'_, Settings>,
-    on: bool,
-) -> Result<Committed, ApiError> {
-    Ok(settings.set_meeting_keep_audio(on)?)
+    Ok(settings.set_meeting(change)?)
 }

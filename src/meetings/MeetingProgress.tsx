@@ -1,10 +1,9 @@
-import { useState } from 'react'
 import { ArrowClockwiseIcon, MicrophoneIcon, WarningCircleIcon, XIcon } from '@phosphor-icons/react'
 import { commands, type MeetingDetail, type Phase } from '../shared/bindings'
 import { Button } from '../shared/ui/Button'
 import { useSlice } from '../app/mirror'
-import { attempt, retryMeeting } from './actions'
-import { Center, State } from './Center'
+import { useAttempt } from './actions'
+import { Center, State } from '../shared/ui/Placeholder'
 import { useAskDelete } from './askDelete'
 import { PHASE_LABEL } from './format'
 import { useMeetings, usePaused, usePhase, useProcessingId, useProgress } from './queries'
@@ -20,12 +19,7 @@ function Working({ id, eyebrow, title, progress, hint }: {
   progress: number | null
   hint: string
 }) {
-  const [canceling, setCanceling] = useState(false)
-  const cancel = async () => {
-    setCanceling(true)
-    await attempt(() => commands.cancelMeetingProcessing(id), 'Could not cancel')
-    setCanceling(false)
-  }
+  const [canceling, run] = useAttempt()
   return (
     <Center>
       <div className="flex w-80 flex-col items-center text-center">
@@ -48,7 +42,7 @@ function Working({ id, eyebrow, title, progress, hint }: {
         </span>
         <p className="mt-2.5 min-h-5 text-sm text-muted tabular-nums">{hint}</p>
         <div className="mt-5.5 flex gap-2">
-          <Button variant="ghost" disabled={canceling} onClick={() => void cancel()}>
+          <Button variant="ghost" disabled={canceling} onClick={() => void run(() => commands.cancelMeetingProcessing(id), 'Could not cancel')}>
             <XIcon size={12} weight="bold" />Cancel
           </Button>
         </div>
@@ -83,15 +77,10 @@ function Processing({ id }: { id: number }) {
 
 function Failed({ id, title, error }: { id: number; title: string; error: string | null }) {
   const askDelete = useAskDelete()
-  const [retrying, setRetrying] = useState(false)
-  const retry = async () => {
-    setRetrying(true)
-    await retryMeeting(id)
-    setRetrying(false)
-  }
+  const [retrying, run] = useAttempt()
   return (
     <State icon={<WarningCircleIcon size={20} />} tone="danger" title="Couldn't finish this meeting" hint={error ?? 'Something went wrong.'}>
-      <Button variant="tinted" disabled={retrying} onClick={() => void retry()}>
+      <Button variant="tinted" disabled={retrying} onClick={() => void run(() => commands.retryMeeting(id), 'Could not retry')}>
         <ArrowClockwiseIcon size={12} weight="bold" />Retry
       </Button>
       <Button variant="ghost" onClick={() => askDelete({ id, title })}>Delete</Button>
@@ -100,7 +89,7 @@ function Failed({ id, title, error }: { id: number; title: string; error: string
 }
 
 /** What a meeting that isn't done is doing, or why it stopped. */
-export function MeetingStatus({ meeting }: { meeting: MeetingDetail }) {
+export function MeetingProgress({ meeting }: { meeting: MeetingDetail }) {
   switch (meeting.status) {
     case 'queued':
       return <Queued id={meeting.id} />
@@ -119,7 +108,7 @@ export function MeetingStatus({ meeting }: { meeting: MeetingDetail }) {
 function InterruptedRecording({ id, title }: { id: number; title: string }) {
   const askDelete = useAskDelete()
   return (
-    <State icon={<MicrophoneIcon size={18} />} title="This recording was interrupted" hint="">
+    <State icon={<MicrophoneIcon size={18} />} title="This recording was interrupted" hint="NexusVoice is recovering what was recorded.">
       <Button variant="danger" onClick={() => askDelete({ id, title })}>Delete</Button>
     </State>
   )

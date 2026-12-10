@@ -1,10 +1,9 @@
-import { useState } from 'react'
 import { StopIcon, TrashIcon } from '@phosphor-icons/react'
 import { commands } from '../shared/bindings'
 import { Button } from '../shared/ui/Button'
 import { fmtClock } from '../shared/utils'
-import { attempt } from './actions'
-import { Center } from './Center'
+import { useAttempt } from './actions'
+import { Center } from '../shared/ui/Placeholder'
 import { useAskDelete } from './askDelete'
 import { LevelWave } from './LevelWave'
 import { useMeetings, useRecordingSeconds } from './queries'
@@ -16,18 +15,14 @@ function Timer() {
 /** The meeting being recorded: how long, how loud, and how to end it. It has
  *  its own Stop and Discard, so it shows no header. */
 export function RecordingPanel({ id, onStopped }: { id: number; onStopped: (id: number) => void }) {
-  const [stopping, setStopping] = useState(false)
+  const [stopping, run] = useAttempt()
   const askDelete = useAskDelete()
   const title = useMeetings().data?.find(meeting => meeting.id === id)?.title ?? 'this meeting'
 
-  const stop = async () => {
-    setStopping(true)
-    await attempt(async () => {
-      await commands.stopMeeting()
-      onStopped(id)
-    }, 'Could not stop the meeting')
-    setStopping(false)
-  }
+  const stop = () => run(async () => {
+    await commands.stopMeeting()
+    onStopped(id)
+  }, 'Could not stop the meeting')
 
   return (
     <Center>

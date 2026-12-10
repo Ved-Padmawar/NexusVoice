@@ -71,10 +71,33 @@ pub struct MeetingSettings {
 impl Default for MeetingSettings {
     fn default() -> Self {
         Self {
-            diarizer: catalog::diarizers()[0].id.clone(),
-            system_audio: true,
+            diarizer: catalog::recommended_diarizer().id.clone(),
+            system_audio: crate::audio::meeting_capture::system_audio_supported(),
             summary: true,
             keep_audio: true,
+        }
+    }
+}
+
+/// One meeting preference, changed on its own, so two quick edits of
+/// different ones can't overwrite each other. A diarizer id is checked against
+/// the catalog before it gets here.
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "value")]
+pub enum MeetingSetting {
+    Diarizer(String),
+    SystemAudio(bool),
+    Summary(bool),
+    KeepAudio(bool),
+}
+
+impl MeetingSettings {
+    fn apply(&mut self, change: MeetingSetting) {
+        match change {
+            MeetingSetting::Diarizer(id) => self.diarizer = id,
+            MeetingSetting::SystemAudio(on) => self.system_audio = on,
+            MeetingSetting::Summary(on) => self.summary = on,
+            MeetingSetting::KeepAudio(on) => self.keep_audio = on,
         }
     }
 }
@@ -485,27 +508,15 @@ impl Settings {
         self.read(|f| f.meetings.clone())
     }
 
-    /// The diarization model meetings use: the saved choice, else the first in
-    /// the catalog.
+    /// The diarization model meetings use: the saved choice, else the
+    /// recommended one.
     pub fn diarizer(&self) -> &'static DiarizerEntry {
         self.read(|f| catalog::find_diarizer(&f.meetings.diarizer))
-            .unwrap_or(&catalog::diarizers()[0])
+            .unwrap_or_else(catalog::recommended_diarizer)
     }
 
-    pub fn set_diarizer(&self, entry: &DiarizerEntry) -> std::io::Result<Committed> {
-        self.update(|s| s.file.meetings.diarizer.clone_from(&entry.id))
-    }
-
-    pub fn set_meeting_system_audio(&self, on: bool) -> std::io::Result<Committed> {
-        self.update(|s| s.file.meetings.system_audio = on)
-    }
-
-    pub fn set_meeting_summary(&self, on: bool) -> std::io::Result<Committed> {
-        self.update(|s| s.file.meetings.summary = on)
-    }
-
-    pub fn set_meeting_keep_audio(&self, on: bool) -> std::io::Result<Committed> {
-        self.update(|s| s.file.meetings.keep_audio = on)
+    pub fn set_meeting(&self, change: MeetingSetting) -> std::io::Result<Committed> {
+        self.update(|s| s.file.meetings.apply(change))
     }
 
     pub fn set_theme(&self, theme: AppTheme) -> std::io::Result<Committed> {

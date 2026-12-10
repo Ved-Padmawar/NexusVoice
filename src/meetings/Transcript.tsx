@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { toast } from 'sonner'
 import { commands, type MeetingDetail, type MeetingSegment } from '../shared/bindings'
 import { extractErrorMessage } from '../shared/errors'
@@ -30,6 +30,7 @@ type Props = Pick<MeetingDetail, 'id' | 'source' | 'createdAt' | 'durationMs' | 
 export const Transcript = memo(function Transcript(meeting: Props) {
   const { id, audioPath, durationMs, segments } = meeting
   const current = useCurrentSegment(meeting)
+  const turns = useMemo(() => turnsOf(segments), [segments])
   const play = (index: number) => {
     if (audioPath) seek(id, audioPath, segments[index].startMs / durationMs, durationMs / 1000)
   }
@@ -41,11 +42,11 @@ export const Transcript = memo(function Transcript(meeting: Props) {
 
   return (
     <ol aria-label="Transcript" className="max-w-190 px-10 pt-6 pb-24 max-[959px]:px-7 max-[959px]:pt-5">
-      {turnsOf(segments).map(({ speaker, lines }, turn) => {
+      {turns.map(({ speaker, lines }) => {
         const name = speakerName(meeting, speaker)
         const time = lineTime(meeting, lines[0].segment.startMs)
         return (
-          <li key={turn} className="grid grid-cols-[96px_minmax(0,1fr)] gap-4.5 not-first:mt-5.5 min-[960px]:grid-cols-[116px_minmax(0,1fr)] min-[960px]:gap-6">
+          <li key={lines[0].index} className="grid grid-cols-[96px_minmax(0,1fr)] gap-4.5 not-first:mt-5.5 min-[960px]:grid-cols-[116px_minmax(0,1fr)] min-[960px]:gap-6">
             <div className="flex min-w-0 flex-col items-start pt-px">
               <InlineEdit
                 aria-label={`Rename ${name}`}

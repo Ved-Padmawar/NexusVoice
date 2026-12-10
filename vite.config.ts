@@ -19,15 +19,6 @@ export default defineConfig({
     react(),
     withFilter(svgr(), { load: { id: /\.svg\?react$/ } }),
     tailwindcss({ optimize: false }),
-    // `REACT_SCAN=1 bun run tauri:dev` outlines every re-render. It must load
-    // before React, so it goes first in each page's head.
-    {
-      name: "react-scan",
-      apply: (_, { command }) => command === "serve" && process.env.REACT_SCAN === "1",
-      transformIndexHtml: () => [
-        { tag: "script", attrs: { type: "module", src: "/@id/react-scan/auto" }, injectTo: "head-prepend" },
-      ],
-    },
   ],
   resolve: {
     alias: {

@@ -7,38 +7,34 @@ use tauri::{
 use crate::models::cache::EngineCache;
 use crate::session::Recorder;
 
-pub fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+/// Bring a window to the front, from the tray or minimized.
+fn raise(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    window.unminimize()?;
+    window.show()?;
+    window.set_focus()
 }
 
-/// Match the main window's, so a new window doesn't flash a different colour
-/// before its page paints.
-const WINDOW_BACKGROUND: tauri::window::Color = tauri::window::Color(0x22, 0x23, 0x2b, 0xff);
+pub fn show_main_window(app: &AppHandle) {
+    if let Some(Err(e)) = app.get_webview_window("main").map(|window| raise(&window)) {
+        log::error!("failed to show the main window: {e}");
+    }
+}
 
 /// Show and focus the meetings window, creating it on first use. Creating a
 /// window from the event loop's thread deadlocks on Windows, so call this
 /// from an async task.
 pub fn show_meetings_window(app: &AppHandle) -> tauri::Result<()> {
-    let window = match app.get_webview_window("meetings") {
-        Some(window) => window,
-        None => tauri::WebviewWindowBuilder::new(
-            app,
-            "meetings",
-            tauri::WebviewUrl::App("meeting.html".into()),
-        )
-        .title("NexusVoice Meetings")
-        .inner_size(1100.0, 720.0)
-        .min_inner_size(800.0, 560.0)
-        .decorations(false)
-        .background_color(WINDOW_BACKGROUND)
-        .build()?,
-    };
-    window.unminimize()?;
-    window.show()?;
-    window.set_focus()
+    if let Some(window) = app.get_webview_window("meetings") {
+        return raise(&window);
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "meetings")
+        .ok_or(tauri::Error::WindowNotFound)?;
+    raise(&tauri::WebviewWindowBuilder::from_config(app, config)?.build()?)
 }
 
 pub fn build(app: &tauri::App) -> tauri::Result<()> {
@@ -67,8 +63,11 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
                 });
             }
             "unload" => {
-                let unloaded = app.state::<EngineCache>().unload();
-                log::info!("unloading the speech model from the tray: {unloaded:?}");
+                if app.state::<EngineCache>().unload_unless_recording() {
+                    log::info!("unloaded the speech model from the tray");
+                } else {
+                    log::info!("kept the speech model loaded: a recording is using it");
+                }
             }
             "quit" => {
                 app.state::<Recorder>().shutdown();

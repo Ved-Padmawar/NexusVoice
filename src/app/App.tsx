@@ -8,7 +8,7 @@ import { useAppStore } from './store/useAppStore'
 import { listenForJobsFinishing } from '../features/history/jobs'
 import { listenForLanguageReset } from '../features/models/queries'
 import { listenForCudaNotices, useCuda } from '../features/models/cuda'
-import { migrateLegacyPill } from '../features/settings/queries'
+import { migrateLegacyPill, migrateLegacyTheme } from '../features/settings/queries'
 import { ROUTES } from './routes'
 import { useDelayedFlag } from '../shared/hooks'
 import { Layout } from './Layout'
@@ -109,7 +109,7 @@ function App() {
     return () => clearTimeout(t)
   }, [])
 
-  useEffect(() => { void migrateLegacyPill() }, [])
+  useEffect(() => { void migrateLegacyPill(); void migrateLegacyTheme() }, [])
 
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {

@@ -48,6 +48,9 @@ async fn processing_again_replaces_the_lines_and_names_and_deleting_takes_them_a
     // Only a speaker the meeting has can be named; an empty name clears it.
     assert!(repo.rename_speaker(id, 2, "Sam").await.unwrap());
     assert!(!repo.rename_speaker(id, 3, "Nobody").await.unwrap());
+    assert_eq!(repo.speaker_names(id).await.unwrap().len(), 1);
+    assert!(repo.rename_speaker(id, 2, "").await.unwrap());
+    assert_eq!(repo.speaker_names(id).await.unwrap(), []);
     assert!(repo.list().await.unwrap()[0].has_transcript);
 
     // A rerun labels differently, so the old names must not carry over.

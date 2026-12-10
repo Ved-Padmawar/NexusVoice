@@ -145,6 +145,7 @@ impl From<MeetingError> for ApiError {
                 Self::new("meeting_recording", "This meeting is still being recorded.")
             }
             MeetingError::NotFound => Self::new("not_found", "That meeting no longer exists."),
+            MeetingError::ModelMissing(message) => Self::new("model_missing", message),
             MeetingError::Invalid(message) => Self::new("invalid_input", message),
             MeetingError::Failed(message) => Self::new("meeting_failed", message),
         }

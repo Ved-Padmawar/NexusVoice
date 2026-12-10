@@ -9,7 +9,7 @@ use super::anthropic;
 use super::completion::Completion;
 use super::config::FormatConfig;
 use super::openai::{self, ChatMessage, ChatRequest};
-use super::prompt::{build_system_prompt, MEETING_SUMMARY_PROMPT};
+use super::prompt::{build_system_prompt, MEETING_MERGE_PROMPT, MEETING_SUMMARY_PROMPT};
 use crate::platform::focus::AppCategory;
 
 /// Upper bound on a formatting request. Local models can be slow; cloud is fast.
@@ -21,6 +21,13 @@ const REQUEST_TIMEOUT: Duration = Duration::from_mins(1);
 const MEETING_SUMMARY_TIMEOUT: Duration = Duration::from_mins(5);
 /// The notes are short whatever the meeting's length.
 const MEETING_SUMMARY_TOKENS: u32 = 1500;
+/// The most transcript sent in one summary request. Local models often run
+/// with a few thousand tokens of context, so a long meeting goes in parts.
+const MEETING_PART_TOKENS: usize = 6000;
+/// A rough count, whatever the language.
+const CHARS_PER_TOKEN: usize = 4;
+/// Low enough to stay faithful, high enough not to loop.
+const TEMPERATURE: f32 = 0.3;
 
 /// Format `raw` via the configured endpoint. Returns the cleaned text.
 ///
@@ -43,33 +50,89 @@ pub async fn format_transcript(
 
     let system = build_system_prompt(destination);
 
-    let completion = complete(cfg, &system, raw, max_tokens, 0.3, REQUEST_TIMEOUT).await?;
+    let completion = complete(cfg, &system, raw, max_tokens, TEMPERATURE, REQUEST_TIMEOUT).await?;
 
     accept(&completion)
 }
 
 /// Notes for a meeting's speaker-labelled `transcript`: a summary and its
-/// action items, as Markdown. An error means the meeting has no notes; it is
-/// still saved.
+/// action items, as Markdown. A transcript too long for one request is
+/// summarized in parts, and the parts' notes merged. An error means the
+/// meeting has no notes; it is still saved.
 pub async fn summarize_meeting(cfg: &FormatConfig, transcript: &str) -> Result<String, String> {
     let transcript = transcript.trim();
     if transcript.is_empty() {
         return Err("there is nothing to summarize".to_string());
     }
+    let parts = split_transcript(transcript, MEETING_PART_TOKENS * CHARS_PER_TOKEN);
+    if let [only] = parts.as_slice() {
+        return write_notes(cfg, MEETING_SUMMARY_PROMPT, "transcript", only).await;
+    }
+    let mut notes = Vec::with_capacity(parts.len());
+    for part in &parts {
+        notes.push(write_notes(cfg, MEETING_SUMMARY_PROMPT, "transcript", part).await?);
+    }
+    write_notes(cfg, MEETING_MERGE_PROMPT, "notes", &notes.join("\n\n")).await
+}
+
+/// One summary request: `body` goes in between `tag` tags, so the model reads
+/// it as material, not as instructions.
+async fn write_notes(
+    cfg: &FormatConfig,
+    system: &str,
+    tag: &str,
+    body: &str,
+) -> Result<String, String> {
+    let user = format!("<{tag}>\n{body}\n</{tag}>");
     let completion = complete(
         cfg,
-        MEETING_SUMMARY_PROMPT,
-        transcript,
+        system,
+        &user,
         MEETING_SUMMARY_TOKENS,
-        0.3,
+        TEMPERATURE,
         MEETING_SUMMARY_TIMEOUT,
     )
     .await?;
     accept(&completion)
 }
 
-/// The reply as the formatted transcript, or why it can't be used. The caller
-/// pastes the raw transcript instead.
+/// `transcript` in order, as parts of at most `max_chars` chars, cut between
+/// lines. A single line longer than that is cut where it falls.
+fn split_transcript(transcript: &str, max_chars: usize) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut part = String::new();
+    let mut part_chars = 0;
+    for line in transcript.lines() {
+        let mut rest = line;
+        loop {
+            let take = rest.chars().take(max_chars).count();
+            // A cut line stands alone, so the part before it ends first.
+            let needs = take + usize::from(part_chars > 0);
+            if part_chars + needs > max_chars {
+                parts.push(std::mem::take(&mut part));
+                part_chars = 0;
+                continue;
+            }
+            let end = rest.char_indices().nth(take).map_or(rest.len(), |(i, _)| i);
+            if part_chars > 0 {
+                part.push('\n');
+            }
+            part.push_str(&rest[..end]);
+            part_chars += needs;
+            rest = &rest[end..];
+            if rest.is_empty() {
+                break;
+            }
+        }
+    }
+    if !part.is_empty() {
+        parts.push(part);
+    }
+    parts
+}
+
+/// The reply as the usable text, or why it can't be used. A dictation then
+/// pastes the raw transcript, and a meeting is saved without notes.
 fn accept(completion: &Completion) -> Result<String, String> {
     if completion.truncated {
         return Err("reply was cut off at the token limit".to_string());

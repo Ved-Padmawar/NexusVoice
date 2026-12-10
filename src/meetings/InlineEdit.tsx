@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { CheckIcon, XIcon } from '@phosphor-icons/react'
+import { ICON_BUTTON } from '../shared/ui/iconButton'
 import { cn } from '../shared/utils'
 
 type Props = {
@@ -20,8 +21,6 @@ type Props = {
   className?: string
 }
 
-const ICON_BUTTON = 'grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg'
-
 function Field({ value, placeholder, onSave, allowEmpty, onDone, withButtons, label, className }: {
   value: string
   placeholder: string
@@ -38,7 +37,10 @@ function Field({ value, placeholder, onSave, allowEmpty, onDone, withButtons, la
   const input = useRef<HTMLInputElement>(null)
   // Unmounting (the parent cancelling) must never save, whatever the browser does with focus.
   const closed = useRef(false)
-  useLayoutEffect(() => () => { closed.current = true }, [])
+  useLayoutEffect(() => {
+    closed.current = false
+    return () => { closed.current = true }
+  }, [])
 
   // Enter, Escape and the buttons all leave the field, so leaving is the one place that saves.
   const commit = () => {

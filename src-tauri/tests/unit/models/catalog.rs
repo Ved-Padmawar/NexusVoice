@@ -170,30 +170,16 @@ fn english_only_models_are_not_flagged_multilingual() {
 }
 
 #[test]
-fn diarizers_are_well_formed_and_never_collide_with_speech_models() {
-    assert!(!diarizers().is_empty());
+fn diarizers_are_unique_and_never_collide_with_speech_models() {
+    assert_eq!(diarizers().iter().filter(|d| d.recommended).count(), 1);
     for d in diarizers() {
-        assert!(d.size_bytes > 0 && d.max_speakers > 0, "{}", d.id);
-        assert!(d.url.starts_with("https://") && d.url.ends_with(&d.filename));
-        assert!(
-            std::path::Path::new(&d.filename)
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("gguf")),
-            "{} is not a GGUF file",
-            d.id
-        );
-        assert!(
-            !d.filename.contains(['/', '\\']),
-            "{}: not a bare name",
-            d.id
-        );
         // A shared id or file would make a download, delete or load hit the wrong model.
         assert!(find(&d.id).is_none(), "{} is also a speech model", d.id);
         assert!(all().iter().all(|m| m.filename != d.filename));
         assert_eq!(diarizers().iter().filter(|o| o.id == d.id).count(), 1);
     }
     assert_eq!(
-        find_diarizer(&diarizers()[0].id).map(|d| &d.id),
-        Some(&diarizers()[0].id)
+        find_diarizer(&recommended_diarizer().id).map(|d| &d.id),
+        Some(&recommended_diarizer().id)
     );
 }

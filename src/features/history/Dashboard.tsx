@@ -29,7 +29,8 @@ import { ImportControls } from './ImportFlow'
 import { FilterChip, FilterDropdown, ToolbarButton } from './HistoryFilters'
 import { useHasJob } from './jobs'
 import { HiddenJobs, RowJob } from './JobControls'
-import { ACTION_BUTTON, PinButton, RetranscribeButton } from './RowActions'
+import { PinButton, RetranscribeButton } from './RowActions'
+import { ICON_BUTTON } from '../../shared/ui/iconButton'
 import { StatsHero } from './StatsHero'
 import type { Transcript } from '../../shared/types'
 
@@ -250,7 +251,7 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
           type="button"
           aria-label="Delete"
           onClick={() => onDelete(item.id)}
-          className={cn(ACTION_BUTTON, 'hover:bg-danger-soft hover:text-danger')}
+          className={cn(ICON_BUTTON, 'hover:bg-danger-soft hover:text-danger')}
         >
           <TrashIcon size={15} />
         </button>

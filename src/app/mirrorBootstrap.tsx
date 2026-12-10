@@ -6,6 +6,7 @@ import { logger } from '../shared/logger'
 import { ErrorBoundary, ErrorScreen } from './ErrorBoundary'
 import { mirrorRust, type SliceName } from './mirror'
 import { Themed } from './Themed'
+import { applyCachedTheme } from './themeCache'
 import { queryClient } from './queryClient'
 
 type Fallback = (message: string, retry: () => void) => ReactNode
@@ -20,6 +21,7 @@ export function bootstrapMirror(
     fallback?: Fallback
   } = {},
 ) {
+  applyCachedTheme()
   const root = createRoot(document.getElementById('root')!)
 
   const start = () => {

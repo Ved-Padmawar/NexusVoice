@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { toast } from 'sonner'
-import { commands, type MeetingExportFormat } from '../shared/bindings'
+import { commands, events, type MeetingExportFormat } from '../shared/bindings'
+import { copyToClipboard } from '../shared/clipboard'
 import { extractErrorMessage } from '../shared/errors'
 import { transcriptText } from './format'
 
@@ -19,15 +21,25 @@ export async function attempt(run: () => Promise<unknown>, failure: string) {
   }
 }
 
-export const retryMeeting = (id: number) => attempt(() => commands.retryMeeting(id), 'Could not retry')
-
-export function copyText(text: string, done: string) {
-  navigator.clipboard.writeText(text).then(() => toast.success(done), () => toast.error('Could not copy to the clipboard'))
+/** `attempt` for a button: `pending` holds it disabled while the command runs. */
+export function useAttempt() {
+  const [pending, setPending] = useState(false)
+  const run = async (command: () => Promise<unknown>, failure: string) => {
+    setPending(true)
+    try {
+      await attempt(command, failure)
+    } finally {
+      setPending(false)
+    }
+  }
+  return [pending, run] as const
 }
+
+export const retryMeeting = (id: number) => attempt(() => commands.retryMeeting(id), 'Could not retry')
 
 /** Copies a meeting's transcript, read fresh so a list row needn't hold it. */
 export const copyTranscript = (id: number) =>
-  attempt(async () => copyText(transcriptText(await commands.getMeeting(id)), 'Transcript copied'), 'Could not copy the transcript')
+  attempt(async () => copyToClipboard(transcriptText(await commands.getMeeting(id)), 'Transcript copied'), 'Could not copy the transcript')
 
 /** Saves a meeting's notes to Downloads, with a way to find the file. */
 export const exportMeeting = (id: number, format: MeetingExportFormat) =>
@@ -39,4 +51,9 @@ export const exportMeeting = (id: number, format: MeetingExportFormat) =>
     })
   }, 'Export failed')
 
-export const showMeetingAudio = (id: number) => attempt(() => commands.showMeetingAudio(id), 'Could not open the folder')
+/** Says why a recording stopped by itself. */
+export function listenForRecordingEnded() {
+  return events.meetingRecordingEnded.listen(({ payload }) => toast.warning(payload))
+}
+
+export const showMeetingAudio =(id: number) => attempt(() => commands.showMeetingAudio(id), 'Could not open the folder')

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { WarningCircleIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react'
 import { useDelayedFlag } from '../hooks'
 import { Button } from './Button'
+import { State } from './Placeholder'
 
 type SectionStatus = 'pending' | 'error' | 'success'
 
@@ -26,19 +27,14 @@ export function SectionState({ status, error, onRetry, skeleton, children, loade
 
   if (status === 'error' && !hasData) {
     return (
-      <div
-        role="alert"
-        className="flex flex-col items-center gap-3 py-12 px-6 text-center"
-      >
-        <span className="grid size-11 place-items-center rounded-full bg-danger-soft text-danger">
-          <WarningCircleIcon size={20} weight="bold" />
-        </span>
-        <p className="text-base font-semibold text-fg-2">Couldn’t load this section</p>
-        {error && <p className="max-w-72 text-sm text-muted">{error}</p>}
-        <Button onClick={onRetry}>
-          <ArrowsClockwiseIcon size={12} weight="bold" />
-          Try again
-        </Button>
+      // `contents`, so the placeholder fills the section as if it had no wrapper.
+      <div role="alert" className="contents">
+        <State icon={<WarningCircleIcon size={20} weight="bold" />} tone="danger" title="Couldn’t load this section" hint={error ?? ''}>
+          <Button onClick={onRetry}>
+            <ArrowsClockwiseIcon size={12} weight="bold" />
+            Try again
+          </Button>
+        </State>
       </div>
     )
   }

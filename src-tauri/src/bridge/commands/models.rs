@@ -75,9 +75,10 @@ pub struct CatalogDiarizer {
     /// The most speakers it tells apart.
     pub max_speakers: u32,
     pub description: String,
+    pub recommended: bool,
 }
 
-/// The speaker models meetings can use, recommended first. Fixed for the life
+/// The speaker models meetings can use. Fixed for the life
 /// of the app.
 #[tauri::command]
 #[specta::specta]
@@ -91,6 +92,7 @@ pub fn get_diarizer_catalog() -> Vec<CatalogDiarizer> {
             size_bytes: entry.size_bytes,
             max_speakers: entry.max_speakers,
             description: entry.description.clone(),
+            recommended: entry.recommended,
         })
         .collect()
 }

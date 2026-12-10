@@ -127,14 +127,9 @@ pub async fn get_meeting(
     id: i64,
 ) -> Result<MeetingDetail, ApiError> {
     let repo = repository(&db).await?;
-    let meeting = repo
-        .get(id)
-        .await?
-        .ok_or_else(|| ApiError::new("not_found", "That meeting no longer exists."))?;
-    let audio_path = meeting
-        .audio_file
-        .map(|file| meetings.audio_path(&file))
-        .filter(|path| path.exists())
+    let meeting = repo.get(id).await?.ok_or_else(not_found)?;
+    let audio_path = meetings
+        .saved_audio(meeting.audio_file.as_deref())
         .map(|path| path.to_string_lossy().into_owned());
     Ok(MeetingDetail {
         id: meeting.id,
@@ -275,10 +270,8 @@ pub async fn show_meeting_audio(
         .get(id)
         .await?
         .ok_or_else(not_found)?;
-    let path = meeting
-        .audio_file
-        .map(|file| meetings.audio_path(&file))
-        .filter(|path| path.exists())
+    let path = meetings
+        .saved_audio(meeting.audio_file.as_deref())
         .ok_or_else(|| {
             ApiError::new(
                 "audio_missing",

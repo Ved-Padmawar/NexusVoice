@@ -40,6 +40,18 @@
         "shadow": false,
         "focusable": false,
         "url": "pill.html"
+      },
+      {
+        "label": "meetings",
+        "title": "NexusVoice Meetings",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 800,
+        "minHeight": 560,
+        "create": false,
+        "decorations": false,
+        "backgroundColor": "#22232b",
+        "url": "meeting.html"
       }
     ],
     "security": {

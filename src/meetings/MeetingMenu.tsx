@@ -4,6 +4,7 @@ import {
 } from '@phosphor-icons/react'
 import type { MeetingExportFormat, MeetingStatus } from '../shared/bindings'
 import { MenuItem, Popover } from '../shared/ui/Popover'
+import { ICON_BUTTON } from '../shared/ui/iconButton'
 import { cn } from '../shared/utils'
 import { copyTranscript, exportMeeting, retryMeeting, showMeetingAudio } from './actions'
 import { useAskDelete } from './askDelete'
@@ -58,7 +59,7 @@ export function MeetingMenu({ meeting, hasTranscript, hasAudio, onRename, placem
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(o => !o)}
-        className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted transition-[color,background-color,opacity] duration-120 hover:bg-surface-hover hover:text-fg aria-expanded:bg-surface-hover aria-expanded:text-fg', className)}
+        className={cn(ICON_BUTTON, 'transition-[color,background-color,opacity] duration-120 aria-expanded:bg-surface-hover aria-expanded:text-fg', className)}
       >
         <DotsThreeIcon size={16} weight="bold" />
       </button>

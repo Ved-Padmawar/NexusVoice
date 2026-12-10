@@ -65,10 +65,7 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::retranscribe_transcript,
             commands::import_audio_file,
             commands::set_theme,
-            commands::set_meeting_diarizer,
-            commands::set_meeting_system_audio,
-            commands::set_meeting_summary,
-            commands::set_meeting_keep_audio,
+            commands::set_meeting_setting,
             commands::start_meeting,
             commands::stop_meeting,
             commands::discard_meeting,
@@ -96,6 +93,7 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
             events::CudaDownloadComplete,
             events::CudaDownloadError,
             events::JobFinished,
+            events::MeetingRecordingEnded,
         ])
 }
 

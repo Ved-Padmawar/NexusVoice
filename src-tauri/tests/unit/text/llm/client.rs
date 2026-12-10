@@ -172,3 +172,23 @@ fn accept_rejects_an_empty_reply() {
 fn accept_rejects_an_unfinished_reasoning_block() {
     assert!(accept(&reply("<think>the user wants me to")).is_err());
 }
+
+#[test]
+fn a_long_transcript_splits_between_lines_in_order_under_the_budget() {
+    let lines: Vec<String> = (0..40)
+        .map(|i| format!("Speaker 1: line {i:02} é"))
+        .collect();
+    let transcript = lines.join("\n");
+    let parts = split_transcript(&transcript, 100);
+
+    assert!(parts.len() > 1);
+    assert!(parts.iter().all(|part| part.chars().count() <= 100));
+    assert_eq!(parts.join("\n"), transcript);
+
+    // A line longer than the budget is cut rather than sent whole.
+    let parts = split_transcript(&"é".repeat(250), 100);
+    assert_eq!(
+        parts.iter().map(|p| p.chars().count()).collect::<Vec<_>>(),
+        [100, 100, 50]
+    );
+}

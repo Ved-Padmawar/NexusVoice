@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { FloppyDiskIcon, ListChecksIcon, SpeakerHighIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { commands, type Committed } from '../shared/bindings'
+import { commands } from '../shared/bindings'
 import { extractErrorMessage } from '../shared/errors'
 import { Modal, ModalClose } from '../shared/ui/Modal'
 import { Switch } from '../shared/ui/Switch'
@@ -12,12 +12,9 @@ import { DiarizerList } from './DiarizerList'
 
 const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not save the setting'))
 
-function MeetingSwitch({ field, save, label }: {
-  field: 'systemAudio' | 'summary' | 'keepAudio'
-  save: (on: boolean) => Promise<Committed>
-  label: string
-}) {
+function MeetingSwitch({ field, label }: { field: 'systemAudio' | 'summary' | 'keepAudio'; label: string }) {
   const saved = useSlice('settings', settings => settings.meetings[field])
+  const save = (on: boolean) => commands.setMeetingSetting({ kind: field, value: on })
   const { pending, choose } = useChoice('settings', `meetings.${field}`, save, saveFailed)
   return <Switch aria-label={label} checked={pending?.value ?? saved} onChange={choose} />
 }
@@ -40,14 +37,14 @@ export const MeetingSettings = memo(function MeetingSettings({ open, onClose }: 
         <SettingsCard>
           {systemAudioSupported && (
             <SettingRow icon={<SpeakerHighIcon size={16} />} title="Record computer audio" description={<p className="text-xs text-muted">Capture the other side of a call along with your microphone.</p>}>
-              <MeetingSwitch field="systemAudio" save={commands.setMeetingSystemAudio} label="Record computer audio" />
+              <MeetingSwitch field="systemAudio" label="Record computer audio" />
             </SettingRow>
           )}
           <SettingRow icon={<ListChecksIcon size={16} />} title="Write a summary" description={<p className="text-xs text-muted">Uses the smart formatting connection from the main window.</p>}>
-            <MeetingSwitch field="summary" save={commands.setMeetingSummary} label="Write a summary" />
+            <MeetingSwitch field="summary" label="Write a summary" />
           </SettingRow>
           <SettingRow icon={<FloppyDiskIcon size={16} />} title="Keep meeting audio" description={<p className="text-xs text-muted">Keep the recording to replay it from the transcript.</p>}>
-            <MeetingSwitch field="keepAudio" save={commands.setMeetingKeepAudio} label="Keep meeting audio" />
+            <MeetingSwitch field="keepAudio" label="Keep meeting audio" />
           </SettingRow>
         </SettingsCard>
       </div>

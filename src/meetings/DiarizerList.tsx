@@ -7,12 +7,11 @@ import { useChoice } from '../app/useChoice'
 import { ModelCardFrame, ModelCardHeader, ModelDescription, ModelFact, ModelFacts, ModelFooter } from '../features/models/CardParts'
 import { formatModelSize } from '../features/models/models'
 import { useModelsOnDisk } from '../features/models/queries'
-import { ConfirmModal } from './ConfirmModal'
+import { ConfirmModal } from '../shared/ui/ConfirmModal'
 import { useDiarizers } from './queries'
 
-function DiarizerCard({ diarizer, recommended, selected, installed, onUse, onDelete }: {
+function DiarizerCard({ diarizer, selected, installed, onUse, onDelete }: {
   diarizer: CatalogDiarizer
-  recommended: boolean
   selected: boolean
   installed: boolean
   onUse: () => void
@@ -24,7 +23,7 @@ function DiarizerCard({ diarizer, recommended, selected, installed, onUse, onDel
         <ModelCardHeader
           family={diarizer.family}
           name={diarizer.displayName}
-          badges={recommended && <span className="rounded-md bg-accent-soft px-1.5 font-semibold text-accent-ink">Recommended</span>}
+          badges={diarizer.recommended && <span className="rounded-md bg-accent-soft px-1.5 font-semibold text-accent-ink">Recommended</span>}
         />
         <ModelDescription family={diarizer.family} name={diarizer.displayName} text={diarizer.description} />
         <ModelFacts>
@@ -44,7 +43,7 @@ function DiarizerCard({ diarizer, recommended, selected, installed, onUse, onDel
   )
 }
 
-const saveDiarizer = (id: string) => commands.setMeetingDiarizer(id)
+const saveDiarizer = (id: string) => commands.setMeetingSetting({ kind: 'diarizer', value: id })
 const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not choose the speaker model'))
 
 /** The speaker models: which one labels new meetings, and the files of each. */
@@ -53,11 +52,12 @@ export function DiarizerList() {
   const onDisk = useModelsOnDisk()
   const saved = useSlice('settings', settings => settings.meetings.diarizer)
   const { pending, choose } = useChoice('settings', 'meetings.diarizer', saveDiarizer, saveFailed)
-  const [deleting, setDeleting] = useState<CatalogDiarizer | null>(null)
+  const [target, setTarget] = useState<CatalogDiarizer | null>(null)
+  const [open, setOpen] = useState(false)
   const chosen = pending?.value ?? saved
 
   const remove = async (diarizer: CatalogDiarizer) => {
-    setDeleting(null)
+    setOpen(false)
     try {
       const { rev } = await commands.deleteModel(diarizer.id)
       await mirrored(rev)
@@ -70,26 +70,25 @@ export function DiarizerList() {
   return (
     <>
       <ul className="grid grid-cols-2 gap-3" aria-label="Speaker models">
-        {catalog.map((diarizer, index) => (
+        {catalog.map(diarizer => (
           <DiarizerCard
             key={diarizer.id}
             diarizer={diarizer}
-            recommended={index === 0}
             selected={diarizer.id === chosen}
             installed={onDisk.some(model => model.variant === diarizer.id)}
             onUse={() => choose(diarizer.id)}
-            onDelete={() => setDeleting(diarizer)}
+            onDelete={() => { setTarget(diarizer); setOpen(true) }}
           />
         ))}
       </ul>
       <ConfirmModal
-        open={deleting !== null}
+        open={open}
         title="Delete this speaker model?"
         confirmLabel="Delete"
-        onClose={() => setDeleting(null)}
-        onConfirm={() => deleting && void remove(deleting)}
+        onClose={() => setOpen(false)}
+        onConfirm={() => target && void remove(target)}
       >
-        {deleting?.displayName} is removed from this PC. Meetings can't label speakers until a speaker model is downloaded again.
+        {target?.displayName} is removed from this PC. Meetings can't label speakers until a speaker model is downloaded again.
       </ConfirmModal>
     </>
   )
