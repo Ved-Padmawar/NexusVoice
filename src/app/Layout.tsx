@@ -1,35 +1,18 @@
 import { Outlet, Link, useLocation } from 'react-router'
-import { useEffect, useState } from 'react'
-import { BookOpenIcon, DownloadSimpleIcon, SquaresFourIcon, MinusIcon, ArrowClockwiseIcon, GearIcon, SquareIcon, XIcon } from '@phosphor-icons/react'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { getName } from '@tauri-apps/api/app'
+import { useEffect } from 'react'
+import { BookOpenIcon, DownloadSimpleIcon, SquaresFourIcon, ArrowClockwiseIcon, GearIcon, UsersThreeIcon } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 import { useAppStore } from './store/useAppStore'
 import { ROUTES } from './routes'
 import { useSlice } from './mirror'
 import { preloadRoute } from './routeModules'
+import { commands } from '../shared/bindings'
+import { extractErrorMessage } from '../shared/errors'
 import { cn } from '../shared/utils'
+import { DevBadge } from '../shared/ui/DevBadge'
+import { TitleBar } from '../shared/ui/TitleBar'
+import { navItem } from '../shared/ui/navItem'
 import logoUrl from '../assets/logo.png'
-
-const WINDOW_BUTTON = 'grid h-8 w-11.5 cursor-pointer place-items-center text-muted transition-colors'
-
-/** Drag region and window controls, over the content column only. The fade
- *  under it grows as the page scrolls (index.css). */
-function TitleBar() {
-  const win = getCurrentWindow()
-  return (
-    <header className="topbar relative z-20 flex items-stretch justify-end bg-bg" data-tauri-drag-region>
-      <button type="button" aria-label="Minimize" onClick={() => win.minimize()} className={cn(WINDOW_BUTTON, 'no-drag hover:bg-surface-hover hover:text-fg')}>
-        <MinusIcon size={13} />
-      </button>
-      <button type="button" aria-label="Maximize" onClick={() => win.toggleMaximize()} className={cn(WINDOW_BUTTON, 'no-drag hover:bg-surface-hover hover:text-fg')}>
-        <SquareIcon size={12} />
-      </button>
-      <button type="button" aria-label="Close" onClick={() => win.close()} className={cn(WINDOW_BUTTON, 'no-drag hover:bg-close hover:text-white')}>
-        <XIcon size={13} />
-      </button>
-    </header>
-  )
-}
 
 const PHASE = 'col-start-1 row-start-1 transition-[opacity,filter,visibility] duration-300'
 const phase = (shown: boolean) => (shown ? 'visible opacity-100 blur-0' : 'invisible opacity-0 blur-[3px]')
@@ -91,13 +74,6 @@ export function Layout() {
     setActiveRoute(location.pathname)
   }, [location.pathname, setActiveRoute])
 
-  const [isDev, setIsDev] = useState(false)
-  useEffect(() => {
-    getName()
-      .then(name => setIsDev(name.toLowerCase().endsWith('dev')))
-      .catch(() => setIsDev(false))
-  }, [])
-
   return (
     <div className="app-shell grid h-dvh grid-cols-[200px_minmax(0,1fr)] overflow-hidden bg-bg text-base">
       <aside className="relative z-10 flex h-full min-h-0 flex-col border-r border-line bg-sidebar">
@@ -109,9 +85,7 @@ export function Layout() {
                 <div className="text-[13px] leading-none font-black tracking-[-0.02em]">
                   <span className="text-fg">Nexus</span><span className="text-accent-ink">Voice</span>
                 </div>
-                {isDev && (
-                  <span className="rounded-xs bg-accent-soft px-1.25 py-px text-[9px] leading-none font-bold tracking-[0.06em] text-accent-ink uppercase">Dev</span>
-                )}
+                <DevBadge />
               </div>
               <div className="mt-0.5 text-2xs tracking-[0.03em] text-fg-2">v{__APP_VERSION__}</div>
             </div>
@@ -128,14 +102,7 @@ export function Layout() {
                 aria-current={active ? 'page' : undefined}
                 onPointerEnter={() => preloadRoute(path)}
                 onFocus={() => preloadRoute(path)}
-                className={cn(
-                  'group relative flex items-center gap-2.25 rounded-md px-2.5 py-1.75 text-[13px] transition-[color,background-color] duration-120',
-                  // The accent tick on the left edge grows in on the active link.
-                  "before:absolute before:top-1/2 before:left-0 before:h-4 before:w-0.75 before:-translate-y-1/2 before:rounded-r-[3px] before:bg-accent before:transition-[scale] before:duration-200 before:ease-out-quint before:content-['']",
-                  active
-                    ? 'bg-surface font-semibold text-fg before:scale-y-100'
-                    : 'font-medium text-muted before:scale-y-0 hover:bg-surface hover:text-fg',
-                )}
+                className={navItem(active)}
               >
                 <Icon size={15} className="shrink-0" />
                 {label}
@@ -145,6 +112,14 @@ export function Layout() {
               </Link>
             )
           })}
+          <button
+            type="button"
+            onClick={() => { commands.openMeetingsWindow().catch((e: unknown) => toast.error(extractErrorMessage(e, 'Could not open Meetings'))) }}
+            className={cn(navItem(false), 'w-full cursor-pointer')}
+          >
+            <UsersThreeIcon size={15} className="shrink-0" />
+            Meetings
+          </button>
         </nav>
 
         <UpdateCard />

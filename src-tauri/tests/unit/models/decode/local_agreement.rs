@@ -7,6 +7,7 @@ use crate::models::transcript::{TimedSegment, Word};
 fn word(text: &str, end_cs: i64) -> Word {
     Word {
         text: text.to_string(),
+        start_cs: None,
         end_cs: Some(end_cs),
     }
 }
@@ -455,6 +456,7 @@ fn word_trim_is_a_noop_without_word_end_times() {
     session.segments = vec![TimedSegment {
         words: vec![Word {
             text: " hello".to_string(),
+            start_cs: None,
             end_cs: None,
         }],
         end_ms: Some(2000),
@@ -504,10 +506,12 @@ fn untimed_session() -> StreamingSession {
         words: vec![
             Word {
                 text: " one".to_string(),
+                start_cs: None,
                 end_cs: None,
             },
             Word {
                 text: " two".to_string(),
+                start_cs: None,
                 end_cs: None,
             },
         ],

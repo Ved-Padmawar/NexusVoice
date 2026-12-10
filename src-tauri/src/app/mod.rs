@@ -6,6 +6,7 @@ use tauri::Manager;
 
 use crate::data::Database;
 use crate::jobs::Jobs;
+use crate::meetings::Meetings;
 use crate::models::{cache::EngineCache, cuda::CudaPack, library::ModelLibrary};
 use crate::platform::{hardware, hotkeys::Hotkeys, pill, remote, tray};
 use crate::recordings::Recordings;
@@ -156,6 +157,7 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Hotkeys::new());
     app.manage(Recordings::open(app_data_dir.join("recordings")));
     app.manage(Jobs::new());
+    app.manage(Meetings::new(app_data_dir.join("meetings")));
 
     spawn_open_database(app.handle().clone(), app_data_dir.join("nexusvoice.db"));
     spawn_log_hardware();
@@ -213,6 +215,9 @@ fn spawn_open_database(app: tauri::AppHandle, db_path: std::path::PathBuf) {
         }
         if let Err(e) = crate::recordings::apply_limit(&app).await {
             log::warn!("could not apply the saved audio limit on startup: {e}");
+        }
+        if let Err(e) = crate::meetings::resume(&app).await {
+            log::warn!("could not resume the interrupted meetings: {e:?}");
         }
         if let Err(e) = crate::jobs::resume(&app).await {
             log::warn!("could not resume the interrupted imports: {e}");

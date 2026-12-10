@@ -12,7 +12,7 @@ use futures_util::StreamExt;
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
-use crate::models::catalog::{self, ModelEntry};
+use crate::models::catalog::{self, ModelFile};
 use crate::models::library::Downloads;
 
 /// Why a download ended without a file: the user cancelled it, or it failed
@@ -45,18 +45,18 @@ const READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// Download `entry` into `models_dir`, recording progress on its entry.
 pub async fn download_model(
     models_dir: &Path,
-    entry: &ModelEntry,
+    entry: &impl ModelFile,
     downloads: &Downloads,
     cancel: CancellationToken,
 ) -> Result<(), DownloadError> {
-    let dest = models_dir.join(&entry.filename);
+    let dest = models_dir.join(entry.filename());
     if dest.exists() {
         return Ok(());
     }
 
-    let _lock = DownloadLock::acquire(models_dir, &entry.filename)?;
-    let id = entry.id.as_str();
-    download_file(&entry.url, &dest, &cancel, entry.size_bytes, |pct| {
+    let _lock = DownloadLock::acquire(models_dir, entry.filename())?;
+    let id = entry.id();
+    download_file(entry.url(), &dest, &cancel, entry.size_bytes(), |pct| {
         downloads.set_progress(id, pct);
     })
     .await
@@ -372,7 +372,7 @@ fn open_lock_file(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// Delete model lock files left by a crash or quit, and `.part` files that no
-/// catalog model would resume. Skipped while any process is mid-download.
+/// catalog model, speech or diarizer, would resume. Skipped while any process is mid-download.
 pub fn clean_stale_parts(models_dir: &Path) {
     let Ok(lock) = open_lock_file(&models_dir.join(LOCK_FILE)) else {
         return;
@@ -383,13 +383,12 @@ pub fn clean_stale_parts(models_dir: &Path) {
     let Ok(entries) = std::fs::read_dir(models_dir) else {
         return;
     };
-    let resumable: Vec<std::ffi::OsString> = catalog::all()
+    let filenames = catalog::all()
         .iter()
-        .map(|model| {
-            Path::new(&model.filename)
-                .with_extension("part")
-                .into_os_string()
-        })
+        .map(|model| &model.filename)
+        .chain(catalog::diarizers().iter().map(|model| &model.filename));
+    let resumable: Vec<std::ffi::OsString> = filenames
+        .map(|filename| Path::new(filename).with_extension("part").into_os_string())
         .collect();
     for entry in entries.flatten() {
         let path = entry.path();

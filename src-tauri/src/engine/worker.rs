@@ -9,12 +9,17 @@ use std::sync::mpsc;
 use std::thread;
 
 use log::{LevelFilter, Log, Metadata, Record};
+use transcribe_cpp::sys::{
+    TRANSCRIBE_EXT_KIND_NEMOTRON3_DIAR_DIARIZE, TRANSCRIBE_EXT_KIND_SORTFORMER_DIARIZE,
+};
 use transcribe_cpp::{
-    Backend, BackendMask, DeviceType, ErrorKind, Model, ModelOptions, RunOptions, Session,
-    SessionOptions, Stream, StreamOptions, StreamText,
+    Backend, BackendMask, DeviceType, DiarizeExtension, DiarizeOptions, DiarizeSession,
+    DiarizeSessionOptions, ErrorKind, ExtSlot, Model, ModelOptions, Nemotron3DiarDiarizeOptions,
+    Nemotron3DiarPreset, Role, RunOptions, Session, SessionOptions, SortformerDiarizeOptions,
+    SortformerPreset, Stream, StreamOptions, StreamText,
 };
 
-use super::protocol::{read_message, write_message, LoadedInfo, Request, Response};
+use super::protocol::{read_message, write_message, LoadedInfo, ModelInfo, Request, Response};
 use super::{APP_DATA_FLAG, CPU_ONLY_FLAG, LOG_LEVEL_ENV};
 
 /// Marks worker log lines apart from raw native output.
@@ -23,6 +28,15 @@ pub(super) const LOG_LINE_PREFIX: &str = "\u{1}";
 struct Incoming {
     request: Request,
     pcm: Vec<f32>,
+}
+
+/// The model a worker holds, by the role it serves.
+enum Loaded {
+    Speech(Session),
+    Diarizer {
+        session: DiarizeSession,
+        options: DiarizeOptions,
+    },
 }
 
 /// How a stream served by [`serve_stream`] ended.
@@ -58,7 +72,7 @@ pub fn run() -> i32 {
     }
 
     let init_error = init_backends().err();
-    let mut loaded: Option<Session> = None;
+    let mut loaded: Option<Loaded> = None;
 
     while let Ok(Incoming { request, pcm }) = requests.recv() {
         let response = match request {
@@ -70,16 +84,16 @@ pub fn run() -> i32 {
                 // Free any previous model first to avoid holding two at once.
                 loaded = None;
                 match load(&path, backend) {
-                    Ok((session, info)) => {
-                        loaded = Some(session);
+                    Ok((model, info)) => {
+                        loaded = Some(model);
                         Response::Loaded(info)
                     }
                     Err(e) => Response::Error(e),
                 }
             }
-            Request::Run { options } => match loaded.as_mut() {
-                Some(_) if inject_fault("run") => injected_backend_error(),
-                Some(session) => match session.run(&pcm, &options) {
+            Request::Run { options } => match speech(&mut loaded) {
+                Ok(_) if inject_fault("run") => injected_backend_error(),
+                Ok(session) => match session.run(&pcm, &options) {
                     Ok(transcript) => Response::Transcript {
                         transcript,
                         truncated: session.was_truncated(),
@@ -96,19 +110,25 @@ pub fn run() -> i32 {
                         None => run_error(&e),
                     },
                 },
-                None => not_loaded(),
+                Err(message) => Response::Error(message.to_string()),
             },
-            Request::StreamBegin { run, stream } => match loaded.as_mut() {
-                Some(session) => {
-                    match begin_stream(session, &run, &stream, &requests, &mut output) {
-                        Ok(response) => response,
-                        Err(e) => {
-                            log::error!("protocol write failed during stream: {e}");
-                            return 1;
-                        }
+            Request::Diarize => match diarizer(&mut loaded) {
+                Ok(_) if inject_fault("run") => injected_backend_error(),
+                Ok((session, options)) => match session.run(&pcm, options) {
+                    Ok(segments) => Response::Diarized { segments },
+                    Err(e) => run_error(&e),
+                },
+                Err(message) => Response::Error(message.to_string()),
+            },
+            Request::StreamBegin { run, stream } => match speech(&mut loaded) {
+                Ok(session) => match begin_stream(session, &run, &stream, &requests, &mut output) {
+                    Ok(response) => response,
+                    Err(e) => {
+                        log::error!("protocol write failed during stream: {e}");
+                        return 1;
                     }
-                }
-                None => not_loaded(),
+                },
+                Err(message) => Response::Error(message.to_string()),
             },
             Request::Feed | Request::Finalize | Request::StreamReset => {
                 Response::Error("no active stream".to_string())
@@ -251,8 +271,28 @@ fn serve_stream(
     Ok(StreamEnd::Reply(Response::Ok))
 }
 
-fn not_loaded() -> Response {
-    Response::Error("no model loaded".to_string())
+const NOT_LOADED: &str = "no model loaded";
+const WRONG_ROLE: &str = "the loaded model serves a different role";
+
+/// The loaded speech session, or why the request is refused.
+fn speech(loaded: &mut Option<Loaded>) -> Result<&mut Session, &'static str> {
+    match loaded {
+        Some(Loaded::Speech(session)) => Ok(session),
+        Some(Loaded::Diarizer { .. }) => Err(WRONG_ROLE),
+        None => Err(NOT_LOADED),
+    }
+}
+
+/// The loaded diarization session and its run options, or why the request is
+/// refused.
+fn diarizer(
+    loaded: &mut Option<Loaded>,
+) -> Result<(&mut DiarizeSession, &DiarizeOptions), &'static str> {
+    match loaded {
+        Some(Loaded::Diarizer { session, options }) => Ok((session, options)),
+        Some(Loaded::Speech(_)) => Err(WRONG_ROLE),
+        None => Err(NOT_LOADED),
+    }
 }
 
 /// A failed run, feed or finalize. A backend error may break every later run,
@@ -265,7 +305,7 @@ fn run_error(e: &transcribe_cpp::Error) -> Response {
     }
 }
 
-fn load(path: &Path, backend: Backend) -> Result<(Session, LoadedInfo), String> {
+fn load(path: &Path, backend: Backend) -> Result<(Loaded, LoadedInfo), String> {
     inject_fault("load");
     let model = Model::load_with(
         path,
@@ -280,12 +320,32 @@ fn load(path: &Path, backend: Backend) -> Result<(Session, LoadedInfo), String> 
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let n_threads =
         (thread::available_parallelism().map_or(4, std::num::NonZero::get) / 2).clamp(1, 4) as i32;
-    let session = model
-        .session_with(&SessionOptions {
-            n_threads,
-            ..Default::default()
-        })
-        .map_err(|e| format!("failed to create a session: {e}"))?;
+    let (loaded, role) = if model.roles().contains(Role::Asr) {
+        let session = model
+            .session_with(&SessionOptions {
+                n_threads,
+                ..Default::default()
+            })
+            .map_err(|e| format!("failed to create a session: {e}"))?;
+        let capabilities = model
+            .capabilities()
+            .map_err(|e| format!("failed to read model capabilities: {e}"))?;
+        (Loaded::Speech(session), ModelInfo::Speech(capabilities))
+    } else {
+        let session = model
+            .diarize_session_with(&DiarizeSessionOptions { n_threads })
+            .map_err(|e| format!("failed to create a diarization session: {e}"))?;
+        let info = model
+            .diarize_info()
+            .map_err(|e| format!("failed to read the diarizer's info: {e}"))?;
+        let options = DiarizeOptions {
+            family: offline_preset(&model),
+        };
+        (
+            Loaded::Diarizer { session, options },
+            ModelInfo::Diarizer(info),
+        )
+    };
 
     let device = model.device().ok();
     let info = LoadedInfo {
@@ -300,11 +360,30 @@ fn load(path: &Path, backend: Backend) -> Result<(Session, LoadedInfo), String> 
         on_gpu: device
             .as_ref()
             .is_some_and(|d| matches!(d.device_type, DeviceType::Gpu | DeviceType::Igpu)),
-        capabilities: model
-            .capabilities()
-            .map_err(|e| format!("failed to read model capabilities: {e}"))?,
+        model: role,
     };
-    Ok((session, info))
+    Ok((loaded, info))
+}
+
+/// The highest-accuracy operating point, meant for processing a whole file,
+/// when the model takes one; the model's own default otherwise.
+fn offline_preset(model: &Model) -> Option<DiarizeExtension> {
+    if model.accepts_ext(ExtSlot::DiarizeRun, TRANSCRIBE_EXT_KIND_SORTFORMER_DIARIZE) {
+        Some(DiarizeExtension::Sortformer(SortformerDiarizeOptions {
+            preset: Some(SortformerPreset::VeryHighLatency),
+        }))
+    } else if model.accepts_ext(
+        ExtSlot::DiarizeRun,
+        TRANSCRIBE_EXT_KIND_NEMOTRON3_DIAR_DIARIZE,
+    ) {
+        Some(DiarizeExtension::Nemotron3Diar(
+            Nemotron3DiarDiarizeOptions {
+                preset: Some(Nemotron3DiarPreset::VeryHighLatency),
+            },
+        ))
+    } else {
+        None
+    }
 }
 
 fn injected_backend_error() -> Response {

@@ -45,6 +45,7 @@ const FAMILY_VENDOR: Record<string, VendorId | RasterId> = {
   whisper: 'openai',
   parakeet: 'nvidia',
   nemotron: 'nvidia',
+  sortformer: 'nvidia',
   canary: 'nvidia',
   granite: 'ibm',
   qwen3asr: 'qwen',

@@ -1,10 +1,11 @@
-//! Speech models: the catalog, downloads, the loaded engine, the CUDA pack,
-//! and the audio preprocessing and decode paths that run on them.
+//! Speech and diarization models: the catalog, downloads, the loaded engine,
+//! the CUDA pack, and the audio preprocessing and decode paths that run on them.
 
 pub mod cache;
 pub mod catalog;
 pub mod cuda;
 pub mod decode;
+pub mod diarizer;
 pub mod downloader;
 pub mod engine;
 pub mod idle;

@@ -5,11 +5,13 @@
 //! which is redone once the recording is done.
 
 mod chunks;
+mod work;
+
+pub use work::{Stop, Work};
 
 use std::collections::VecDeque;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,25 +26,19 @@ use crate::data::dto::transcript::CreateTranscript;
 use crate::data::repositories::transcript::TranscriptRepository;
 use crate::data::rows::transcript::Transcript;
 use crate::data::Database;
-use crate::engine::{CancelMark, Canceller};
+use crate::engine::Canceller;
+
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::catalog::{self, ModelEntry};
-use crate::models::decode::contains_speech;
-use crate::models::library::ModelLibrary;
-use crate::models::preprocess::normalize_level;
 use crate::models::transcript::{join_words, strip_leading_dashes};
-use crate::models::{Pass, TranscriptionEngine};
+use crate::models::TranscriptionEngine;
 use crate::recordings::Recordings;
-use crate::session::recorder::RecordingStatus;
-use crate::session::Recorder;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 use crate::text::dictionary::Dictionary;
 use crate::text::remove_fillers;
 
 const RATE: u32 = 16_000;
-/// How often a job waiting on a recording looks again.
-const RECORDING_POLL: Duration = Duration::from_millis(250);
 /// How much of an entry's text labels its re-transcription.
 const LABEL_CHARS: usize = 80;
 /// The longest file an import takes; its decoded samples are held in memory.
@@ -121,37 +117,6 @@ impl Job {
             progress: 0.0,
             paused: false,
         }
-    }
-}
-
-/// A job's cancel switch. Once the job commits, a cancel is refused, so a
-/// cancelled job never saves.
-#[derive(Default)]
-struct Stop(AtomicU8);
-
-impl Stop {
-    const RUNNING: u8 = 0;
-    const CANCELLED: u8 = 1;
-    const COMMITTED: u8 = 2;
-
-    /// False when the job already committed.
-    fn cancel(&self) -> bool {
-        self.swap(Self::CANCELLED)
-    }
-
-    fn cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst) == Self::CANCELLED
-    }
-
-    /// False when the job was cancelled first.
-    fn commit(&self) -> bool {
-        self.swap(Self::COMMITTED)
-    }
-
-    fn swap(&self, to: u8) -> bool {
-        self.0
-            .compare_exchange(Self::RUNNING, to, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
     }
 }
 
@@ -507,20 +472,18 @@ fn run(
         }
     };
     let language = job.language.as_deref();
-    if engine
-        .as_ref()
-        .is_none_or(|loaded| loaded.entry.id != job.model.id)
-    {
-        // The previous model goes before the next one loads.
-        *engine = None;
-        match load_engine(app, job.model, stop, canceller) {
-            Ok(Some(loaded)) => *engine = Some(loaded),
-            Ok(None) => return Outcome::Cancelled,
-            Err(message) => return Outcome::Failed(message),
-        }
-    }
-    let engine = engine.as_ref().expect("loaded above");
-    let text = match transcribe(app, engine, &samples, language, stop, canceller) {
+    let work = Work {
+        app,
+        stop,
+        canceller,
+        paused: &|paused| Jobs::update(app, |snapshot| snapshot.paused = paused),
+    };
+    let engine = match work.engine(engine, job.model) {
+        Ok(Some(engine)) => engine,
+        Ok(None) => return Outcome::Cancelled,
+        Err(message) => return Outcome::Failed(message),
+    };
+    let text = match transcribe(&work, engine, &samples, language) {
         Ok(Some(text)) => text,
         Ok(None) => return Outcome::Cancelled,
         Err(message) => return Outcome::Failed(message),
@@ -570,106 +533,28 @@ async fn save(app: &AppHandle, job: &Job, text: &str, model_id: &str) -> Result<
     })
 }
 
-/// An engine of the jobs' own for `model`, so a job never holds dictation's.
-/// `None` when the job was cancelled.
-fn load_engine(
-    app: &AppHandle,
-    model: &'static ModelEntry,
-    stop: &Stop,
-    canceller: &Canceller,
-) -> Result<Option<TranscriptionEngine>, String> {
-    let app_data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let models_dir = app.state::<ModelLibrary>().dir().to_path_buf();
-    let loaded = yielding(app, stop, canceller, |mark| {
-        TranscriptionEngine::new(&models_dir, &app_data_dir, model, canceller.clone(), mark)
-    });
-    loaded.transpose()
-}
-
-/// Decode chunk by chunk. `None` when cancelled.
+/// The text of `samples`, chunk by chunk. `None` when cancelled.
 fn transcribe(
-    app: &AppHandle,
+    work: &Work,
     engine: &TranscriptionEngine,
     samples: &[f32],
     language: Option<&str>,
-    stop: &Stop,
-    canceller: &Canceller,
 ) -> Result<Option<String>, String> {
     let mut text = String::new();
-    let mut start = 0;
-    for end in chunks::ends(samples) {
-        let chunk = &samples[start..end];
-        start = end;
-        if contains_speech(chunk, RATE) {
-            let pcm = normalize_level(chunk);
-            let decoded = yielding(app, stop, canceller, |mark| {
-                engine.transcribe_segments(mark, &pcm, "", Pass::Final, language)
-            });
-            let Some(decoded) = decoded.transpose()? else {
-                return Ok(None);
-            };
-            // A cut-short chunk would lose words without saying so.
-            if decoded.truncated {
-                return Err(
-                    "Part of the audio couldn't be transcribed, so nothing was changed."
-                        .to_string(),
-                );
-            }
+    let decoded = work.decode_chunks(
+        engine,
+        samples,
+        language,
+        &|progress| Jobs::update(work.app, |snapshot| snapshot.progress = progress),
+        |_, decoded| {
             let part = join_words(decoded.segments.iter().flat_map(|s| &s.words));
             if !text.is_empty() && !part.is_empty() {
                 text.push(' ');
             }
             text.push_str(&part);
-        } else if stop.cancelled() {
-            return Ok(None);
-        }
-        #[allow(clippy::cast_precision_loss)] // sample counts fit f64 exactly
-        let progress = end as f64 / samples.len() as f64;
-        Jobs::update(app, |snapshot| snapshot.progress = progress);
-    }
-    Ok(Some(text))
-}
-
-/// Run `work` while no recording is: one that starts cuts it
-/// ([`Jobs::yield_to_dictation`]), and it runs again once the recording is
-/// done. `None` when the job was cancelled.
-fn yielding<T>(
-    app: &AppHandle,
-    stop: &Stop,
-    canceller: &Canceller,
-    mut work: impl FnMut(CancelMark) -> Result<T, String>,
-) -> Option<Result<T, String>> {
-    loop {
-        // Taken before the recording check, so a recording starting after it
-        // still cuts the work.
-        let mark = canceller.mark();
-        wait_for_recording(app, stop);
-        if stop.cancelled() {
-            return None;
-        }
-        let result = work(mark);
-        if stop.cancelled() {
-            return None;
-        }
-        if result.is_err() && canceller.mark() != mark {
-            log::info!("a recording cut background work short; running it again");
-            continue;
-        }
-        return Some(result);
-    }
-}
-
-/// Hold here while a recording is in progress or being finished.
-fn wait_for_recording(app: &AppHandle, stop: &Stop) {
-    let busy = || app.state::<Recorder>().status() != RecordingStatus::Idle;
-    if !busy() {
-        return;
-    }
-    Jobs::update(app, |snapshot| snapshot.paused = true);
-    while busy() && !stop.cancelled() {
-        std::thread::sleep(RECORDING_POLL);
-    }
-    Jobs::update(app, |snapshot| snapshot.paused = false);
+        },
+    )?;
+    Ok(decoded.map(|()| text))
 }
 
 #[cfg(test)]

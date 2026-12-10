@@ -15,7 +15,7 @@ use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
 use super::cache::EngineCache;
-use super::catalog::{self, ModelEntry};
+use super::catalog::{self, DiarizerEntry, ModelEntry, ModelFile};
 use super::downloader::{download_model, DownloadError};
 
 /// How many models may transfer at once. Extras wait in `Queued` rather than
@@ -177,7 +177,7 @@ impl Downloads {
     }
 }
 
-/// A model on disk.
+/// A model file on disk, speech or diarizer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadedModel {
@@ -191,13 +191,15 @@ struct OnDisk(Vec<DownloadedModel>);
 
 impl OnDisk {
     fn scan(models_dir: &Path) -> Self {
-        let found = catalog::all()
-            .iter()
+        let speech = catalog::all().iter().map(|e| e as &dyn ModelFile);
+        let diarizers = catalog::diarizers().iter().map(|e| e as &dyn ModelFile);
+        let found = speech
+            .chain(diarizers)
             .filter_map(|entry| {
-                let size_bytes = models_dir.join(&entry.filename).metadata().ok()?.len();
+                let size_bytes = models_dir.join(entry.filename()).metadata().ok()?.len();
                 Some(DownloadedModel {
-                    variant: entry.id.clone(),
-                    display_name: entry.display_name.clone(),
+                    variant: entry.id().to_string(),
+                    display_name: entry.display_name().to_string(),
                     size_bytes,
                 })
             })
@@ -250,11 +252,11 @@ impl ModelLibrary {
         &self.models_dir
     }
 
-    pub fn path(&self, entry: &ModelEntry) -> PathBuf {
-        self.models_dir.join(&entry.filename)
+    pub fn path(&self, entry: &impl ModelFile) -> PathBuf {
+        self.models_dir.join(entry.filename())
     }
 
-    pub fn is_downloaded(&self, entry: &ModelEntry) -> bool {
+    pub fn is_downloaded(&self, entry: &impl ModelFile) -> bool {
         self.path(entry).exists()
     }
 
@@ -330,6 +332,31 @@ impl ModelLibrary {
         }
     }
 
+    /// Publish a diarization model now on disk in one commit with the end of
+    /// its download.
+    fn complete_diarizer(app: &AppHandle, downloads: &Downloads, entry: &DiarizerEntry) {
+        let library = app.state::<Self>();
+        let _changing = lock_recovering(&library.changing);
+        let completed = mirror::atomic(|| {
+            library.rescan();
+            if !library.is_downloaded(entry) {
+                return Err("The downloaded file is no longer available.".to_string());
+            }
+            downloads.remove(&entry.id);
+            Ok(())
+        });
+        if let Err(message) = completed {
+            downloads.set_error(&entry.id, message);
+        }
+    }
+
+    /// Delete a downloaded diarization model.
+    pub fn delete_diarizer(&self, entry: &DiarizerEntry) -> std::io::Result<Committed> {
+        let _changing = lock_recovering(&self.changing);
+        std::fs::remove_file(self.path(entry))?;
+        Ok(self.rescan())
+    }
+
     /// Delete a downloaded model. Deleting the active one switches to the best
     /// model left on disk, or to none, in the same commit as the model list.
     /// Fails with `ResourceBusy` while a recording is using the active model.
@@ -381,11 +408,40 @@ impl ModelLibrary {
             return self.downloads.committed();
         }
 
+        self.spawn_download(app, entry, cancel, Self::complete);
+        self.downloads.committed()
+    }
+
+    /// Fetch a diarization model in the background, queued like any other.
+    pub fn start_diarizer_download(
+        &self,
+        app: &AppHandle,
+        entry: &'static DiarizerEntry,
+    ) -> Committed {
+        let Some(cancel) = self.downloads.enqueue(&entry.id, false) else {
+            return self.downloads.committed();
+        };
+        if self.is_downloaded(entry) {
+            Self::complete_diarizer(app, &self.downloads, entry);
+            return self.downloads.committed();
+        }
+        self.spawn_download(app, entry, cancel, Self::complete_diarizer);
+        self.downloads.committed()
+    }
+
+    /// Transfer `entry` once a slot is free, then `publish` it.
+    fn spawn_download<E: ModelFile + Sync + 'static>(
+        &self,
+        app: &AppHandle,
+        entry: &'static E,
+        cancel: CancellationToken,
+        publish: fn(&AppHandle, &Downloads, &E),
+    ) {
         let downloads = Arc::clone(&self.downloads);
         let models_dir = self.models_dir.clone();
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let id = entry.id.clone();
+            let id = entry.id().to_string();
             let cancelled = |downloads: &Downloads| {
                 downloads.remove(&id);
                 let _ = ModelDownloadCancelled { id: id.clone() }.emit(&app);
@@ -401,7 +457,7 @@ impl ModelLibrary {
                 Ok(()) => {
                     let completed_downloads = Arc::clone(&downloads);
                     if let Err(e) = tauri::async_runtime::spawn_blocking(move || {
-                        Self::complete(&app, &completed_downloads, entry);
+                        publish(&app, &completed_downloads, entry);
                     })
                     .await
                     {
@@ -416,7 +472,6 @@ impl ModelLibrary {
                 Err(DownloadError::Failed(error)) => downloads.set_error(&id, error),
             }
         });
-        self.downloads.committed()
     }
 }
 

@@ -13,6 +13,7 @@ use crate::audio::{
 };
 use crate::bridge::events::{TranscriptionComplete, TranscriptionError, TranscriptionWarning};
 use crate::jobs::Jobs;
+use crate::meetings::Meetings;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::cache::{EngineCache, EngineLease};
 use crate::models::decode::StreamingSession;
@@ -393,6 +394,7 @@ impl Recorder {
         }
         self.claim_start(mode)?;
         app.state::<Jobs>().yield_to_dictation();
+        app.state::<Meetings>().yield_to_dictation();
         self.publish(app);
         self.prepare(app, focus);
 

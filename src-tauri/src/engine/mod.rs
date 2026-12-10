@@ -6,7 +6,8 @@
 //! takes down only the worker, which the [`Supervisor`] kills and replaces.
 //!
 //! - `protocol`: the framed request/response protocol between the two.
-//! - `supervisor`: the parent side, one [`Supervisor`] per loaded model.
+//! - `supervisor`: the parent side, one [`Supervisor`] per loaded model, speech
+//!   or diarization.
 //! - `process`: the parent's handle on one worker process and its pipes.
 //! - `worker`: the child process.
 //!
@@ -19,6 +20,7 @@ mod supervisor;
 mod worker;
 
 pub use process::{record_launched_exe, worker_exe};
+pub use protocol::ModelInfo;
 pub use supervisor::{
     gpu_unavailable, CancelMark, Canceller, EngineError, Finalized, Ran, StreamHandle, Supervisor,
     WorkerSpec,

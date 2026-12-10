@@ -1,6 +1,6 @@
 import {
   useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState,
-  type ComponentProps, type CSSProperties, type ReactNode, type RefObject,
+  type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../utils'
@@ -30,9 +30,27 @@ type Position = { top: number; left: number; minWidth?: number; above: boolean }
 
 const MARGIN = 8
 
+const menuItems = (panel: HTMLElement | null) =>
+  Array.from(panel?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])
+
+function onMenuKey(e: KeyboardEvent<HTMLElement>) {
+  const items = menuItems(e.currentTarget)
+  const at = items.indexOf(document.activeElement as HTMLElement)
+  const next = e.key === 'ArrowDown' ? (at + 1) % items.length
+    : e.key === 'ArrowUp' ? (at <= 0 ? items.length - 1 : at - 1)
+    : e.key === 'Home' ? 0
+    : e.key === 'End' ? items.length - 1
+    : -1
+  if (next < 0 || items.length === 0) return
+  e.preventDefault()
+  items[next].focus()
+}
+
 /** A panel anchored to its trigger, in a portal so no scroller clips it. It
  *  flips above the trigger when there is no room below, and closes on Escape
- *  or a click outside it and any popover opened from it. */
+ *  or a click outside it and any popover opened from it. With `role="menu"`
+ *  focus moves to its first item on opening and the arrow keys move between
+ *  the `menuitem`s. */
 export function Popover({
   open, onOpenChange, anchorRef, focusRef = anchorRef, placement = 'bottom-start', anchorMinWidth = false, offset = 6,
   role, 'aria-label': label, className, children,
@@ -92,6 +110,10 @@ export function Popover({
   }, [open])
 
   useEffect(() => {
+    if (open && role === 'menu') menuItems(panelRef.current)[0]?.focus({ preventScroll: true })
+  }, [open, role])
+
+  useEffect(() => {
     if (!open) return
     const pointer = (event: PointerEvent) => onPointer(event)
     const observer = new ResizeObserver(place)
@@ -116,6 +138,7 @@ export function Popover({
       data-open={open || undefined}
       aria-hidden={!open}
       inert={!open}
+      onKeyDown={role === 'menu' ? onMenuKey : undefined}
       className={cn(
         // Never wider than the window (MARGIN each side).
         'fixed z-50 hidden max-w-[calc(100vw-16px)] translate-y-(--dy) overflow-hidden rounded-xl bg-panel text-fg opacity-0 shadow-(--shadow-md) outline outline-line -outline-offset-1',

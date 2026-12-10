@@ -3,13 +3,11 @@ import { persist } from 'zustand/middleware'
 import type { PillSettings } from '../../shared/bindings'
 import { createAppSlice, type AppSlice } from './appSlice'
 import { createCudaSlice, type CudaSlice } from '../../features/models/cudaSlice'
-import { createUiSlice, DEFAULT_THEME, THEME_NAMES, type UiSlice } from './uiSlice'
+import { createUiSlice, type UiSlice } from './uiSlice'
 import { createUpdateSlice, type UpdateSlice } from './updateSlice'
 import { stashLegacyPill } from './legacyPill'
 
 export const STORE_PERSIST_KEY = 'nexus-voice-storage'
-
-export { THEME_NAMES, type ThemeName } from './uiSlice'
 
 /** State the frontend owns. Backend data lives in the query cache. */
 export type AppState = AppSlice & UiSlice & UpdateSlice & CudaSlice
@@ -26,9 +24,10 @@ export const useAppStore = create<AppState>()(
       name: STORE_PERSIST_KEY,
       // Main-window prefs only. The backend owns the model selection and the
       // pill's preferences, which the pill window reads too.
-      partialize: (state) => ({ theme: state.theme, activeRoute: state.activeRoute, activeSettingsTab: state.activeSettingsTab, modelChosen: state.modelChosen, cudaOfferSeen: state.cudaOfferSeen }),
-      version: 4,
+      partialize: (state) => ({ activeRoute: state.activeRoute, activeSettingsTab: state.activeSettingsTab, modelChosen: state.modelChosen, cudaOfferSeen: state.cudaOfferSeen }),
+      version: 5,
       migrate: (persisted, from) => {
+        // `theme` moved to the backend; a stale one would sit in the store unread.
         const { pillTheme, waveformStyle, liveTranscript, ...rest } = (persisted ?? {}) as Record<string, unknown>
         if (from < 2) {
           // `steps` was replaced by `spectrum`.
@@ -37,10 +36,7 @@ export const useAppStore = create<AppState>()(
           const set = Object.entries(pill).filter(([, v]) => v !== undefined)
           if (set.length > 0) stashLegacyPill(Object.fromEntries(set) as Partial<PillSettings>)
         }
-        // A retired theme has no stylesheet and would render unthemed.
-        if (rest.theme !== undefined && !(THEME_NAMES as readonly unknown[]).includes(rest.theme)) {
-          rest.theme = DEFAULT_THEME
-        }
+        delete rest.theme
         if (from < 3) {
           // The pill's themes moved into Appearance; hotkeys into General.
           if (rest.activeSettingsTab === 'pill') rest.activeSettingsTab = 'appearance'

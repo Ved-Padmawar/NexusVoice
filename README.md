@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.22.1-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.23.0-violet?style=flat-square)
 
 </div>
 
@@ -56,6 +56,7 @@ NexusVoice is a push-to-talk voice transcription tool that lives in your system 
 - **Compact pill overlay** — draggable recording indicator that stays on top while you work
 - **Dashboard** — transcription history, word count and session stats; search it, filter by date or by the app you dictated into (with one-click 7-day, 30-day and this-month ranges), and export what it shows
 - **Transcribe audio files** — import a WAV, MP3, M4A, FLAC or OGG file (up to an hour): it lands in History at once and transcribes in the background, with progress and Cancel in its own row. Files and re-transcriptions queue, and a dictation always goes first
+- **Meetings** — record a meeting from your microphone and, on Windows, the computer's sound (both sides of a call), or import a recording. Each line is labelled with who said it (up to 8 speakers, with an NVIDIA speaker model you download once), speakers can be named, and an optional summary uses your smart formatting connection. Export the notes as Markdown, text or subtitles. Opens in its own window from the sidebar or the tray
 - **Saved dictation audio** — your last few entries keep their audio, stored locally, so you can replay one or transcribe it again with your active model (and undo). Choose how many, or switch it off, in Settings; pinned entries keep theirs
 - **System tray** — runs silently in the background
 

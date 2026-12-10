@@ -5,12 +5,13 @@ import { extractErrorMessage } from '../shared/errors'
 import { logger } from '../shared/logger'
 import { ErrorBoundary, ErrorScreen } from './ErrorBoundary'
 import { mirrorRust, type SliceName } from './mirror'
+import { Themed } from './Themed'
 import { queryClient } from './queryClient'
 
 type Fallback = (message: string, retry: () => void) => ReactNode
 
-/** Render a window once it mirrors the `slices` of Rust's state it shows; a
- *  failed subscribe shows `fallback`, whose retry subscribes again. */
+/** Render a window once it mirrors the `slices` of Rust's state it shows (always
+ *  including `settings`, which holds its theme); a failed subscribe shows `fallback`, whose retry subscribes again. */
 export function bootstrapMirror(
   slices: SliceName[],
   render: () => ReactNode,
@@ -26,7 +27,9 @@ export function bootstrapMirror(
     mirrorRust(slices).then(() => root.render(
       <StrictMode>
         <ErrorBoundary>
-          <QueryClientProvider client={queryClient}>{render()}</QueryClientProvider>
+          <Themed>
+            <QueryClientProvider client={queryClient}>{render()}</QueryClientProvider>
+          </Themed>
         </ErrorBoundary>
       </StrictMode>,
     )).catch((error: unknown) => {

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::mirror::{Committed, Patch, Slice, Store};
-use crate::models::catalog::{self, ModelEntry};
+use crate::models::catalog::{self, DiarizerEntry, ModelEntry};
 use crate::models::idle::ModelUnload;
 use crate::models::language::{self, LanguageSettings};
 use crate::models::provider::{self, canonical_override, ModelRanking};
@@ -37,6 +37,46 @@ pub enum PillTheme {
     Canvas,
     Dawn,
     Glass,
+}
+
+/// The main window's colour theme.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AppTheme {
+    #[default]
+    Steel,
+    Midnight,
+    Mocha,
+    Crimson,
+    Canvas,
+    Dawn,
+    Breeze,
+    Blossom,
+}
+
+/// How meetings are recorded and processed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MeetingSettings {
+    /// Catalog id of the diarization model that labels the speakers.
+    pub diarizer: String,
+    /// Record the computer's sound as well as the microphone.
+    pub system_audio: bool,
+    /// Summarize with the formatter's model once a meeting is transcribed.
+    pub summary: bool,
+    /// Keep a meeting's audio after it is processed.
+    pub keep_audio: bool,
+}
+
+impl Default for MeetingSettings {
+    fn default() -> Self {
+        Self {
+            diarizer: catalog::diarizers()[0].id.clone(),
+            system_audio: true,
+            summary: true,
+            keep_audio: true,
+        }
+    }
 }
 
 /// How the pill draws the capture levels. All four read the same frame.
@@ -162,6 +202,8 @@ struct SettingsFile {
     paste_mode: PasteMode,
     formatter: FormatterSettings,
     pill: PillSettings,
+    theme: AppTheme,
+    meetings: MeetingSettings,
 }
 
 /// What a write can change: the file, and which providers have a key in the
@@ -219,6 +261,10 @@ pub struct SettingsView {
     pub paste_mode: PasteMode,
     pub formatter: FormatterView,
     pub pill: PillSettings,
+    pub theme: AppTheme,
+    pub meetings: MeetingSettings,
+    /// Whether the computer's sound can be recorded on this system.
+    pub system_audio_supported: bool,
 }
 
 impl Slice for Saved {
@@ -237,6 +283,9 @@ impl Slice for Saved {
             paste_mode: file.paste_mode,
             formatter: file.formatter.view(&self.keyed),
             pill: file.pill,
+            theme: file.theme,
+            meetings: file.meetings.clone(),
+            system_audio_supported: crate::audio::meeting_capture::system_audio_supported(),
         }))
     }
 }
@@ -430,6 +479,37 @@ impl Settings {
 
     pub fn set_pill(&self, change: PillSetting) -> std::io::Result<Committed> {
         self.update(|s| s.file.pill.apply(change))
+    }
+
+    pub fn meetings(&self) -> MeetingSettings {
+        self.read(|f| f.meetings.clone())
+    }
+
+    /// The diarization model meetings use: the saved choice, else the first in
+    /// the catalog.
+    pub fn diarizer(&self) -> &'static DiarizerEntry {
+        self.read(|f| catalog::find_diarizer(&f.meetings.diarizer))
+            .unwrap_or(&catalog::diarizers()[0])
+    }
+
+    pub fn set_diarizer(&self, entry: &DiarizerEntry) -> std::io::Result<Committed> {
+        self.update(|s| s.file.meetings.diarizer.clone_from(&entry.id))
+    }
+
+    pub fn set_meeting_system_audio(&self, on: bool) -> std::io::Result<Committed> {
+        self.update(|s| s.file.meetings.system_audio = on)
+    }
+
+    pub fn set_meeting_summary(&self, on: bool) -> std::io::Result<Committed> {
+        self.update(|s| s.file.meetings.summary = on)
+    }
+
+    pub fn set_meeting_keep_audio(&self, on: bool) -> std::io::Result<Committed> {
+        self.update(|s| s.file.meetings.keep_audio = on)
+    }
+
+    pub fn set_theme(&self, theme: AppTheme) -> std::io::Result<Committed> {
+        self.update(|s| s.file.theme = theme)
     }
 
     pub fn set_formatter_enabled(&self, enabled: bool) -> std::io::Result<Committed> {

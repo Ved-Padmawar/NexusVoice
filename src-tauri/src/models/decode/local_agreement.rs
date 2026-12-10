@@ -252,6 +252,7 @@ impl StreamingSession {
             .iter()
             .map(|t| Word {
                 text: (*t).to_string(),
+                start_cs: None,
                 end_cs: None,
             })
             .collect();

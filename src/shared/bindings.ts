@@ -112,7 +112,8 @@ async setPillSetting(change: PillSetting) : Promise<Committed> {
     return await TAURI_INVOKE("set_pill_setting", { change });
 },
 /**
- * With `activate`, the model becomes the active one once it is on disk.
+ * With `activate`, the model becomes the active one once it is on disk; a
+ * diarization model is never active, so it ignores that.
  */
 async startModelDownload(id: string, activate: boolean) : Promise<Committed> {
     return await TAURI_INVOKE("start_model_download", { id, activate });
@@ -160,6 +161,13 @@ async getHardwareProfile() : Promise<HardwareProfileResponse> {
  */
 async getModelCatalog() : Promise<CatalogModel[]> {
     return await TAURI_INVOKE("get_model_catalog");
+},
+/**
+ * The speaker models meetings can use, recommended first. Fixed for the life
+ * of the app.
+ */
+async getDiarizerCatalog() : Promise<CatalogDiarizer[]> {
+    return await TAURI_INVOKE("get_diarizer_catalog");
 },
 /**
  * Look at the model files again, for a view that lists them as it opens.
@@ -301,6 +309,88 @@ async retranscribeTranscript(id: number) : Promise<null> {
  */
 async importAudioFile(path: string, language: string | null) : Promise<null> {
     return await TAURI_INVOKE("import_audio_file", { path, language });
+},
+async setTheme(theme: AppTheme) : Promise<Committed> {
+    return await TAURI_INVOKE("set_theme", { theme });
+},
+async setMeetingDiarizer(id: string) : Promise<Committed> {
+    return await TAURI_INVOKE("set_meeting_diarizer", { id });
+},
+async setMeetingSystemAudio(on: boolean) : Promise<Committed> {
+    return await TAURI_INVOKE("set_meeting_system_audio", { on });
+},
+async setMeetingSummary(on: boolean) : Promise<Committed> {
+    return await TAURI_INVOKE("set_meeting_summary", { on });
+},
+async setMeetingKeepAudio(on: boolean) : Promise<Committed> {
+    return await TAURI_INVOKE("set_meeting_keep_audio", { on });
+},
+async startMeeting() : Promise<number> {
+    return await TAURI_INVOKE("start_meeting");
+},
+async stopMeeting() : Promise<null> {
+    return await TAURI_INVOKE("stop_meeting");
+},
+/**
+ * Stop the recording and delete it.
+ */
+async discardMeeting() : Promise<null> {
+    return await TAURI_INVOKE("discard_meeting");
+},
+/**
+ * Add an audio file as a meeting and queue it for processing.
+ */
+async importMeeting(path: string) : Promise<number> {
+    return await TAURI_INVOKE("import_meeting", { path });
+},
+async cancelMeetingProcessing(id: number) : Promise<null> {
+    return await TAURI_INVOKE("cancel_meeting_processing", { id });
+},
+/**
+ * Process a failed meeting again.
+ */
+async retryMeeting(id: number) : Promise<null> {
+    return await TAURI_INVOKE("retry_meeting", { id });
+},
+/**
+ * Newest first.
+ */
+async listMeetings() : Promise<MeetingListItem[]> {
+    return await TAURI_INVOKE("list_meetings");
+},
+async getMeeting(id: number) : Promise<MeetingDetail> {
+    return await TAURI_INVOKE("get_meeting", { id });
+},
+async renameMeeting(id: number, title: string) : Promise<null> {
+    return await TAURI_INVOKE("rename_meeting", { id, title });
+},
+/**
+ * Name one of a meeting's speakers; an empty name goes back to "Speaker N".
+ */
+async renameSpeaker(meetingId: number, speaker: number, name: string) : Promise<null> {
+    return await TAURI_INVOKE("rename_speaker", { meetingId, speaker, name });
+},
+/**
+ * Delete a meeting, its audio, and any processing of it.
+ */
+async deleteMeeting(id: number) : Promise<null> {
+    return await TAURI_INVOKE("delete_meeting", { id });
+},
+async openMeetingsWindow() : Promise<null> {
+    return await TAURI_INVOKE("open_meetings_window");
+},
+/**
+ * Save a meeting's notes into the user's Downloads folder, never over an
+ * existing file. The path it went to.
+ */
+async exportMeeting(id: number, format: MeetingExportFormat) : Promise<string> {
+    return await TAURI_INVOKE("export_meeting", { id, format });
+},
+/**
+ * Open the file manager with a meeting's audio selected.
+ */
+async showMeetingAudio(id: number) : Promise<null> {
+    return await TAURI_INVOKE("show_meeting_audio", { id });
 }
 }
 
@@ -340,11 +430,20 @@ transcriptionWarning: "transcription-warning"
 /** user-defined types **/
 
 export type ApiError = { code: string; message: string }
+/**
+ * The main window's colour theme.
+ */
+export type AppTheme = "steel" | "midnight" | "mocha" | "crimson" | "canvas" | "dawn" | "breeze" | "blossom"
 export type AudioFileInfo = { name: string; sizeBytes: number;
 /**
  * `None` when the file doesn't say how long it plays.
  */
 durationSeconds: number | null }
+export type CatalogDiarizer = { id: string; displayName: string; family: string; sizeBytes: number;
+/**
+ * The most speakers it tells apart.
+ */
+maxSpeakers: number; description: string }
 export type CatalogModel = { id: string; displayName: string; family: string;
 /**
  * Every decode path this model supports.
@@ -405,7 +504,7 @@ export type DictionaryResponse = { id: number; term: string; replacement: string
 export type Download = { id: string; status: DownloadStatus; progress: number; error: string | null }
 export type DownloadStatus = "queued" | "running" | "error"
 /**
- * A model on disk.
+ * A model file on disk, speech or diarizer.
  */
 export type DownloadedModel = { variant: string; displayName: string; sizeBytes: number }
 export type ExportFormat = "txt" | "json"
@@ -538,6 +637,89 @@ supported: boolean;
  */
 options: LanguageOption[] }
 /**
+ * A meeting being recorded.
+ */
+export type LiveMeeting = { id: number; elapsedMs: number;
+/**
+ * Peak of the latest quarter second, 0 to 1.
+ */
+level: number;
+/**
+ * The computer's sound is being recorded too.
+ */
+systemAudio: boolean }
+/**
+ * A meeting with everything it produced.
+ */
+export type MeetingDetail = { id: number; title: string; createdAt: string; durationMs: number; source: MeetingSource; status: MeetingStatus;
+/**
+ * Markdown; `None` when it was off, unavailable, or failed.
+ */
+summary: string | null;
+/**
+ * Why the meeting failed.
+ */
+error: string | null;
+/**
+ * Where the audio is, when it was kept.
+ */
+audioPath: string | null; segments: MeetingSegment[];
+/**
+ * The names given to speakers; the others show as "Speaker N".
+ */
+speakers: SpeakerName[] }
+export type MeetingExportFormat = "md" | "txt" | "srt"
+/**
+ * A meeting as the list shows it.
+ */
+export type MeetingListItem = { id: number; title: string; createdAt: string; durationMs: number; status: MeetingStatus; hasTranscript: boolean;
+/**
+ * Whether its audio was kept.
+ */
+hasAudio: boolean }
+/**
+ * One line of a meeting: what one speaker said, and when.
+ */
+export type MeetingSegment = {
+/**
+ * 1-based, in order of first appearance.
+ */
+speaker: number; startMs: number; endMs: number; text: string }
+/**
+ * What the windows show of meetings in progress.
+ */
+export type MeetingSession = { recording: LiveMeeting | null; processing: Processing | null;
+/**
+ * Waiting for the one being processed, in order.
+ */
+queued: number[] }
+/**
+ * How meetings are recorded and processed.
+ */
+export type MeetingSettings = {
+/**
+ * Catalog id of the diarization model that labels the speakers.
+ */
+diarizer: string;
+/**
+ * Record the computer's sound as well as the microphone.
+ */
+systemAudio: boolean;
+/**
+ * Summarize with the formatter's model once a meeting is transcribed.
+ */
+summary: boolean;
+/**
+ * Keep a meeting's audio after it is processed.
+ */
+keepAudio: boolean }
+export type MeetingSource = "live" | "file"
+export type MeetingStatus =
+/**
+ * Being recorded, or interrupted while it was.
+ */
+"recording" | "queued" | "processing" | "done" | "failed"
+/**
  * A model download was cancelled, from any window.
  */
 export type ModelDownloadCancelled = { id: string }
@@ -646,7 +828,16 @@ export type Patch = { slice: "settings"; value: SettingsView } |
 /**
  * Writes that change History's totals and daily words.
  */
-{ slice: "historyTotals"; value: number }
+{ slice: "historyTotals"; value: number } |
+/**
+ * Writes to the meetings tables; a window reads again what it shows at each.
+ */
+{ slice: "meetings"; value: number } |
+/**
+ * The meeting being recorded and the processing queue.
+ */
+{ slice: "meetingSession"; value: MeetingSession }
+export type Phase = "transcribing" | "labelling" | "summarizing"
 /**
  * The pill's box in CSS pixels, relative to the window's client area.
  */
@@ -683,6 +874,19 @@ export type Pipeline = "single-shot" | "streaming"
  * An entry's text and model before a re-transcription.
  */
 export type Previous = { text: string; model: string | null }
+/**
+ * The meeting being processed.
+ */
+export type Processing = { id: number; phase: Phase;
+/**
+ * 0 to 1 through the phase. Only transcribing reports it; the others
+ * stay at 0 until they are done.
+ */
+progress: number;
+/**
+ * Waiting for a dictation to finish.
+ */
+paused: boolean }
 export type ProfileUpdate = { baseUrl: string; model: string;
 /**
  * `None` keeps the saved key, an empty string removes it.
@@ -742,11 +946,19 @@ language: LanguageSettings; modelUnload: ModelUnload;
 /**
  * Input device id; `None` follows the OS default.
  */
-inputDevice: string | null; keepMicOpen: boolean; savedAudio: SavedAudio; pasteMode: PasteMode; formatter: FormatterView; pill: PillSettings }
+inputDevice: string | null; keepMicOpen: boolean; savedAudio: SavedAudio; pasteMode: PasteMode; formatter: FormatterView; pill: PillSettings; theme: AppTheme; meetings: MeetingSettings;
+/**
+ * Whether the computer's sound can be recorded on this system.
+ */
+systemAudioSupported: boolean }
 /**
  * The name of a slice, for a window to say which ones it mirrors.
  */
-export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals"
+export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals" | "meetings" | "meetingSession"
+/**
+ * The name given to one of a meeting's speakers.
+ */
+export type SpeakerName = { speaker: number; name: string }
 export type TranscriptResponse = { id: number; content: string; wordCount: number; durationSeconds: number | null;
 /**
  * App the transcript was dictated into; `None` when it wasn't determined.

@@ -3,6 +3,7 @@ pub mod capture;
 pub mod chime;
 pub mod error;
 pub mod file;
+pub mod meeting_capture;
 pub mod resampler;
 pub mod waveform;
 

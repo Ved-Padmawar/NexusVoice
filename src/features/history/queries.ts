@@ -47,7 +47,7 @@ const pageArg = (filters: TranscriptFilters, cursor: Cursor): PageQuery => ({
 
 /** A read of History at a revision is current for good. A failed one is
  *  retried, soon, so the change it was for still shows. */
-const AT_REVISION = { staleTime: Infinity, retry: 2, retryDelay: (failures: number) => 100 * 2 ** failures } as const
+export const AT_REVISION = { staleTime: Infinity, retry: 2, retryDelay: (failures: number) => 100 * 2 ** failures } as const
 
 /** The newest pages an earlier revision of `list` read. */
 function earlierPages(list: readonly unknown[]): TranscriptPages | undefined {

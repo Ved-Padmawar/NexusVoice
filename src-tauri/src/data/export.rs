@@ -135,15 +135,23 @@ pub async fn export(
         Local::now().format("%Y-%m-%d"),
         format.extension()
     );
-    // Off the runtime: a slow folder must not stall other commands.
+    let count = rows.len();
+    let path = write_new(dir, file_name, render(format, &rows)).await?;
+    Ok(Some((path, count)))
+}
+
+/// Write `bytes` to `dir/file_name`, or the first free "name (n).ext", off the
+/// runtime so a slow folder can't stall other commands. A failed write leaves
+/// no file.
+pub async fn write_new(dir: PathBuf, file_name: String, bytes: Vec<u8>) -> Result<PathBuf, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (path, mut file) = create_without_overwriting(&dir, &file_name)?;
-        if let Err(e) = file.write_all(&render(format, &rows)) {
+        if let Err(e) = file.write_all(&bytes) {
             drop(file);
             let _ = std::fs::remove_file(&path);
             return Err(e);
         }
-        Ok(Some((path, rows.len())))
+        Ok(path)
     })
     .await
     .map_err(|e| e.to_string())?

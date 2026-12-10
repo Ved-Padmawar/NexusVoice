@@ -1,9 +1,10 @@
-//! Parent side: [`Supervisor`], the owner of one model's worker process.
+//! Parent side: [`Supervisor`], the owner of one model's worker process, speech
+//! or diarization.
 //! Dropping it ends the worker, freeing the model's CPU and GPU memory.
 //!
 //! Calls take turns on the owner lock. Each call to the worker has a deadline
 //! scaled to its audio; a worker that misses it is killed as hung. A crashed or
-//! hung transcription is retried once in a fresh worker, on the CPU if the GPU
+//! hung transcription or diarization is retried once in a fresh worker, on the CPU if the GPU
 //! failed. [`Supervisor::cancel`] bypasses the lock and kills the busy worker.
 
 use std::fmt;
@@ -13,7 +14,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use log::{debug, error, info, warn};
-use transcribe_cpp::{Backend, RunOptions, StreamOptions, StreamText, StreamUpdate, Transcript};
+use transcribe_cpp::{
+    Backend, RunOptions, SpeakerSegment, StreamOptions, StreamText, StreamUpdate, Transcript,
+};
 
 use super::process::{encode_request, Control, Failure, Worker};
 use super::protocol::{LoadedInfo, Request, Response};
@@ -227,6 +230,16 @@ impl Supervisor {
         run: &RunOptions,
     ) -> Result<Ran, EngineError> {
         lock_recovering(&self.owner).transcribe(&self.shared, pcm, run, mark.0)
+    }
+
+    /// Diarize a whole recording of 16 kHz mono PCM, with a diarization model
+    /// loaded. Retried like [`Self::transcribe`].
+    pub fn diarize(
+        &self,
+        mark: CancelMark,
+        pcm: &[f32],
+    ) -> Result<Vec<SpeakerSegment>, EngineError> {
+        lock_recovering(&self.owner).diarize(&self.shared, pcm, mark.0)
     }
 
     /// Begin a live stream. Other calls wait until its handle ends.
@@ -547,9 +560,6 @@ impl Owner {
         }
     }
 
-    /// Retry once after a crash, hang or backend error, on CPU if the GPU
-    /// failed; a first GPU backend error retries on the GPU for free. A hang
-    /// or backend error on CPU is final.
     fn transcribe(
         &mut self,
         shared: &Shared,
@@ -560,24 +570,69 @@ impl Owner {
         let request = Request::Run {
             options: run.clone(),
         };
+        self.run_retrying(
+            "transcription",
+            &request,
+            pcm,
+            epoch,
+            shared,
+            |response| match response {
+                Response::Transcript {
+                    transcript,
+                    truncated,
+                } => Ok(Ran {
+                    transcript,
+                    truncated,
+                }),
+                other => Err(unexpected(&other)),
+            },
+        )
+    }
+
+    fn diarize(
+        &mut self,
+        shared: &Shared,
+        pcm: &[f32],
+        epoch: u64,
+    ) -> Result<Vec<SpeakerSegment>, EngineError> {
+        self.run_retrying(
+            "diarization",
+            &Request::Diarize,
+            pcm,
+            epoch,
+            shared,
+            |response| match response {
+                Response::Diarized { segments } => Ok(segments),
+                other => Err(unexpected(&other)),
+            },
+        )
+    }
+
+    /// Run `request` over `pcm`, retrying once after a crash, hang or backend
+    /// error, on CPU if the GPU failed; a first GPU backend error retries on
+    /// the GPU for free. A hang or backend error on CPU is final. `accept`
+    /// takes the response that answers `request`, or fails on any other.
+    fn run_retrying<T>(
+        &mut self,
+        what: &str,
+        request: &Request,
+        pcm: &[f32],
+        epoch: u64,
+        shared: &Shared,
+        accept: impl Fn(Response) -> Result<T, Failure>,
+    ) -> Result<T, EngineError> {
         let mut retried = false;
         loop {
             self.ensure_worker(shared, epoch)?;
             let deadline = self.deadlines().run(pcm.len());
-            match self.call_work(shared, &request, Some(pcm), deadline, epoch) {
-                Ok(Response::Transcript {
-                    transcript,
-                    truncated,
-                }) => {
-                    self.run_succeeded();
-                    return Ok(Ran {
-                        transcript,
-                        truncated,
-                    });
+            match self.call_work(shared, request, Some(pcm), deadline, epoch) {
+                Ok(response) => {
+                    return accept(response)
+                        .inspect(|_| self.run_succeeded())
+                        .map_err(Into::into);
                 }
-                Ok(other) => return Err(unexpected(&other).into()),
                 Err(failure) if failure.worker_lost() => {
-                    let on_gpu = self.worker_lost("transcription", &failure);
+                    let on_gpu = self.worker_lost(what, &failure);
                     let failed_on_cpu =
                         !on_gpu && matches!(failure, Failure::Hung(_) | Failure::Backend(_));
                     // Still allowed after a first backend error on the GPU.
@@ -586,9 +641,9 @@ impl Owner {
                         return Err(failure.into());
                     }
                     if fresh_gpu {
-                        warn!("retrying the transcription in a fresh GPU worker");
+                        warn!("retrying the {what} in a fresh GPU worker");
                     } else {
-                        warn!("retrying the transcription in a fresh worker");
+                        warn!("retrying the {what} in a fresh worker");
                         retried = true;
                     }
                 }

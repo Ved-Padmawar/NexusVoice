@@ -61,8 +61,7 @@ const CudaOfferModal = lazy(() => import('../features/models/CudaOfferModal').th
 const ModelPickerModal = lazy(() => import('../features/models/ModelPickerModal').then(m => ({ default: m.ModelPickerModal })))
 
 function App() {
-  const { theme, starting, modelChosen, cudaOfferOpen, startup } = useAppStore(useShallow(s => ({
-    theme: s.theme,
+  const { starting, modelChosen, cudaOfferOpen, startup } = useAppStore(useShallow(s => ({
     starting: s.starting,
     modelChosen: s.modelChosen,
     cudaOfferOpen: s.cudaOfferOpen,
@@ -111,10 +110,6 @@ function App() {
   }, [])
 
   useEffect(() => { void migrateLegacyPill() }, [])
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
 
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {

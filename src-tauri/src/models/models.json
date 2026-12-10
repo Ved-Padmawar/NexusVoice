@@ -1,5 +1,5 @@
 {
-  "$comment": "Model catalog. Adding a model = adding an entry here; no Rust changes needed. `pipelines` lists every path a model supports (a model may support both); `default_pipeline` is the one used unless the user overrides it. Sizes are exact download sizes in bytes. `languages` are the codes the model accepts, copied from its GGUF `general.languages`; `language_names` names every one of them (by primary subtag). `benchmark` drives the recommendation: `gpu_xrt`/`cpu_xrt` are times faster than real time, `errors` the FLEURS word (or character) error rate in percent per primary subtag. Copied from @handy-computer/models 0.5.0 (MIT; github.com/handy-computer/models), measured at Q8_0 on a Ryzen 7 4750U (Vulkan and CPU).",
+  "$comment": "Model catalog. Adding a model = adding an entry here; no Rust changes needed. `pipelines` lists every path a model supports (a model may support both); `default_pipeline` is the one used unless the user overrides it. Sizes are exact download sizes in bytes. `languages` are the codes the model accepts, copied from its GGUF `general.languages`; `language_names` names every one of them (by primary subtag). `benchmark` drives the recommendation: `gpu_xrt`/`cpu_xrt` are times faster than real time, `errors` the FLEURS word (or character) error rate in percent per primary subtag. Copied from @handy-computer/models 0.5.0 (MIT; github.com/handy-computer/models), measured at Q8_0 on a Ryzen 7 4750U (Vulkan and CPU). `diarizers` are the speaker models meeting mode labels speakers with, best first; they are downloaded like any model but are never speech models.",
   "language_names": {"af": "Afrikaans", "am": "Amharic", "ar": "Arabic", "as": "Assamese", "az": "Azerbaijani", "ba": "Bashkir", "be": "Belarusian", "bg": "Bulgarian", "bn": "Bengali", "bo": "Tibetan", "br": "Breton", "bs": "Bosnian", "ca": "Catalan", "cs": "Czech", "cy": "Welsh", "da": "Danish", "de": "German", "el": "Greek", "en": "English", "es": "Spanish", "et": "Estonian", "eu": "Basque", "fa": "Persian", "fi": "Finnish", "fil": "Filipino", "fo": "Faroese", "fr": "French", "gl": "Galician", "gu": "Gujarati", "ha": "Hausa", "haw": "Hawaiian", "he": "Hebrew", "hi": "Hindi", "hr": "Croatian", "ht": "Haitian Creole", "hu": "Hungarian", "hy": "Armenian", "id": "Indonesian", "is": "Icelandic", "it": "Italian", "ja": "Japanese", "jw": "Javanese", "jv": "Javanese", "ka": "Georgian", "kk": "Kazakh", "km": "Khmer", "kn": "Kannada", "ko": "Korean", "la": "Latin", "lb": "Luxembourgish", "ln": "Lingala", "lo": "Lao", "lt": "Lithuanian", "lv": "Latvian", "mg": "Malagasy", "mi": "Maori", "mk": "Macedonian", "ml": "Malayalam", "mn": "Mongolian", "mr": "Marathi", "ms": "Malay", "mt": "Maltese", "my": "Burmese", "nb": "Norwegian Bokmål", "ne": "Nepali", "nl": "Dutch", "nn": "Norwegian Nynorsk", "no": "Norwegian", "oc": "Occitan", "pa": "Punjabi", "pl": "Polish", "ps": "Pashto", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian", "sa": "Sanskrit", "sd": "Sindhi", "si": "Sinhala", "sk": "Slovak", "sl": "Slovenian", "sn": "Shona", "so": "Somali", "sq": "Albanian", "sr": "Serbian", "su": "Sundanese", "sv": "Swedish", "sw": "Swahili", "ta": "Tamil", "te": "Telugu", "tg": "Tajik", "th": "Thai", "tk": "Turkmen", "tl": "Tagalog", "tr": "Turkish", "tt": "Tatar", "uk": "Ukrainian", "ur": "Urdu", "uz": "Uzbek", "vi": "Vietnamese", "yi": "Yiddish", "yo": "Yoruba", "yue": "Cantonese", "zh": "Chinese"},
   "models": [
     {
@@ -338,6 +338,28 @@
       "tier": 60,
       "description": "Maximum accuracy",
       "detail": "Full multilingual Large v3. Requires 6+ GB VRAM. Slower than Turbo but marginally more accurate."
+    }
+  ],
+  "diarizers": [
+    {
+      "id": "nemotron-3-diarization",
+      "display_name": "Nemotron 3 Diarization",
+      "family": "nemotron",
+      "filename": "Nemotron-3-Diarization-Q8_0.gguf",
+      "url": "https://huggingface.co/thevedp/nexusvoice-models/resolve/main/Nemotron-3-Diarization-Q8_0.gguf",
+      "size_bytes": 108664384,
+      "max_speakers": 8,
+      "description": "The newest and most accurate. Best for larger meetings."
+    },
+    {
+      "id": "sortformer-4spk-v2.1",
+      "display_name": "Sortformer 4 Speakers",
+      "family": "sortformer",
+      "filename": "diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf",
+      "url": "https://huggingface.co/thevedp/nexusvoice-models/resolve/main/diar_streaming_sortformer_4spk-v2.1-Q8_0.gguf",
+      "size_bytes": 139310336,
+      "max_speakers": 4,
+      "description": "An earlier model that suits small meetings and interviews."
     }
   ]
 }

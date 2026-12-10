@@ -11,6 +11,7 @@ export type { SliceName }
 export const ALL_SLICES = Object.keys({
   settings: true, hotkeys: true, models: true, downloads: true, cuda: true, recording: true,
   jobs: true, dictionary: true, savedAudio: true, history: true, historyTotals: true,
+  meetings: true, meetingSession: true,
 } satisfies Record<SliceName, true>) as SliceName[]
 
 const held = new Map<SliceName, { rev: number; value: unknown }>()

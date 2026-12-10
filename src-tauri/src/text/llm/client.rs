@@ -9,13 +9,18 @@ use super::anthropic;
 use super::completion::Completion;
 use super::config::FormatConfig;
 use super::openai::{self, ChatMessage, ChatRequest};
-use super::prompt::build_system_prompt;
+use super::prompt::{build_system_prompt, MEETING_SUMMARY_PROMPT};
 use crate::platform::focus::AppCategory;
 
 /// Upper bound on a formatting request. Local models can be slow; cloud is fast.
 /// Kept generous so a slow local model doesn't spuriously fail, but bounded so a
 /// hung endpoint can't block the transcript paste forever.
 const REQUEST_TIMEOUT: Duration = Duration::from_mins(1);
+
+/// A meeting is read whole, so a summary of it takes longer than a dictation.
+const MEETING_SUMMARY_TIMEOUT: Duration = Duration::from_mins(5);
+/// The notes are short whatever the meeting's length.
+const MEETING_SUMMARY_TOKENS: u32 = 1500;
 
 /// Format `raw` via the configured endpoint. Returns the cleaned text.
 ///
@@ -40,6 +45,26 @@ pub async fn format_transcript(
 
     let completion = complete(cfg, &system, raw, max_tokens, 0.3, REQUEST_TIMEOUT).await?;
 
+    accept(&completion)
+}
+
+/// Notes for a meeting's speaker-labelled `transcript`: a summary and its
+/// action items, as Markdown. An error means the meeting has no notes; it is
+/// still saved.
+pub async fn summarize_meeting(cfg: &FormatConfig, transcript: &str) -> Result<String, String> {
+    let transcript = transcript.trim();
+    if transcript.is_empty() {
+        return Err("there is nothing to summarize".to_string());
+    }
+    let completion = complete(
+        cfg,
+        MEETING_SUMMARY_PROMPT,
+        transcript,
+        MEETING_SUMMARY_TOKENS,
+        0.3,
+        MEETING_SUMMARY_TIMEOUT,
+    )
+    .await?;
     accept(&completion)
 }
 

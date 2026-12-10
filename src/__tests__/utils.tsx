@@ -29,6 +29,9 @@ const DEFAULT_SETTINGS: SettingsView = {
   pasteMode: 'auto',
   formatter: { enabled: false, provider: 'ollama', profiles: {} },
   pill: { theme: 'steel', waveformStyle: 'bars', liveTranscript: false, startSound: false },
+  theme: 'steel',
+  meetings: { diarizer: 'diarizer', systemAudio: true, summary: true, keepAudio: true },
+  systemAudioSupported: true,
 }
 
 /** A slice's value as a commit at `rev` sent it. */
@@ -55,6 +58,8 @@ const FRESH: PatchAt[] = [
   { slice: 'savedAudio', rev: 0, value: { bytes: 0, cleanupFailed: false } },
   { slice: 'history', rev: 0, value: 0 },
   { slice: 'historyTotals', rev: 0, value: 0 },
+  { slice: 'meetings', rev: 0, value: 0 },
+  { slice: 'meetingSession', rev: 0, value: { recording: null, processing: null, queued: [] } },
 ]
 
 /** How a test sends a window one slice's commit. */

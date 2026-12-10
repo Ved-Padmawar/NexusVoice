@@ -180,7 +180,7 @@ fn active_model(
     library: &ModelLibrary,
 ) -> Result<&'static ModelEntry, ApiError> {
     Some(settings.active_model())
-        .filter(|entry| library.is_downloaded(entry))
+        .filter(|entry| library.is_downloaded(*entry))
         .ok_or_else(|| ApiError::new("model_missing", "Download a model first."))
 }
 

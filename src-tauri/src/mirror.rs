@@ -16,6 +16,7 @@ use tauri::ipc::Channel;
 
 use crate::bridge::commands::dto::DictionaryResponse;
 use crate::jobs::JobSnapshot;
+use crate::meetings::MeetingSession;
 use crate::models::cuda::CudaStatus;
 use crate::models::library::{Download, DownloadedModel};
 use crate::recordings::SavedAudioStatus;
@@ -48,6 +49,10 @@ pub enum Patch {
     History(u64),
     /// Writes that change History's totals and daily words.
     HistoryTotals(u64),
+    /// Writes to the meetings tables; a window reads again what it shows at each.
+    Meetings(u64),
+    /// The meeting being recorded and the processing queue.
+    MeetingSession(MeetingSession),
 }
 
 /// The name of a slice, for a window to say which ones it mirrors.
@@ -65,6 +70,8 @@ pub enum SliceName {
     SavedAudio,
     History,
     HistoryTotals,
+    Meetings,
+    MeetingSession,
 }
 
 impl Patch {
@@ -81,6 +88,8 @@ impl Patch {
             Self::SavedAudio(_) => SliceName::SavedAudio,
             Self::History(_) => SliceName::History,
             Self::HistoryTotals(_) => SliceName::HistoryTotals,
+            Self::Meetings(_) => SliceName::Meetings,
+            Self::MeetingSession(_) => SliceName::MeetingSession,
         }
     }
 }

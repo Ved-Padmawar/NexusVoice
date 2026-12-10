@@ -93,6 +93,43 @@ pub(super) fn history() -> &'static History {
     }
 }
 
+/// Writes to the meetings tables since launch. A window reads again what it
+/// shows at each.
+#[derive(Clone, PartialEq)]
+struct MeetingRevision(u64);
+
+impl Slice for MeetingRevision {
+    fn patch(&self) -> Patch {
+        Patch::Meetings(self.0)
+    }
+}
+
+pub(super) struct MeetingWrites(Store<MeetingRevision>);
+
+impl MeetingWrites {
+    pub(super) fn wrote(&self) -> Committed {
+        self.0.set(|writes| writes.0 += 1)
+    }
+}
+
+/// The meetings' revision store. Each test thread gets its own, like History's.
+pub(super) fn meeting_writes() -> &'static MeetingWrites {
+    #[cfg(not(test))]
+    {
+        static WRITES: std::sync::LazyLock<MeetingWrites> =
+            std::sync::LazyLock::new(|| MeetingWrites(Store::new(MeetingRevision(0))));
+        &WRITES
+    }
+    #[cfg(test)]
+    {
+        thread_local! {
+            static WRITES: &'static MeetingWrites =
+                Box::leak(Box::new(MeetingWrites(Store::new(MeetingRevision(0)))));
+        }
+        WRITES.with(|writes| *writes)
+    }
+}
+
 /// Database init failed. Commands surface this instead of waiting forever.
 pub struct DbUnavailable(pub String);
 
@@ -104,6 +141,7 @@ pub struct Database {
 impl Default for Database {
     fn default() -> Self {
         history();
+        meeting_writes();
         Self {
             pool: SetOnce::new(),
         }

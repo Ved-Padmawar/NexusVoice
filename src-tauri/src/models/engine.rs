@@ -4,7 +4,7 @@ use std::path::Path;
 
 use transcribe_cpp::{RunExtension, RunOptions, StreamOptions, TimestampKind, WhisperRunOptions};
 
-use crate::engine::{CancelMark, Canceller, EngineError, Ran, Supervisor, WorkerSpec};
+use crate::engine::{CancelMark, Canceller, EngineError, ModelInfo, Ran, Supervisor, WorkerSpec};
 use crate::models::catalog::ModelEntry;
 use crate::models::decode::StreamSession;
 use crate::models::transcript::{TimedSegment, Word};
@@ -96,7 +96,9 @@ impl TranscriptionEngine {
         );
 
         // Asking for finer than the model offers is rejected outright.
-        let caps = info.capabilities;
+        let ModelInfo::Speech(caps) = info.model else {
+            return Err(load_failure(entry, &"not a speech model"));
+        };
         let timestamps = match caps.max_timestamp_kind {
             TimestampKind::None => TimestampKind::None,
             TimestampKind::Segment => TimestampKind::Segment,
@@ -285,6 +287,7 @@ fn build_segments(transcript: &transcribe_cpp::Transcript) -> Vec<TimedSegment> 
             .map(|w| Word {
                 text: strip_hallucination_tokens(&w.text).trim().to_string(),
                 // Milliseconds here; the pipeline works in centiseconds.
+                start_cs: (w.t0_ms >= 0).then_some(w.t0_ms / 10),
                 end_cs: (w.t1_ms >= 0).then_some(w.t1_ms / 10),
             })
             .collect();
@@ -315,6 +318,7 @@ fn split_segment_text(text: &str) -> Vec<Word> {
         .split_whitespace()
         .map(|w| Word {
             text: w.to_string(),
+            start_cs: None,
             end_cs: None,
         })
         .collect()

@@ -32,3 +32,27 @@ fn only_an_eof_between_frames_is_a_clean_end() {
         assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof, "cut at {cut}");
     }
 }
+
+#[test]
+fn diarized_segments_survive_a_missing_confidence() {
+    // The engine reports an unavailable confidence as NaN, which only
+    // round-trips through `null`.
+    let response = Response::Diarized {
+        segments: vec![SpeakerSegment {
+            t0_ms: 0,
+            t1_ms: 1_500,
+            speaker_id: 2,
+            p: f32::NAN,
+        }],
+    };
+    let mut buf = Vec::new();
+    write_message(&mut buf, &response, None).unwrap();
+
+    let (read, _): (Response, Vec<f32>) = read_message(&mut buf.as_slice()).unwrap().unwrap();
+
+    let Response::Diarized { segments } = read else {
+        panic!("expected Diarized, got {read:?}");
+    };
+    assert_eq!((segments[0].t1_ms, segments[0].speaker_id), (1_500, 2));
+    assert!(segments[0].p.is_nan());
+}

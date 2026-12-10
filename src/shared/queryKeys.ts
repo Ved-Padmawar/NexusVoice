@@ -9,7 +9,7 @@ export type TranscriptFilters = {
 export const isNarrowed = ({ from, to, app }: TranscriptFilters) => !!from || !!to || !!app
 export const isFiltered = (filters: TranscriptFilters) => isNarrowed(filters) || filters.sortAsc
 
-/** History reads end with the History revision they read at. */
+/** History and Meetings reads end with the revision they read at. */
 export const queryKeys = {
   transcripts: (filters: TranscriptFilters) => ['transcripts', 'feed', filters] as const,
   transcriptSearch: (query: string, filters: TranscriptFilters) =>
@@ -17,6 +17,9 @@ export const queryKeys = {
   stats: (rev: number) => ['stats', rev] as const,
   dailyWords: (days: number, localDate: string, utcOffset: number, rev: number) => ['stats', 'daily', days, localDate, utcOffset, rev] as const,
   historyApps: (rev: number) => ['historyApps', rev] as const,
+  diarizers: ['diarizers'] as const,
+  meetings: (rev: number) => ['meetings', 'list', rev] as const,
+  meeting: (id: number, rev: number) => ['meetings', 'detail', id, rev] as const,
   catalog: ['catalog'] as const,
   languages: ['languages'] as const,
   inputDevices: ['inputDevices'] as const,

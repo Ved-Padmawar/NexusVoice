@@ -4,8 +4,9 @@
 #[derive(Debug, Clone, PartialEq)]
 pub struct Word {
     pub text: String,
-    /// End timestamp in centiseconds, `None` when the model reports no
-    /// per-word timing.
+    /// Start and end timestamps in centiseconds, `None` when the model reports
+    /// no per-word timing.
+    pub start_cs: Option<i64>,
     pub end_cs: Option<i64>,
 }
 
@@ -31,9 +32,14 @@ fn is_spaceless(c: char) -> bool {
 /// Join words into a transcript, attaching trailing punctuation to its word and
 /// leaving no space between two spaceless-script characters.
 pub fn join_words<'a>(words: impl IntoIterator<Item = &'a Word>) -> String {
+    join_texts(words.into_iter().map(|w| w.text.as_str()))
+}
+
+/// [`join_words`] for the words' text alone.
+pub fn join_texts<'a>(texts: impl IntoIterator<Item = &'a str>) -> String {
     let mut out = String::new();
-    for w in words {
-        let t = w.text.trim();
+    for text in texts {
+        let t = text.trim();
         let Some(first) = t.chars().next() else {
             continue;
         };

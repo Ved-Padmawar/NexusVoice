@@ -19,16 +19,13 @@ beforeEach(() => { takeLegacyPill() })
 describe('persist — migrate', () => {
   it('hands the pill preferences older versions kept to the backend', () => {
     // The backend owns them now, so the pill window reads the same values.
-    const out = migrate({ theme: 'midnight', pillTheme: 'dawn', waveformStyle: 'memo', liveTranscript: true }, 1)
+    const out = migrate({ pillTheme: 'dawn', waveformStyle: 'memo', liveTranscript: true, modelChosen: true }, 1)
     expect(takeLegacyPill()).toEqual({ theme: 'dawn', waveformStyle: 'memo', liveTranscript: true })
-    expect(out).toEqual({ theme: 'midnight' })
+    expect(out).toEqual({ modelChosen: true })
   })
 
-  it('moves a retired window theme to the default', () => {
-    // Indigo and Orchid were retired after v3, so they arrive from v3 blobs too.
-    for (const theme of ['abyss', 'pine', 'indigo', 'orchid']) {
-      expect(migrate({ theme }, 3)).toEqual({ theme: 'steel' })
-    }
+  it('drops the window theme, which the backend owns now', () => {
+    expect(migrate({ theme: 'midnight', modelChosen: true }, 4)).toEqual({ modelChosen: true })
   })
 
   it('rewrites the removed "steps" waveform style to "spectrum" on the way', () => {
@@ -38,14 +35,14 @@ describe('persist — migrate', () => {
   })
 
   it('hands nothing over from a blob already at the current version', () => {
-    migrate({ theme: 'steel' }, 4)
+    migrate({ modelChosen: true }, 5)
     expect(takeLegacyPill()).toBeNull()
   })
 
   it('survives an empty or partial persisted blob', () => {
     // A truncated write must not throw and block startup.
     expect(() => migrate({}, 0)).not.toThrow()
-    expect(() => migrate({ theme: 'steel' }, 0)).not.toThrow()
+    expect(() => migrate({ modelChosen: true }, 0)).not.toThrow()
   })
 })
 
@@ -58,7 +55,6 @@ describe('persist — partialize', () => {
       'activeSettingsTab',
       'cudaOfferSeen',
       'modelChosen',
-      'theme',
     ])
   })
 

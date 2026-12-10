@@ -11,7 +11,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use transcribe_cpp::{
-    Backend, Capabilities, RunOptions, StreamOptions, StreamText, StreamUpdate, Transcript,
+    Backend, Capabilities, DiarizeInfo, RunOptions, SpeakerSegment, StreamOptions, StreamText,
+    StreamUpdate, Transcript,
 };
 
 /// Refuse frames larger than this: a garbage length must not turn into a
@@ -32,6 +33,8 @@ pub enum Request {
     Run {
         options: RunOptions,
     },
+    /// Followed by the whole recording's PCM, for a loaded diarization model.
+    Diarize,
     StreamBegin {
         run: RunOptions,
         stream: StreamOptions,
@@ -51,6 +54,9 @@ pub enum Response {
         /// The decode stopped early (length budget or a repetition loop), so
         /// the transcript may be missing its end.
         truncated: bool,
+    },
+    Diarized {
+        segments: Vec<SpeakerSegment>,
     },
     Fed {
         update: StreamUpdate,
@@ -78,7 +84,14 @@ pub struct LoadedInfo {
     pub device: String,
     /// Whether that device is a GPU (a crash there may be the GPU's fault).
     pub on_gpu: bool,
-    pub capabilities: Capabilities,
+    pub model: ModelInfo,
+}
+
+/// What a loaded model is for, with the facts its role needs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ModelInfo {
+    Speech(Capabilities),
+    Diarizer(DiarizeInfo),
 }
 
 /// Encode one frame. Refuses a section the reader would refuse, so an

@@ -410,6 +410,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::Hello => "hello",
         Request::Load { .. } => "model load",
         Request::Run { .. } => "transcription",
+        Request::Diarize => "diarization",
         Request::StreamBegin { .. } => "stream begin",
         Request::Feed => "stream feed",
         Request::Finalize => "stream finalize",

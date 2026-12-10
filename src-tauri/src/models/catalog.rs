@@ -1,7 +1,9 @@
 //! Model catalog: the single source of truth for which models exist.
 //!
 //! Entries live in `models.json`, baked in at compile time. Adding a model is a
-//! JSON edit; only the metadata ships, models download on demand.
+//! JSON edit; only the metadata ships, models download on demand. Speech models
+//! and the diarization models meeting mode labels speakers with are separate
+//! lists: nothing that picks, ranks or loads speech models sees a diarizer.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -54,6 +56,56 @@ pub struct Benchmark {
     pub errors: HashMap<String, f64>,
 }
 
+/// A diarization model: who spoke when, no text.
+#[derive(Debug, Clone, Deserialize)]
+pub struct DiarizerEntry {
+    /// Stable identifier, also the persisted selection value.
+    pub id: String,
+    pub display_name: String,
+    /// Architecture family, which names its vendor in the UI.
+    pub family: String,
+    pub filename: String,
+    pub url: String,
+    pub size_bytes: u64,
+    /// The most speakers it tells apart.
+    pub max_speakers: u32,
+    pub description: String,
+}
+
+/// What a download needs to know about a model file, speech or diarizer.
+pub trait ModelFile {
+    fn id(&self) -> &str;
+    fn display_name(&self) -> &str;
+    fn filename(&self) -> &str;
+    fn url(&self) -> &str;
+    fn size_bytes(&self) -> u64;
+}
+
+macro_rules! model_file {
+    ($entry:ty) => {
+        impl ModelFile for $entry {
+            fn id(&self) -> &str {
+                &self.id
+            }
+            fn display_name(&self) -> &str {
+                &self.display_name
+            }
+            fn filename(&self) -> &str {
+                &self.filename
+            }
+            fn url(&self) -> &str {
+                &self.url
+            }
+            fn size_bytes(&self) -> u64 {
+                self.size_bytes
+            }
+        }
+    };
+}
+
+model_file!(ModelEntry);
+model_file!(DiarizerEntry);
+
 impl ModelEntry {
     /// Whether the whisper run extension may be attached; others reject it.
     pub fn is_whisper(&self) -> bool {
@@ -66,6 +118,8 @@ struct Catalog {
     /// Display name per primary language subtag, shared by every model.
     language_names: HashMap<String, String>,
     models: Vec<ModelEntry>,
+    /// Best first.
+    diarizers: Vec<DiarizerEntry>,
 }
 
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
@@ -86,6 +140,10 @@ fn catalog() -> &'static Catalog {
                 m.id
             );
         }
+        assert!(
+            !catalog.diarizers.is_empty(),
+            "models.json has no diarizers"
+        );
         catalog.models.sort_by_key(|m| m.tier);
         catalog
     })
@@ -96,6 +154,11 @@ pub fn all() -> &'static [ModelEntry] {
     &catalog().models
 }
 
+/// Every diarization model, the recommended one first.
+pub fn diarizers() -> &'static [DiarizerEntry] {
+    &catalog().diarizers
+}
+
 /// Display name for a primary language subtag, e.g. `te` → `Telugu`.
 pub fn language_name(primary: &str) -> Option<&'static str> {
     catalog().language_names.get(primary).map(String::as_str)
@@ -104,6 +167,11 @@ pub fn language_name(primary: &str) -> Option<&'static str> {
 /// Look up an entry by its stable id.
 pub fn find(id: &str) -> Option<&'static ModelEntry> {
     all().iter().find(|m| m.id == id)
+}
+
+/// Look up a diarization model by its stable id.
+pub fn find_diarizer(id: &str) -> Option<&'static DiarizerEntry> {
+    diarizers().iter().find(|m| m.id == id)
 }
 
 #[cfg(test)]

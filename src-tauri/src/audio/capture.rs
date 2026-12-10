@@ -182,7 +182,7 @@ fn default_input_id() -> Option<String> {
 
 /// Resolve the device to capture from: the preferred one if still present,
 /// otherwise the OS default so recording never breaks when a mic is unplugged.
-fn resolve_input_device(
+pub(super) fn resolve_input_device(
     host: &cpal::Host,
     preferred: Option<&str>,
 ) -> Result<cpal::Device, String> {
@@ -457,73 +457,108 @@ fn open_stream(
         .default_input_config()
         .map_err(|e| format!("failed to get input config: {e}"))?;
 
-    let channels = config.channels() as usize;
     let sample_rate = config.sample_rate();
-    let sample_format = config.sample_format();
-    let stream_config: cpal::StreamConfig = config.into();
 
     *lock_recovering(&shared.rate) = sample_rate;
     shared.waveform.reset(sample_rate);
 
-    let stream = match sample_format {
-        SampleFormat::F32 => build_stream::<f32>(&device, &stream_config, channels, shared)?,
-        SampleFormat::I16 => build_stream::<i16>(&device, &stream_config, channels, shared)?,
-        SampleFormat::U16 => build_stream::<u16>(&device, &stream_config, channels, shared)?,
-        fmt => return Err(format!("unsupported sample format: {fmt:?}")),
-    };
-
-    stream
-        .play()
-        .map_err(|e| format!("failed to start stream: {e}"))?;
+    let cb = Arc::clone(shared);
+    let on_err = Arc::clone(shared);
+    let stream = open_mono_stream(
+        &device,
+        config,
+        move |mono| {
+            let mut buf = lock_recovering(&cb.buffer);
+            // Checked under the buffer lock: a reader that sees `armed`
+            // off and then takes the lock has every sample this recording got.
+            if !cb.captures() {
+                return;
+            }
+            let start = buf.len();
+            buf.extend(mono.iter().copied());
+            for appended in buf.slices_from(start) {
+                cb.waveform.push(appended);
+            }
+            drop(buf);
+            // First sample of this recording — unblock the start wait.
+            let (rlock, rcvar) = &*cb.ready;
+            if let Ok(mut r) = rlock.lock() {
+                if !*r {
+                    *r = true;
+                    rcvar.notify_all();
+                }
+            }
+        },
+        move |err| {
+            // Fatal: fail any start waiting on a sample that won't come.
+            log::error!("cpal stream error: {err}");
+            *lock_recovering(&on_err.last_error) = Some(err);
+            on_err.dead.store(true, Ordering::SeqCst);
+            release_ready(&on_err);
+        },
+    )?;
 
     Ok((stream, device_id(&device)))
 }
 
-fn build_stream<T>(
+/// Start capturing `device`, handing `on_samples` each callback's audio
+/// downmixed to mono. `on_fatal` hears the error that ends the stream; glitches
+/// the stream survives are only logged. On an output device (Windows only)
+/// this records what the device plays.
+pub(super) fn open_mono_stream(
+    device: &cpal::Device,
+    config: cpal::SupportedStreamConfig,
+    on_samples: impl FnMut(&[f32]) + Send + 'static,
+    on_fatal: impl FnMut(String) + Send + 'static,
+) -> Result<cpal::Stream, String> {
+    let channels = config.channels() as usize;
+    let sample_format = config.sample_format();
+    let config: cpal::StreamConfig = config.into();
+    let stream = match sample_format {
+        SampleFormat::F32 => {
+            build_mono_stream::<f32>(device, &config, channels, on_samples, on_fatal)?
+        }
+        SampleFormat::I16 => {
+            build_mono_stream::<i16>(device, &config, channels, on_samples, on_fatal)?
+        }
+        SampleFormat::U16 => {
+            build_mono_stream::<u16>(device, &config, channels, on_samples, on_fatal)?
+        }
+        fmt => return Err(format!("unsupported sample format: {fmt:?}")),
+    };
+    stream
+        .play()
+        .map_err(|e| format!("failed to start stream: {e}"))?;
+    Ok(stream)
+}
+
+fn build_mono_stream<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     channels: usize,
-    shared: &Arc<Shared>,
+    mut on_samples: impl FnMut(&[f32]) + Send + 'static,
+    mut on_fatal: impl FnMut(String) + Send + 'static,
 ) -> Result<cpal::Stream, String>
 where
     T: cpal::Sample + cpal::SizedSample + ToF32,
 {
-    let cb = Arc::clone(shared);
-    let on_err = Arc::clone(shared);
+    // Reused across callbacks so the audio thread never allocates.
+    let mut mono = Vec::new();
     device
         .build_input_stream(
             *config,
             move |data: &[T], _| {
-                let mut buf = lock_recovering(&cb.buffer);
-                // Checked under the buffer lock: a reader that sees `armed`
-                // off and then takes the lock has every sample this recording got.
-                if !cb.captures() {
-                    return;
-                }
-                // Downmix straight into the shared buffer, then hand the newly
-                // appended slice to the waveform meter.
-                let start = buf.len();
+                mono.clear();
                 if channels == 1 {
-                    buf.extend(data.iter().map(|s| s.to_f32()));
+                    mono.extend(data.iter().map(|s| s.to_f32()));
                 } else {
-                    buf.extend(data.chunks(channels).map(|frame| {
+                    mono.extend(data.chunks(channels).map(|frame| {
                         #[allow(clippy::cast_precision_loss)]
                         let n = channels as f32; // channels ≤ 8 in practice, no real precision loss
                         frame.iter().map(|s| s.to_f32()).sum::<f32>() / n
                     }));
                 }
-                for appended in buf.slices_from(start) {
-                    cb.waveform.push(appended);
-                }
-                drop(buf);
-                // First sample of this recording — unblock the start wait.
-                let (rlock, rcvar) = &*cb.ready;
-                if let Ok(mut r) = rlock.lock() {
-                    if !*r {
-                        *r = true;
-                        rcvar.notify_all();
-                    }
-                }
+                on_samples(&mono);
             },
             move |err| {
                 // Xrun (a dropped buffer, common on WASAPI at stream start) and
@@ -533,11 +568,7 @@ where
                     log::warn!("cpal stream glitch (continuing): {err}");
                     return;
                 }
-                // Fatal: fail any start waiting on a sample that won't come.
-                log::error!("cpal stream error: {err}");
-                *lock_recovering(&on_err.last_error) = Some(err.to_string());
-                on_err.dead.store(true, Ordering::SeqCst);
-                release_ready(&on_err);
+                on_fatal(err.to_string());
             },
             None,
         )

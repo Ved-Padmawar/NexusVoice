@@ -65,6 +65,36 @@ pub fn get_model_catalog() -> Vec<CatalogModel> {
         .collect()
 }
 
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogDiarizer {
+    pub id: String,
+    pub display_name: String,
+    pub family: String,
+    pub size_bytes: u64,
+    /// The most speakers it tells apart.
+    pub max_speakers: u32,
+    pub description: String,
+}
+
+/// The speaker models meetings can use, recommended first. Fixed for the life
+/// of the app.
+#[tauri::command]
+#[specta::specta]
+pub fn get_diarizer_catalog() -> Vec<CatalogDiarizer> {
+    catalog::diarizers()
+        .iter()
+        .map(|entry| CatalogDiarizer {
+            id: entry.id.clone(),
+            display_name: entry.display_name.clone(),
+            family: entry.family.clone(),
+            size_bytes: entry.size_bytes,
+            max_speakers: entry.max_speakers,
+            description: entry.description.clone(),
+        })
+        .collect()
+}
+
 /// Look at the model files again, for a view that lists them as it opens.
 #[tauri::command]
 #[specta::specta]
@@ -78,6 +108,17 @@ pub async fn rescan_models(app: AppHandle) -> Result<Committed, ApiError> {
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_model(app: AppHandle, variant: String) -> Result<Committed, ApiError> {
+    if let Some(diarizer) = catalog::find_diarizer(&variant) {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let library = app.state::<ModelLibrary>();
+            if !library.is_downloaded(diarizer) {
+                return Err(ApiError::new("not_found", "That model isn't downloaded."));
+            }
+            Ok(library.delete_diarizer(diarizer)?)
+        })
+        .await
+        .map_err(|e| ApiError::new("io_error", e.to_string()))?;
+    }
     let entry = catalog_entry(&variant)?;
     tauri::async_runtime::spawn_blocking(move || {
         let library = app.state::<ModelLibrary>();
@@ -211,7 +252,8 @@ fn hardware_profile(
     }
 }
 
-/// With `activate`, the model becomes the active one once it is on disk.
+/// With `activate`, the model becomes the active one once it is on disk; a
+/// diarization model is never active, so it ignores that.
 #[tauri::command]
 #[specta::specta]
 pub async fn start_model_download(
@@ -219,6 +261,14 @@ pub async fn start_model_download(
     id: String,
     activate: bool,
 ) -> Result<Committed, ApiError> {
+    if let Some(diarizer) = catalog::find_diarizer(&id) {
+        return tauri::async_runtime::spawn_blocking(move || {
+            app.state::<ModelLibrary>()
+                .start_diarizer_download(&app, diarizer)
+        })
+        .await
+        .map_err(|e| ApiError::new("io_error", e.to_string()));
+    }
     let entry = catalog::find(&id)
         .ok_or_else(|| ApiError::new("unknown_model", "That model isn't available."))?;
     tauri::async_runtime::spawn_blocking(move || {

@@ -1,10 +1,13 @@
-import { useShallow } from 'zustand/react/shallow'
 import { memo } from 'react'
-import { useAppStore, type ThemeName } from '../../app/store/useAppStore'
+import { toast } from 'sonner'
+import { commands, type AppTheme } from '../../shared/bindings'
+import { extractErrorMessage } from '../../shared/errors'
+import { useSlice } from '../../app/mirror'
+import { useChoice } from '../../app/useChoice'
 import { Swatch } from '../../shared/ui/Swatch'
 
 type ThemeDef = {
-  name: ThemeName
+  name: AppTheme
   label: string
   blurb: string
   mode: 'dark' | 'light'
@@ -117,11 +120,13 @@ function ThemeStrip({ t }: { t: ThemeDef }) {
 
 /** Picking a theme is a before/after judgement, so the preview holds its
  *  position and only its colours move. */
+const saveTheme = (theme: AppTheme) => commands.setTheme(theme)
+const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not save the theme'))
+
 export const AppearanceTab = memo(function AppearanceTab() {
-  const { theme, setTheme } = useAppStore(useShallow(s => ({
-    theme: s.theme,
-    setTheme: s.setTheme,
-  })))
+  const saved = useSlice('settings', settings => settings.theme)
+  const { pending, choose } = useChoice('settings', 'theme', saveTheme, saveFailed)
+  const theme = pending?.value ?? saved
   const current = THEMES.find((t) => t.name === theme) ?? THEMES[0]
 
   return (
@@ -142,7 +147,7 @@ export const AppearanceTab = memo(function AppearanceTab() {
             label={t.label}
             hint={t.blurb}
             active={theme === t.name}
-            onPick={() => setTheme(t.name)}
+            onPick={() => choose(t.name)}
           />
         ))}
       </div>

@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::data::DbUnavailable;
+use crate::meetings::MeetingError;
 use crate::platform::hotkeys::HotkeyError;
 use crate::session::RecordError;
 
@@ -126,6 +127,26 @@ impl From<HotkeyError> for ApiError {
                 log::warn!("saving hotkeys failed: {e}");
                 Self::new("io_error", "Couldn't save the shortcut.")
             }
+        }
+    }
+}
+
+impl From<MeetingError> for ApiError {
+    fn from(value: MeetingError) -> Self {
+        match value {
+            MeetingError::AlreadyRecording => Self::new(
+                "meeting_already_recording",
+                "A meeting is already being recorded.",
+            ),
+            MeetingError::NotRecording => {
+                Self::new("meeting_not_recording", "No meeting is being recorded.")
+            }
+            MeetingError::StillRecording => {
+                Self::new("meeting_recording", "This meeting is still being recorded.")
+            }
+            MeetingError::NotFound => Self::new("not_found", "That meeting no longer exists."),
+            MeetingError::Invalid(message) => Self::new("invalid_input", message),
+            MeetingError::Failed(message) => Self::new("meeting_failed", message),
         }
     }
 }
