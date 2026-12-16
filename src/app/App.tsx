@@ -8,7 +8,6 @@ import { useAppStore } from './store/useAppStore'
 import { listenForJobsFinishing } from '../features/history/jobs'
 import { listenForLanguageReset } from '../features/models/queries'
 import { listenForCudaNotices, useCuda } from '../features/models/cuda'
-import { migrateLegacyPill } from '../features/settings/queries'
 import { ROUTES } from './routes'
 import { useDelayedFlag } from '../shared/hooks'
 import { Layout } from './Layout'
@@ -109,8 +108,6 @@ function App() {
     }, 3000)
     return () => clearTimeout(t)
   }, [])
-
-  useEffect(() => { void migrateLegacyPill() }, [])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme

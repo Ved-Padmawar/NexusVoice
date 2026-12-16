@@ -20,6 +20,7 @@ export type {
   HotkeyKind,
   PillSettings,
   PillTheme,
+  PillWhenIdle,
   WaveformStyle,
   FormatterView,
   FormatterDraft,

@@ -1,10 +1,13 @@
-import { memo, type CSSProperties } from 'react'
+import { memo, useEffect, useState, type CSSProperties } from 'react'
 import { cn, fmtTime, plural } from '../../shared/utils'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
 import { SectionState } from '../../shared/ui/SectionState'
 import { useDailyWords, useStats } from './queries'
 
 const TYPING_WPM = 40
+
+/** The stats grow in on the first visit a session; later visits open settled. */
+let enteredThisSession = false
 
 function HeroSkeleton() {
   return <div className="h-64 animate-pulse rounded-2xl bg-panel ring-1 ring-inset ring-line-soft" />
@@ -47,6 +50,8 @@ const DayWave = memo(function DayWave() {
 })
 
 export function StatsHero({ stats, keys }: { stats: ReturnType<typeof useStats>; keys: string | null }) {
+  const [settled] = useState(() => enteredThisSession)
+  useEffect(() => { enteredThisSession = true }, [])
   const s = stats.data
   const savedSeconds = s ? Math.max(0, Math.round((s.totalWords / TYPING_WPM) * 60 - s.speakingTimeSeconds)) : 0
   const hours = Math.floor(savedSeconds / 3600)
@@ -55,7 +60,7 @@ export function StatsHero({ stats, keys }: { stats: ReturnType<typeof useStats>;
 
   return (
     <SectionState status={stats.status} error={stats.error?.message} onRetry={stats.refetch} skeleton={<HeroSkeleton />} hasData={s != null}>
-      <section className="relative isolate overflow-hidden rounded-2xl bg-panel ring-1 ring-inset ring-line-soft">
+      <section data-settled={settled || undefined} className="relative isolate overflow-hidden rounded-2xl bg-panel ring-1 ring-inset ring-line-soft">
         <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(70%_120%_at_100%_0%,var(--accent-soft),transparent_60%),radial-gradient(50%_90%_at_0%_100%,var(--accent-2-soft),transparent_70%)]" />
         <div className="flex items-stretch justify-between gap-8 px-8 pt-7">
           <div>

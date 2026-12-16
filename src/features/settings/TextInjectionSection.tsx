@@ -1,34 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { CheckIcon, KeyboardIcon, ArrowsClockwiseIcon, WarningIcon, MinusIcon, InfoIcon } from '@phosphor-icons/react'
 import { commands } from '../../shared/bindings'
+import { queryKeys } from '../../shared/queryKeys'
 import { Button } from '../../shared/ui/Button'
 import { CopyButton } from '../../shared/ui/CopyButton'
 import { Popover } from '../../shared/ui/Popover'
-import type { InjectionStatus, InjectionTool } from '../../shared/types'
+import type { InjectionTool } from '../../shared/types'
 
 /** Linux types transcripts through an external tool (Wayland forbids synthesized
  *  keystrokes), and which one works depends on the compositor, so the choice is
  *  shown: a missing tool means nothing is ever pasted. Nothing on Windows or macOS. */
 export function TextInjectionSection() {
-  const [status, setStatus] = useState<InjectionStatus | null>(null)
-  const [checking, setChecking] = useState(false)
-
-  const load = useCallback(
-    () =>
-      commands.getInjectionStatus()
-        .then(setStatus)
-        .catch(() => setStatus(null)),
-    [],
-  )
-
-  // The probe spawns a process per tool, so re-read on demand rather than on
-  // an interval; the set only changes when the user installs something.
-  const recheck = useCallback(() => {
-    setChecking(true)
-    void load().finally(() => setChecking(false))
-  }, [load])
-
-  useEffect(() => { void load() }, [load])
+  // The probe spawns a process per tool, so it runs once and again only on
+  // Recheck; the set only changes when the user installs something.
+  const { data: status, refetch, isFetching: checking } = useQuery({
+    queryKey: queryKeys.injectionStatus,
+    queryFn: () => commands.getInjectionStatus(),
+    staleTime: Infinity,
+  })
+  const recheck = () => { void refetch() }
 
   if (!status?.configurable) return null
 

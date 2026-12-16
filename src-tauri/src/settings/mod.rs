@@ -50,6 +50,18 @@ pub enum WaveformStyle {
     Spectrum,
 }
 
+/// What the pill does between recordings. The pill window stays open and
+/// click-through either way; only the pill itself goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PillWhenIdle {
+    #[default]
+    Show,
+    Hide,
+    /// Stay a few seconds after a recording, then hide.
+    Linger,
+}
+
 /// How a finished transcript is pasted where the clipboard route applies.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -112,6 +124,7 @@ pub struct PillSettings {
     pub live_transcript: bool,
     /// Chime once the microphone is live, in either recording mode.
     pub start_sound: bool,
+    pub when_idle: PillWhenIdle,
 }
 
 /// One pill preference, changed on its own, so two quick edits of different
@@ -123,6 +136,7 @@ pub enum PillSetting {
     WaveformStyle(WaveformStyle),
     LiveTranscript(bool),
     StartSound(bool),
+    WhenIdle(PillWhenIdle),
 }
 
 impl PillSettings {
@@ -132,6 +146,7 @@ impl PillSettings {
             PillSetting::WaveformStyle(style) => self.waveform_style = style,
             PillSetting::LiveTranscript(on) => self.live_transcript = on,
             PillSetting::StartSound(on) => self.start_sound = on,
+            PillSetting::WhenIdle(when) => self.when_idle = when,
         }
     }
 }

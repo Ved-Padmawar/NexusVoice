@@ -10,6 +10,7 @@ import { usePillSettings } from '../features/settings/queries'
 import { WaveformCanvas } from '../shared/ui/WaveformCanvas'
 import { pillThemeDef } from './pillThemes'
 import { CARD_W, usePillGeometry } from './usePillGeometry'
+import { usePillVisibility } from './usePillVisibility'
 import './PillApp.css'
 
 const PILL_WIDTH = {
@@ -23,6 +24,10 @@ const PILL_WIDTH = {
 } as const
 
 type PillState = keyof typeof PILL_WIDTH
+
+/** A hidden or returning pill is a circle, the shape it blooms from. */
+const BLOOM_WIDTH = 32
+const NO_HITBOX = { x: 0, y: 0, width: 0, height: 0 }
 
 // Partials bypass React state so only <LiveText> re-renders per frame.
 // Clearing keeps the last text so the card's exit fade still shows it.
@@ -105,13 +110,18 @@ export function PillApp() {
   const state: PillState = session === 'idle' && downloadPct !== null ? 'downloading' : session
   const [tooltip, showTooltip] = useFlash('', 3000)
   const barsRef = useRef<(HTMLSpanElement | null)[]>([])
-  const { theme: pillTheme, waveformStyle, liveTranscript } = usePillSettings()
+  const { theme: pillTheme, waveformStyle, liveTranscript, whenIdle } = usePillSettings()
   const hasPartial = useSyncExternalStore(subscribePartial, getHasPartial)
   // Canvas styles read levels off a ref so a 30 Hz stream never re-renders.
   const levelsRef = useRef<number[]>(new Array(FLAT_BARS.length).fill(0))
   const textRef = useRef<HTMLDivElement | null>(null)
   const innerRef = useRef<HTMLSpanElement | null>(null)
   const pillRef = useRef<HTMLDivElement | null>(null)
+  const hostRef = useRef<HTMLDivElement | null>(null)
+
+  const visibility = usePillVisibility(state !== 'idle' || tooltip !== '', whenIdle)
+  // Room for the state's contents: not while hidden or still a circle.
+  const settled = visibility === 'shown' || visibility === 'opening'
 
   const isRecording = state === 'recording'
   const isDictation = state === 'dictation' || state === 'dictation-paused'
@@ -120,7 +130,7 @@ export function PillApp() {
   const wantsCard =
     liveTranscript && (isRecording || isDictation) && hasPartial
   const { roomy, expanded, width, height, radius, headroom } = usePillGeometry(
-    wantsCard, tooltip !== '', PILL_WIDTH[state], pillRef, innerRef, textRef,
+    wantsCard, tooltip !== '', settled ? PILL_WIDTH[state] : BLOOM_WIDTH, pillRef, innerRef, textRef,
   )
 
   const handleDragStart = useCallback((e: ReactMouseEvent) => {
@@ -145,23 +155,30 @@ export function PillApp() {
     void getCurrentWindow().setAlwaysOnTop(true)
   }, [])
 
-  // Windows passes clicks through everywhere but this box.
+  // Windows passes clicks through everywhere but this box, and everywhere
+  // while hidden. A resize never reports the bloom's transform, so its end does.
+  const hidden = visibility === 'hidden'
   useEffect(() => {
     const pill = pillRef.current
-    if (!pill) return
+    const host = hostRef.current
+    if (!pill || !host) return
     const report = () => {
-      const { x, y, width, height } = pill.getBoundingClientRect()
+      const { x, y, width, height } = hidden ? NO_HITBOX : pill.getBoundingClientRect()
       commands.setPillHitbox({ x, y, width, height }).catch(() => {})
     }
     report()
     const observer = new ResizeObserver(report)
     observer.observe(pill)
+    // Not the waveform bars' transitions, which bubble up here.
+    const bloomed = (e: TransitionEvent) => { if (e.target === host) report() }
     window.addEventListener('resize', report)
+    host.addEventListener('transitionend', bloomed)
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', report)
+      host.removeEventListener('transitionend', bloomed)
     }
-  }, [])
+  }, [hidden])
 
   const showError = useCallback((msg: string) => {
     setErrorMsg(msg)
@@ -286,10 +303,10 @@ export function PillApp() {
     </>
   )
 
-  const showStrip = state !== 'processing' && state !== 'downloading'
+  const showStrip = settled && state !== 'processing' && state !== 'downloading'
 
   return (
-    <div style={{ position: 'relative', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+    <div ref={hostRef} className="pill-host" data-visibility={visibility}>
       {/* Shown once the window has room; over a card, inside its top edge. */}
       {tooltip && headroom && <div className={`pill-tooltip${roomy ? ' pill-tooltip--inset' : ''}`}>{tooltip}</div>}
 
@@ -335,9 +352,9 @@ export function PillApp() {
         {/* Preserve the transcript's bottom inset while its strip fades out. */}
         {roomy && !showStrip && <div className="pill__strip" aria-hidden="true" />}
 
-        {state === 'processing' && <Spinner colors={processingSpinner(theme.accentRgb)} />}
+        {settled && state === 'processing' && <Spinner colors={processingSpinner(theme.accentRgb)} />}
 
-        {state === 'downloading' && (
+        {settled && state === 'downloading' && (
           <>
             <Spinner colors={DOWNLOAD_SPINNER} />
             <span className="pill__pct">{downloadPct}%</span>

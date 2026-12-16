@@ -9,6 +9,7 @@ import { SettingsCard } from './SettingRow'
 import { TextInjectionSection } from './TextInjectionSection'
 import { FormattingToggle } from './FormattingToggle'
 import { LiveTranscriptToggle } from './LiveTranscriptToggle'
+import { PillWhenIdleSection } from './PillWhenIdleSection'
 import { StartSoundToggle } from './StartSoundToggle'
 
 function Group({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
@@ -48,6 +49,7 @@ export const GeneralTab = memo(function GeneralTab() {
             <PasteModeSection />
             <FormattingToggle />
             <LiveTranscriptToggle />
+            <PillWhenIdleSection />
           </SettingsCard>
         </Group>
       </div>

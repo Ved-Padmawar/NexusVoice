@@ -655,7 +655,7 @@ export type PillHitbox = { x: number; y: number; width: number; height: number }
  * One pill preference, changed on its own, so two quick edits of different
  * ones can't overwrite each other.
  */
-export type PillSetting = { kind: "theme"; value: PillTheme } | { kind: "waveformStyle"; value: WaveformStyle } | { kind: "liveTranscript"; value: boolean } | { kind: "startSound"; value: boolean }
+export type PillSetting = { kind: "theme"; value: PillTheme } | { kind: "waveformStyle"; value: WaveformStyle } | { kind: "liveTranscript"; value: boolean } | { kind: "startSound"; value: boolean } | { kind: "whenIdle"; value: PillWhenIdle }
 /**
  * Preferences both windows read: the settings screen edits them, the pill
  * draws with them.
@@ -668,12 +668,21 @@ liveTranscript: boolean;
 /**
  * Chime once the microphone is live, in either recording mode.
  */
-startSound: boolean }
+startSound: boolean; whenIdle: PillWhenIdle }
 export type PillTheme = "steel" | "midnight" | "aurora" | "canvas" | "dawn" | "glass"
 /**
  * Capture levels for the pill waveform, one per band, 0–1.
  */
 export type PillWaveform = [number, number, number, number, number, number, number, number]
+/**
+ * What the pill does between recordings. The pill window stays open and
+ * click-through either way; only the pill itself goes.
+ */
+export type PillWhenIdle = "show" | "hide" |
+/**
+ * Stay a few seconds after a recording, then hide.
+ */
+"linger"
 /**
  * Which decode path a model runs through: [`Self::SingleShot`] decodes a whole
  * buffer per call, [`Self::Streaming`] is fed incrementally.

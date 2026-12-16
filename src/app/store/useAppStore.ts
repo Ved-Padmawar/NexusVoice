@@ -1,11 +1,9 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { PillSettings } from '../../shared/bindings'
 import { createAppSlice, type AppSlice } from './appSlice'
 import { createCudaSlice, type CudaSlice } from '../../features/models/cudaSlice'
 import { createUiSlice, DEFAULT_THEME, THEME_NAMES, type UiSlice } from './uiSlice'
 import { createUpdateSlice, type UpdateSlice } from './updateSlice'
-import { stashLegacyPill } from './legacyPill'
 
 export const STORE_PERSIST_KEY = 'nexus-voice-storage'
 
@@ -29,24 +27,17 @@ export const useAppStore = create<AppState>()(
       partialize: (state) => ({ theme: state.theme, activeRoute: state.activeRoute, activeSettingsTab: state.activeSettingsTab, modelChosen: state.modelChosen, cudaOfferSeen: state.cudaOfferSeen }),
       version: 4,
       migrate: (persisted, from) => {
-        const { pillTheme, waveformStyle, liveTranscript, ...rest } = (persisted ?? {}) as Record<string, unknown>
-        if (from < 2) {
-          // `steps` was replaced by `spectrum`.
-          const style = waveformStyle === 'steps' ? 'spectrum' : waveformStyle
-          const pill = { theme: pillTheme, waveformStyle: style, liveTranscript }
-          const set = Object.entries(pill).filter(([, v]) => v !== undefined)
-          if (set.length > 0) stashLegacyPill(Object.fromEntries(set) as Partial<PillSettings>)
-        }
+        const state = { ...(persisted as Record<string, unknown> | undefined) }
         // A retired theme has no stylesheet and would render unthemed.
-        if (rest.theme !== undefined && !(THEME_NAMES as readonly unknown[]).includes(rest.theme)) {
-          rest.theme = DEFAULT_THEME
+        if (state.theme !== undefined && !(THEME_NAMES as readonly unknown[]).includes(state.theme)) {
+          state.theme = DEFAULT_THEME
         }
         if (from < 3) {
           // The pill's themes moved into Appearance; hotkeys into General.
-          if (rest.activeSettingsTab === 'pill') rest.activeSettingsTab = 'appearance'
-          if (rest.activeSettingsTab === 'shortcuts') rest.activeSettingsTab = 'general'
+          if (state.activeSettingsTab === 'pill') state.activeSettingsTab = 'appearance'
+          if (state.activeSettingsTab === 'shortcuts') state.activeSettingsTab = 'general'
         }
-        return rest as unknown as AppState
+        return state as unknown as AppState
       },
     }
   )

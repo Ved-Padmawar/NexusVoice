@@ -28,7 +28,7 @@ const DEFAULT_SETTINGS: SettingsView = {
   savedAudio: { enabled: true, keep: 10 },
   pasteMode: 'auto',
   formatter: { enabled: false, provider: 'ollama', profiles: {} },
-  pill: { theme: 'steel', waveformStyle: 'bars', liveTranscript: false, startSound: false },
+  pill: { theme: 'steel', waveformStyle: 'bars', liveTranscript: false, startSound: false, whenIdle: 'show' },
 }
 
 /** A slice's value as a commit at `rev` sent it. */

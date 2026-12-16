@@ -5,7 +5,6 @@ import { commands, type Committed, type PillSetting, type RecordingInput, type S
 import { extractErrorMessage } from '../../shared/errors'
 import { useSlice } from '../../app/mirror'
 import { useChoice } from '../../app/useChoice'
-import { takeLegacyPill } from '../../app/store/legacyPill'
 import { queryKeys } from '../../shared/queryKeys'
 
 /** Devices come and go with no announcement, so each visit enumerates them again. */
@@ -51,16 +50,4 @@ export function usePillSetting<K extends PillKind>(kind: K) {
   const save = useCallback((value: PillValue<K>) => savePillSetting({ kind, value } as PillSetting), [kind])
   const { pending, choose } = useChoice('settings', `pill.${kind}`, save, pillSaveFailed)
   return [pending ? pending.value : saved, choose] as const
-}
-
-/** Hand the pill preferences an older version kept in the browser to Rust, once. */
-export async function migrateLegacyPill() {
-  const legacy = takeLegacyPill()
-  if (!legacy) return
-  const changes = Object.entries(legacy).map(([kind, value]) => ({ kind, value }) as PillSetting)
-  try {
-    for (const change of changes) await savePillSetting(change)
-  } catch (e) {
-    pillSaveFailed(e)
-  }
 }

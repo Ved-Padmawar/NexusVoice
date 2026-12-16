@@ -373,3 +373,29 @@ it('lowers the figure when a download starts mid-way, since there is more left t
   await setDownloads([running('a', 80), { id: 'b', status: 'queued', progress: 0, error: null }])
   await waitFor(() => expect(pct()).toBe('0%'))
 })
+
+it('hides between recordings, lets clicks through, and blooms back for the next one', async () => {
+  const view = render(<PillApp />)
+  await waitFor(() => expect(listeners.get('transcription-complete')?.size).toBe(1))
+  const host = view.getByRole('status').parentElement!
+  await setPill({ whenIdle: 'hide' })
+  expect(host).toHaveAttribute('data-visibility', 'hidden')
+  expect(invoke).toHaveBeenLastCalledWith('set_pill_hitbox', { hitbox: { x: 0, y: 0, width: 0, height: 0 } })
+  await record('recording')
+  expect(host).toHaveAttribute('data-visibility', 'blooming')
+  await waitFor(() => expect(host).toHaveAttribute('data-visibility', 'shown'))
+  await record('processing')
+  await record('idle')
+  expect(host).toHaveAttribute('data-visibility', 'hidden')
+})
+
+it('lingers after a recording before hiding', async () => {
+  const view = render(<PillApp />)
+  await waitFor(() => expect(listeners.get('transcription-complete')?.size).toBe(1))
+  const host = view.getByRole('status').parentElement!
+  await record('recording')
+  await setPill({ whenIdle: 'linger' })
+  await record('idle')
+  expect(host).toHaveAttribute('data-visibility', 'shown')
+  await waitFor(() => expect(host).toHaveAttribute('data-visibility', 'hidden'), { timeout: 4000 })
+})

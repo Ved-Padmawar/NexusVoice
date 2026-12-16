@@ -224,8 +224,6 @@
 [data-tip-align="end"]::after { left: auto; right: 0; --tip-x: 0%; }
 @keyframes tip-in { from { opacity: 0; translate: var(--tip-x) 3px; } }
 
-@keyframes page-in { from { opacity: 0; translate: 0 6px; } }
-
 /* ================================================================
    Sonner toasts, themed through Sonner's own attributes. Its stylesheet
    styles [data-sonner-toast][data-styled=true], so each selector here is
@@ -301,6 +299,9 @@
 
 .ring-fill { animation: ring-fill 1100ms var(--ease-out-quint) both; }
 @keyframes ring-fill { from { stroke-dasharray: 0 100; } }
+
+[data-settled] .count { animation: none; --n: var(--to); }
+[data-settled] :is(.daywave > span > i, .ring-fill) { animation: none; }
 
 /* Copy to tick, no script: a click focuses the button and focus runs one
    cross-fade. `:not(:active)` drops it while held, so every click restarts it. */

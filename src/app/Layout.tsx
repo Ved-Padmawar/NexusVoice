@@ -152,8 +152,7 @@ export function Layout() {
 
       <div className="relative grid min-h-0 min-w-0 grid-rows-[32px_minmax(0,1fr)]">
         <TitleBar />
-        {/* Keyed by route, so each page plays its entrance once. */}
-        <main key={location.pathname} className="grid min-h-0 min-w-0 animate-[page-in_260ms_var(--ease-out-quint)]">
+        <main className="grid min-h-0 min-w-0">
           <Outlet />
         </main>
       </div>

@@ -21,4 +21,5 @@ export const queryKeys = {
   languages: ['languages'] as const,
   inputDevices: ['inputDevices'] as const,
   hardwareProfile: ['hardwareProfile'] as const,
+  injectionStatus: ['injectionStatus'] as const,
 }
