@@ -5,6 +5,8 @@ use crate::bridge::{commands, events};
 pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
+        // Ids, counts and byte sizes stay far below 2^53, so `number` holds them exactly.
+        .dangerously_cast_bigints_to_number()
         .commands(tauri_specta::collect_commands![
             commands::subscribe,
             commands::list_input_devices,
@@ -82,19 +84,18 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
 /// Write `src/shared/bindings.ts`; debug launches and the test suite both regenerate it.
 #[cfg(any(debug_assertions, test))]
 pub fn export_bindings(builder: &tauri_specta::Builder<tauri::Wry>) {
-    let generated = builder
-        .export_str(
-            specta_typescript::Typescript::default()
-                .bigint(specta_typescript::BigIntExportBehavior::Number),
-        )
+    const PATH: &str = "../src/shared/bindings.ts";
+    builder
+        .export(specta_typescript::Typescript::default(), PATH)
         .expect("failed to export typescript bindings");
-    let mut normalized = String::with_capacity(generated.len());
+    // The generator leaves trailing spaces after each `|` of a multi-line union.
+    let generated = std::fs::read_to_string(PATH).expect("failed to read typescript bindings");
+    let mut trimmed = String::with_capacity(generated.len());
     for line in generated.lines() {
-        normalized.push_str(line.trim_end());
-        normalized.push('\n');
+        trimmed.push_str(line.trim_end());
+        trimmed.push('\n');
     }
-    std::fs::write("../src/shared/bindings.ts", normalized)
-        .expect("failed to write typescript bindings");
+    std::fs::write(PATH, trimmed).expect("failed to write typescript bindings");
 }
 
 #[cfg(test)]

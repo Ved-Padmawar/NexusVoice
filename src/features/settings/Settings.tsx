@@ -8,8 +8,6 @@ import { AppearanceTab } from './AppearanceTab'
 import { AboutTab } from './AboutTab'
 import { GeneralTab } from './GeneralTab'
 import { VoiceTab } from './VoiceTab'
-import { PillTab } from './PillTab'
-import { WaveformTab } from './WaveformTab'
 
 const tabLabel = (Icon: Icon, text: string) => (
   <>
@@ -31,14 +29,14 @@ export function Settings() {
     setTab: s.setActiveSettingsTab,
   })))
 
-  // Voice keeps the title, tabs and filter row still; only its grid scrolls.
-  const voice = tab === SETTINGS_TABS.VOICE
+  // Voice and Appearance keep the title and tabs still; only their content scrolls.
+  const pinned = tab === SETTINGS_TABS.VOICE || tab === SETTINGS_TABS.APPEARANCE
 
   return (
     <div
       className={cn(
         'min-h-0 px-7 pt-3',
-        voice ? 'flex flex-col overflow-hidden scrollbar-gutter-stable' : 'page-scroll settings-scroll overflow-y-auto overscroll-none',
+        pinned ? 'flex flex-col overflow-hidden scrollbar-gutter-stable' : 'page-scroll settings-scroll overflow-y-auto overscroll-none',
       )}
     >
       <div className="flex items-center gap-4">
@@ -46,19 +44,13 @@ export function Settings() {
         <Segmented kind="tabs" aria-label="Settings sections" value={tab} options={TABS} onChange={setTab} className="ml-auto" />
       </div>
 
-      <div role="tabpanel" className={cn('mt-5', voice && 'flex min-h-0 flex-1 flex-col')}>
+      <div role="tabpanel" className={cn('mt-5', pinned && 'flex min-h-0 flex-1 flex-col')}>
         {tab === SETTINGS_TABS.GENERAL && <GeneralTab />}
         {tab === SETTINGS_TABS.VOICE && <VoiceTab />}
-        {tab === SETTINGS_TABS.APPEARANCE && (
-          <div className="flex flex-col gap-5">
-            <AppearanceTab />
-            <PillTab />
-            <WaveformTab />
-          </div>
-        )}
+        {tab === SETTINGS_TABS.APPEARANCE && <AppearanceTab />}
         {tab === SETTINGS_TABS.ABOUT && <AboutTab />}
       </div>
-      {!voice && <div aria-hidden="true" className="settings-end" />}
+      {!pinned && <div aria-hidden="true" className="settings-end" />}
     </div>
   )
 }

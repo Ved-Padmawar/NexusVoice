@@ -73,6 +73,18 @@ export function SavedAudioSection() {
           </div>
         )}
       >
+        {/* Before the stepper: hidden, it leaves room at the edge, not a gap. */}
+        <button
+          type="button"
+          aria-label="Delete recordings"
+          data-tip={importing ? 'Wait for the files being transcribed' : 'Delete recordings'}
+          data-tip-align="end"
+          disabled={importing}
+          onClick={clear}
+          className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-40', !shown.enabled && !remaining && 'invisible')}
+        >
+          <TrashIcon size={14} />
+        </button>
         <span
           className={cn('inline-flex shrink-0 items-center rounded-lg bg-field ring-1 ring-line-soft transition-opacity ring-inset', !shown.enabled && 'pointer-events-none opacity-40')}
           data-tip="How many recent entries keep their audio"
@@ -86,17 +98,6 @@ export function SavedAudioSection() {
             <PlusIcon size={11} weight="bold" />
           </button>
         </span>
-        <button
-          type="button"
-          aria-label="Delete recordings"
-          data-tip={importing ? 'Wait for the files being transcribed' : 'Delete recordings'}
-          data-tip-align="end"
-          disabled={importing}
-          onClick={clear}
-          className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-40', !shown.enabled && !remaining && 'invisible')}
-        >
-          <TrashIcon size={14} />
-        </button>
         <Switch
           aria-label="Saved audio"
           checked={shown.enabled}

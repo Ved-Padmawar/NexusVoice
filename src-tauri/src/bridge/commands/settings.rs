@@ -8,7 +8,6 @@ use crate::settings::{PillSetting, Settings};
 use super::error::ApiError;
 
 #[tauri::command]
-#[specta::specta]
 pub fn set_pill_setting(
     settings: State<'_, Settings>,
     change: PillSetting,

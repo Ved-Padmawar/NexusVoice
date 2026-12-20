@@ -45,7 +45,6 @@ pub struct CatalogModel {
 
 /// Every model the app offers. Fixed for the life of the app.
 #[tauri::command]
-#[specta::specta]
 pub fn get_model_catalog() -> Vec<CatalogModel> {
     let on_gpu = provider::on_gpu();
     catalog::all()
@@ -67,7 +66,6 @@ pub fn get_model_catalog() -> Vec<CatalogModel> {
 
 /// Look at the model files again, for a view that lists them as it opens.
 #[tauri::command]
-#[specta::specta]
 pub async fn rescan_models(app: AppHandle) -> Result<Committed, ApiError> {
     tauri::async_runtime::spawn_blocking(move || app.state::<ModelLibrary>().rescan())
         .await
@@ -76,7 +74,6 @@ pub async fn rescan_models(app: AppHandle) -> Result<Committed, ApiError> {
 
 /// Delete a downloaded model, the active one included.
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_model(app: AppHandle, variant: String) -> Result<Committed, ApiError> {
     let entry = catalog_entry(&variant)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -101,7 +98,6 @@ pub async fn delete_model(app: AppHandle, variant: String) -> Result<Committed, 
 
 /// Make a model on disk the active one.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_model_override(app: AppHandle, variant: String) -> Result<Committed, ApiError> {
     let entry = catalog_entry(&variant)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -114,7 +110,6 @@ pub async fn set_model_override(app: AppHandle, variant: String) -> Result<Commi
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn set_language(
     settings: State<'_, Settings>,
     engine: State<'_, EngineCache>,
@@ -133,7 +128,6 @@ pub fn set_language(
 /// The language chosen with the first model, from every language some model
 /// speaks; the active model then follows the recommendation for it.
 #[tauri::command]
-#[specta::specta]
 pub fn set_setup_language(
     settings: State<'_, Settings>,
     engine: State<'_, EngineCache>,
@@ -148,14 +142,12 @@ pub fn set_setup_language(
 
 /// Every language some model speaks. Fixed for the life of the app.
 #[tauri::command]
-#[specta::specta]
 pub fn get_languages() -> Vec<Language> {
     language::every_language()
 }
 
 /// Takes effect at the idle watcher's next check.
 #[tauri::command]
-#[specta::specta]
 pub fn set_model_unload(
     settings: State<'_, Settings>,
     policy: ModelUnload,
@@ -174,7 +166,6 @@ pub struct HardwareProfileResponse {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn get_hardware_profile(app: AppHandle) -> HardwareProfileResponse {
     let loaded_backend = app.state::<EngineCache>().backend();
     let cuda_installed = app.state::<CudaPack>().state() == PackState::Installed;
@@ -213,7 +204,6 @@ fn hardware_profile(
 
 /// With `activate`, the model becomes the active one once it is on disk.
 #[tauri::command]
-#[specta::specta]
 pub async fn start_model_download(
     app: AppHandle,
     id: String,
@@ -232,7 +222,6 @@ pub async fn start_model_download(
 /// A cancel pressed in the last moments of a transfer arrives after the file
 /// is published; the download then stands.
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_model_download(library: State<'_, ModelLibrary>, id: String) {
     library.cancel_download(&id);
 }

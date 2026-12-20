@@ -1,11 +1,18 @@
 import { useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { commands, type Committed, type PillSetting, type RecordingInput, type SettingsView } from '../../shared/bindings'
+import {
+  commands,
+  type Committed,
+  type PillSetting,
+  type RecordingInput,
+  type SettingsView_Serialize as SettingsView,
+} from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import { useSlice } from '../../app/mirror'
 import { useChoice } from '../../app/useChoice'
 import { queryKeys } from '../../shared/queryKeys'
+import type { PillSettings } from '../../shared/types'
 
 /** Devices come and go with no announcement, so each visit enumerates them again. */
 export function useInputDevices() {
@@ -38,7 +45,7 @@ export function usePillSettings() {
 }
 
 type PillKind = PillSetting['kind']
-type PillValue<K extends PillKind> = Extract<PillSetting, { kind: K }>['value']
+export type PillValue<K extends PillKind> = Extract<PillSetting, { kind: K }>['value']
 
 const savePillSetting = (change: PillSetting) => commands.setPillSetting(change)
 
@@ -50,4 +57,19 @@ export function usePillSetting<K extends PillKind>(kind: K) {
   const save = useCallback((value: PillValue<K>) => savePillSetting({ kind, value } as PillSetting), [kind])
   const { pending, choose } = useChoice('settings', `pill.${kind}`, save, pillSaveFailed)
   return [pending ? pending.value : saved, choose] as const
+}
+
+/** The pill's preferences with picks still saving already applied. */
+export function usePillShown(): PillSettings {
+  const saved = usePillSettings()
+  const [theme] = usePillSetting('theme')
+  const [look] = usePillSetting('look')
+  const [waveformStyle] = usePillSetting('waveformStyle')
+  const [orbVoice] = usePillSetting('orbVoice')
+  const [islandVoice] = usePillSetting('islandVoice')
+  const [displayVoice] = usePillSetting('displayVoice')
+  const [liveTranscript] = usePillSetting('liveTranscript')
+  const [transcriptPlacement] = usePillSetting('transcriptPlacement')
+  const [transcriptSize] = usePillSetting('transcriptSize')
+  return { ...saved, theme, look, waveformStyle, orbVoice, islandVoice, displayVoice, liveTranscript, transcriptPlacement, transcriptSize }
 }

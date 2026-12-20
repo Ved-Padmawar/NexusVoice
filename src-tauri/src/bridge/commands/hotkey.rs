@@ -10,7 +10,6 @@ use super::error::ApiError;
 
 /// Bind `hotkey` to `kind`, or unbind it with `None`.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_hotkey(
     app: AppHandle,
     hotkeys: State<'_, Hotkeys>,
@@ -25,13 +24,11 @@ pub async fn set_hotkey(
 /// Release the shortcuts while a new one is being captured. Not saved; they
 /// come back on `resume_hotkeys`, a `set_hotkey`, or after a timeout.
 #[tauri::command]
-#[specta::specta]
 pub async fn suspend_hotkeys(app: AppHandle, hotkeys: State<'_, Hotkeys>) -> Result<(), ApiError> {
     Ok(hotkeys.suspend(&app).await?)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn resume_hotkeys(
     app: AppHandle,
     settings: State<'_, Settings>,

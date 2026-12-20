@@ -15,6 +15,7 @@ use crate::bridge::events::{
 use crate::models::cache::EngineCache;
 use crate::models::decode::{Streamed, StreamingSession};
 use crate::models::preprocess::To16k;
+use crate::models::vad::SilenceGate;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
@@ -182,6 +183,8 @@ fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
 
         // Built on the first audio: the mic sets its rate when it opens.
         let mut converter: Option<To16k> = None;
+        // Long silence makes streaming models invent or drop words too.
+        let mut gate = SilenceGate::default();
         let mut preview = Preview::default();
 
         // Capture outlives `capturing` by the post-roll. Flags are read before
@@ -208,11 +211,13 @@ fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
             let mut changed = false;
             if let Some(converter) = converter.as_mut() {
                 let prepared = if capturing {
-                    converter.push(&chunk)
+                    converter.push(&chunk).map(|pcm| gate.push(&pcm))
                 } else {
                     converter.push(&chunk).and_then(|mut head| {
                         head.extend(converter.finish()?);
-                        Ok(head)
+                        let mut kept = gate.push(&head);
+                        kept.extend(gate.finish());
+                        Ok(kept)
                     })
                 };
                 match prepared {

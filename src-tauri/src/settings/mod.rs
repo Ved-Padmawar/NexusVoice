@@ -39,7 +39,18 @@ pub enum PillTheme {
     Glass,
 }
 
-/// How the pill draws the capture levels. All four read the same frame.
+/// The pill's shape. Each shape draws your voice its own way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PillLook {
+    #[default]
+    Capsule,
+    Orb,
+    Island,
+    Display,
+}
+
+/// How the capsule draws the capture levels. All of them read the same frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WaveformStyle {
@@ -48,6 +59,63 @@ pub enum WaveformStyle {
     Memo,
     Eq,
     Spectrum,
+    Ribbon,
+    Scope,
+    Dots,
+    Radial,
+    Blob,
+    Bounce,
+}
+
+/// How the orb draws your voice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OrbVoice {
+    #[default]
+    Liquid,
+    Ripple,
+    Iris,
+    Core,
+}
+
+/// How the island draws your voice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandVoice {
+    #[default]
+    Timeline,
+    Stream,
+    Beat,
+    Analyser,
+}
+
+/// How the display draws your voice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DisplayVoice {
+    #[default]
+    Matrix,
+    Vu,
+}
+
+/// Where the capsule shows the live transcript. Other shapes have one place.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptPlacement {
+    /// The capsule opens into a card.
+    #[default]
+    Card,
+    /// A bubble floats above the capsule.
+    Bubble,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
 }
 
 /// What the pill does between recordings. The pill window stays open and
@@ -119,9 +187,16 @@ impl Default for SavedAudio {
 #[serde(rename_all = "camelCase", default)]
 pub struct PillSettings {
     pub theme: PillTheme,
+    pub look: PillLook,
+    /// The capsule's voice.
     pub waveform_style: WaveformStyle,
-    /// Expand the pill into a card that fills in while recording.
+    pub orb_voice: OrbVoice,
+    pub island_voice: IslandVoice,
+    pub display_voice: DisplayVoice,
+    /// Show the words as they are heard, while recording.
     pub live_transcript: bool,
+    pub transcript_placement: TranscriptPlacement,
+    pub transcript_size: TranscriptSize,
     /// Chime once the microphone is live, in either recording mode.
     pub start_sound: bool,
     pub when_idle: PillWhenIdle,
@@ -133,8 +208,14 @@ pub struct PillSettings {
 #[serde(rename_all = "camelCase", tag = "kind", content = "value")]
 pub enum PillSetting {
     Theme(PillTheme),
+    Look(PillLook),
     WaveformStyle(WaveformStyle),
+    OrbVoice(OrbVoice),
+    IslandVoice(IslandVoice),
+    DisplayVoice(DisplayVoice),
     LiveTranscript(bool),
+    TranscriptPlacement(TranscriptPlacement),
+    TranscriptSize(TranscriptSize),
     StartSound(bool),
     WhenIdle(PillWhenIdle),
 }
@@ -143,8 +224,14 @@ impl PillSettings {
     fn apply(&mut self, change: PillSetting) {
         match change {
             PillSetting::Theme(theme) => self.theme = theme,
+            PillSetting::Look(look) => self.look = look,
             PillSetting::WaveformStyle(style) => self.waveform_style = style,
+            PillSetting::OrbVoice(voice) => self.orb_voice = voice,
+            PillSetting::IslandVoice(voice) => self.island_voice = voice,
+            PillSetting::DisplayVoice(voice) => self.display_voice = voice,
             PillSetting::LiveTranscript(on) => self.live_transcript = on,
+            PillSetting::TranscriptPlacement(placement) => self.transcript_placement = placement,
+            PillSetting::TranscriptSize(size) => self.transcript_size = size,
             PillSetting::StartSound(on) => self.start_sound = on,
             PillSetting::WhenIdle(when) => self.when_idle = when,
         }

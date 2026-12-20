@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import { WAVEFORM_RENDERERS, ACCENT_RGB, type RenderState } from '../waveform'
-import { subscribeEveryFrame, subscribeWhileVisible } from '../frameClock'
-import type { WaveformStyle } from '../types'
+import { WAVEFORM_RENDERERS, ACCENT_RGB, type CanvasStyle, type RenderState } from '../waveform'
+import { subscribeLive, subscribeWhileVisible } from '../frameClock'
 
 type Props = {
-  style: WaveformStyle
+  style: CanvasStyle
   width: number
   height: number
   /** Latest capture frame (8 levels, 0–1). Read through a ref each frame. */
@@ -13,7 +12,7 @@ type Props = {
   /** Faint motion during silence. Settings previews only — see RenderArgs. */
   idleMotion?: boolean
   /** Settings previews: draw on the shared ~30 fps clock, and not at all
-   *  while off-screen. The pill leaves this off and draws every display frame. */
+   *  while off-screen. The pill leaves this off and draws at up to 60 fps. */
   preview?: boolean
 }
 
@@ -29,7 +28,7 @@ export function WaveformCanvas({ style, width, height, levelsRef, accent = ACCEN
   useLayoutEffect(() => {
     const canvas = canvasRef.current
     const render = WAVEFORM_RENDERERS[style]
-    if (!canvas || !render) return
+    if (!canvas) return
 
     const dpr = window.devicePixelRatio || 1
     canvas.width = Math.round(width * dpr)
@@ -44,7 +43,7 @@ export function WaveformCanvas({ style, width, height, levelsRef, accent = ACCEN
     // Resizing clears the backing store. Repaint before the browser can show
     // that blank frame, retaining the same waveform history at the new size.
     draw(0)
-    return preview ? subscribeWhileVisible(canvas, draw) : subscribeEveryFrame(draw)
+    return preview ? subscribeWhileVisible(canvas, draw) : subscribeLive(draw)
   }, [style, width, height, accent, idleMotion, preview, levelsRef])
 
   return (

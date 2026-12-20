@@ -24,7 +24,6 @@ pub struct UsageStatsResponse {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn get_usage_stats(db: State<'_, Database>) -> Result<UsageStatsResponse, ApiError> {
     let repo = TranscriptRepository::new(db.pool().await?);
     let (total_sessions, total_words, total_duration_seconds) = repo.get_stats().await?;
@@ -62,14 +61,12 @@ const UTC_OFFSET_RANGE: std::ops::RangeInclusive<i32> = -12 * 60..=14 * 60;
 
 /// The apps History can be filtered to, most used first.
 #[tauri::command]
-#[specta::specta]
 pub async fn get_history_apps(db: State<'_, Database>) -> Result<Vec<String>, ApiError> {
     Ok(TranscriptRepository::new(db.pool().await?).apps().await?)
 }
 
 /// Words per day for the dashboard's waveform, in the caller's time zone.
 #[tauri::command]
-#[specta::specta]
 pub async fn get_daily_words(
     db: State<'_, Database>,
     days: u32,
@@ -210,7 +207,6 @@ fn sqlite_datetime(at: DateTime<Utc>) -> String {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn get_transcripts(
     db: State<'_, Database>,
     recordings: State<'_, Recordings>,
@@ -233,7 +229,6 @@ pub async fn get_transcripts(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn search_transcripts(
     db: State<'_, Database>,
     recordings: State<'_, Recordings>,
@@ -271,7 +266,6 @@ pub async fn search_transcripts(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_transcript(
     app: AppHandle,
     db: State<'_, Database>,
@@ -292,7 +286,6 @@ pub async fn delete_transcript(
 
 /// Add an entry, or with `id` edit that one (a rename keeps its use count).
 #[tauri::command]
-#[specta::specta]
 pub async fn update_dictionary(
     db: State<'_, Database>,
     dictionary: State<'_, Dictionary>,
@@ -311,7 +304,6 @@ pub async fn update_dictionary(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_dictionary_entry(
     db: State<'_, Database>,
     dictionary: State<'_, Dictionary>,
@@ -344,7 +336,6 @@ pub struct Exported {
 /// Export what History shows into the user's Downloads folder, never over an
 /// existing file. `None` when nothing matches.
 #[tauri::command]
-#[specta::specta]
 pub async fn export_transcripts(
     app: AppHandle,
     db: State<'_, Database>,
@@ -384,7 +375,6 @@ pub async fn export_transcripts(
 
 /// Open the file manager with `path` selected.
 #[tauri::command]
-#[specta::specta]
 pub fn reveal_in_folder(path: String) -> Result<(), ApiError> {
     opener::reveal(path).map_err(|e| {
         log::warn!("reveal in folder failed: {e}");

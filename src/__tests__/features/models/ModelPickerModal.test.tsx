@@ -8,7 +8,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ModelPickerModal } from '../../../features/models/ModelPickerModal'
 import { useAppStore } from '../../../app/store/useAppStore'
-import type { ModelRanking, SettingsView } from '../../../shared/bindings'
+import type {
+  ModelRanking_Serialize as ModelRanking,
+  SettingsView_Serialize as SettingsView,
+} from '../../../shared/bindings'
 import { mirror, renderWithQuery, settingsAt as anySettingsAt, type Send } from '../../utils'
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))

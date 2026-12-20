@@ -9,7 +9,6 @@ use crate::settings::Settings;
 use super::error::ApiError;
 
 #[tauri::command]
-#[specta::specta]
 pub async fn pause_dictation(
     app: AppHandle,
     recorder: State<'_, Recorder>,
@@ -18,7 +17,6 @@ pub async fn pause_dictation(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn resume_dictation(
     app: AppHandle,
     recorder: State<'_, Recorder>,
@@ -27,7 +25,6 @@ pub async fn resume_dictation(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn commit_dictation(
     app: AppHandle,
     recorder: State<'_, Recorder>,
@@ -48,7 +45,6 @@ pub struct InputDeviceInfo {
 /// Usable input devices, excluding loopback and virtual endpoints. The UI
 /// lists "Default" first; these are the named alternatives.
 #[tauri::command]
-#[specta::specta]
 pub async fn list_input_devices() -> Vec<InputDeviceInfo> {
     // Enumerating audio endpoints blocks on the OS: off the main thread.
     let devices = tauri::async_runtime::spawn_blocking(crate::audio::list_input_devices)
@@ -66,7 +62,6 @@ pub async fn list_input_devices() -> Vec<InputDeviceInfo> {
 
 /// Choose an input device by id; `None` follows the OS default.
 #[tauri::command]
-#[specta::specta]
 pub fn set_input_device(
     app: AppHandle,
     settings: State<'_, Settings>,
@@ -80,7 +75,6 @@ pub fn set_input_device(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn set_keep_mic_open(
     settings: State<'_, Settings>,
     recorder: State<'_, Recorder>,

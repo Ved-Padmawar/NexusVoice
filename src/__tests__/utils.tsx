@@ -5,7 +5,12 @@ import { invoke, type Channel } from '@tauri-apps/api/core'
 import { vi } from 'vitest'
 import { queryClient } from '../app/queryClient'
 import { ALL_SLICES, mirrorRust } from '../app/mirror'
-import type { Change, Patch, PillSettings, SettingsView } from '../shared/bindings'
+import type {
+  Change_Serialize as Change,
+  Patch_Serialize as Patch,
+  PillSettings_Serialize as PillSettings,
+  SettingsView_Serialize as SettingsView,
+} from '../shared/bindings'
 
 /** Render against the app's own client, which event handlers also write to. */
 export function renderWithQuery(ui: ReactElement) {
@@ -28,7 +33,10 @@ const DEFAULT_SETTINGS: SettingsView = {
   savedAudio: { enabled: true, keep: 10 },
   pasteMode: 'auto',
   formatter: { enabled: false, provider: 'ollama', profiles: {} },
-  pill: { theme: 'steel', waveformStyle: 'bars', liveTranscript: false, startSound: false, whenIdle: 'show' },
+  pill: {
+    theme: 'steel', look: 'capsule', waveformStyle: 'bars', orbVoice: 'liquid', islandVoice: 'timeline', displayVoice: 'matrix',
+    liveTranscript: false, transcriptPlacement: 'card', transcriptSize: 'medium', startSound: false, whenIdle: 'show',
+  },
 }
 
 /** A slice's value as a commit at `rev` sent it. */

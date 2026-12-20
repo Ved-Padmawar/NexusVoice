@@ -41,6 +41,16 @@ export function SettingRow({ icon, tone = 'accent2', title, tip, description, be
   )
 }
 
+/** A titled block of a settings tab. */
+export function SettingsGroup({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
+  return (
+    <section className={`flex min-w-0 flex-col ${className}`}>
+      <h2 className="mb-2 text-sm font-semibold text-fg-2">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
 /** Cards of rows share one look: a hairline between rows. */
 export function SettingsCard({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (

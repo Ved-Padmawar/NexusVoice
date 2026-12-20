@@ -1,36 +1,21 @@
-import { memo } from 'react'
+import { memo, type RefObject } from 'react'
+import { ChatTeardropTextIcon, ClosedCaptioningIcon, TextAaIcon } from '@phosphor-icons/react'
+import { Segmented } from '../../shared/ui/Segmented'
 import { Swatch } from '../../shared/ui/Swatch'
-import { PILL_THEMES, type PillThemeDef } from '../../pill/pillThemes'
-import type { PillTheme } from '../../shared/types'
-import { usePillSetting } from './queries'
+import { Switch } from '../../shared/ui/Switch'
+import { cn } from '../../shared/utils'
+import type { PillLook, PillSettings } from '../../shared/types'
+import {
+  DISPLAY_VOICES, ISLAND_VOICES, ORB_VOICES, PILL_LOOKS, PLACEMENTS, SHAPE_BOX, TRANSCRIPT_SIZES, WAVEFORM_STYLES, type Option,
+} from '../../pill/looks'
+import { PILL_THEMES, pillThemeDef, type PillThemeDef } from '../../pill/pillThemes'
+import { LivePreview, PillPreview, RowPreview } from './pillPreviews'
+import { PillWhenIdleSection } from './PillWhenIdleSection'
+import { SettingRow, SettingsCard, SettingsGroup } from './SettingRow'
+import { usePillSetting, usePillShown, type PillValue } from './queries'
+import { useSampleWords } from './useSampleWords'
 
-function MiniPill({ theme }: { theme: PillThemeDef }) {
-  return (
-    <div
-      style={{
-        height: 22,
-        borderRadius: 999,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 4,
-        padding: '0 7px 0 6px',
-        background: theme.bg,
-        border: `1px solid ${theme.border}`,
-        flexShrink: 0,
-      }}
-    >
-      <svg width="7" height="7" viewBox="0 0 24 24" fill="none" stroke={theme.accent} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z" />
-        <path d="M19 10a7 7 0 0 1-14 0" />
-        <line x1="12" y1="19" x2="12" y2="22" />
-        <line x1="9" y1="22" x2="15" y2="22" />
-      </svg>
-      <span style={{ fontSize: 8, fontWeight: 600, color: theme.brand, letterSpacing: '0.01em', whiteSpace: 'nowrap' }}>
-        NexusVoice
-      </span>
-    </div>
-  )
-}
+type Levels = RefObject<number[]>
 
 const HAIRLINE = 'inset 0 0 0 1px color-mix(in oklab, var(--fg) 25%, transparent)'
 
@@ -45,11 +30,8 @@ function PillStrip({ t }: { t: PillThemeDef }) {
           className="size-5 rounded-full"
           style={{
             background: `linear-gradient(${c}, ${c}), ${t.bg}`,
-            // Every dot keeps a hairline edge: Glass and Aurora have white dots
-            // that would vanish on a light window theme.
-            boxShadow: i < 2
-              ? HAIRLINE
-              : `${HAIRLINE}, 0 0 0 2px var(--panel)`,
+            // Glass and Aurora have white dots that would vanish on a light window theme.
+            boxShadow: i < 2 ? HAIRLINE : `${HAIRLINE}, 0 0 0 2px var(--panel)`,
           }}
         />
       ))}
@@ -57,42 +39,211 @@ function PillStrip({ t }: { t: PillThemeDef }) {
   )
 }
 
-/** The pill floats over other apps, so it is themed separately. */
-export const PillTab = memo(function PillTab() {
-  const [pillTheme, choosePillTheme] = usePillSetting('theme')
-  const current = PILL_THEMES.find((t) => t.id === pillTheme) ?? PILL_THEMES[0]
-
-  const handleSelect = (id: PillTheme) => { void choosePillTheme(id) }
+/** The pill floats over other apps, so it is themed apart from the window. */
+export const PillThemeSection = memo(function PillThemeSection({ levelsRef }: { levelsRef: Levels }) {
+  const pill = usePillShown()
+  const [, chooseTheme] = usePillSetting('theme')
 
   return (
-    <section>
-    <h2 className="mb-2 text-[13px] font-semibold text-fg-2">Recording pill</h2>
-    <div className="flex gap-4 rounded-lg border border-line-soft bg-panel p-4">
-      <div className="flex shrink-0 flex-col gap-2.5">
-        {/* Backdrop mixed from the pill's own ground, so it has something to
-            sit off without a pattern competing with it. */}
+    <SettingsGroup title="Pill theme">
+      <div className="flex gap-4 rounded-lg border border-line-soft bg-panel p-4">
         <div
-          className="grid h-21.5 w-55 place-items-center rounded-md border border-line-soft shadow-(--shadow-sm)"
-          style={{ background: current.stage }}
+          className="grid w-55 shrink-0 place-items-center rounded-md border border-line-soft shadow-(--shadow-sm)"
+          style={{ background: pillThemeDef(pill.theme).stage }}
         >
-          <MiniPill theme={current} />
+          <PillPreview pill={pill} levelsRef={levelsRef} />
         </div>
-        <span className="text-[11px] text-muted">Shown while you dictate</span>
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5">
+          {PILL_THEMES.map((t) => (
+            <Swatch
+              key={t.id}
+              inline
+              preview={<PillStrip t={t} />}
+              label={t.label}
+              hint={t.blurb}
+              active={pill.theme === t.id}
+              onPick={() => { void chooseTheme(t.id) }}
+            />
+          ))}
+        </div>
       </div>
-
-      <div className="grid min-w-0 flex-1 grid-cols-3 content-center gap-1.5">
-        {PILL_THEMES.map((t) => (
-          <Swatch
-            key={t.id}
-            preview={<PillStrip t={t} />}
-            label={t.label}
-            hint={t.blurb}
-            active={pillTheme === t.id}
-            onPick={() => handleSelect(t.id)}
-          />
-        ))}
-      </div>
-    </div>
-    </section>
+    </SettingsGroup>
   )
 })
+
+function ShapeSwitcher({ pill }: { pill: PillSettings }) {
+  const [, chooseLook] = usePillSetting('look')
+  const theme = pillThemeDef(pill.theme)
+  return (
+    <div role="radiogroup" aria-label="Shape" className="absolute inset-x-0 top-2 flex gap-4 px-3.5">
+      {PILL_LOOKS.map((l) => {
+        const on = pill.look === l.id
+        return (
+          <button
+            key={l.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={l.hint}
+            onClick={() => { void chooseLook(l.id) }}
+            className={cn(
+              'relative cursor-pointer py-1.5 text-[12px] font-semibold transition-opacity duration-150',
+              on ? 'opacity-100' : 'opacity-55 hover:opacity-85',
+            )}
+            style={{ color: theme.brand }}
+          >
+            {l.label}
+            <span
+              aria-hidden="true"
+              className={cn('absolute inset-x-1 bottom-0 h-0.5 rounded-full transition-[scale] duration-200 ease-out', on ? 'scale-x-100' : 'scale-x-0')}
+              style={{ background: theme.accent }}
+            />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+type VoiceKind = 'waveformStyle' | 'orbVoice' | 'islandVoice' | 'displayVoice'
+
+function VoicePicker<K extends VoiceKind>({ kind, options, pill, levelsRef }: {
+  kind: K
+  options: Option<PillValue<K>>[]
+  pill: PillSettings
+  levelsRef: Levels
+}) {
+  const [voice, choose] = usePillSetting(kind)
+  return (
+    <div className="grid min-w-0 flex-1 grid-cols-2 content-start gap-1.5">
+      {options.map((o) => (
+        <Swatch
+          key={o.id}
+          preview={<RowPreview pill={{ ...pill, [kind]: o.id }} levelsRef={levelsRef} />}
+          label={o.label}
+          hint={o.hint}
+          active={voice === o.id}
+          onPick={() => { void choose(o.id) }}
+        />
+      ))}
+    </div>
+  )
+}
+
+/** The width a shape may fill in the style preview: its 320px less a margin. */
+const PREVIEW_ROOM = 288
+
+export const PillTab = memo(function PillTab({ levelsRef }: { levelsRef: Levels }) {
+  const pill = usePillShown()
+
+  return (
+    <div className="flex flex-col gap-5">
+      <SettingsGroup title="Style">
+        {/* The preview's height fits the capsule's ten voices beside it, so a
+            switch of shape moves nothing. */}
+        <div className="flex gap-4 rounded-lg border border-line-soft bg-panel p-4">
+          <div
+            className="relative grid min-h-56 w-80 shrink-0 place-items-center rounded-md border border-line-soft shadow-(--shadow-sm)"
+            style={{ background: pillThemeDef(pill.theme).stage }}
+          >
+            <ShapeSwitcher pill={pill} />
+            <div style={{ scale: Math.min(1.5, PREVIEW_ROOM / SHAPE_BOX[pill.look].w) }}>
+              <PillPreview pill={pill} levelsRef={levelsRef} />
+            </div>
+          </div>
+
+          {pill.look === 'capsule' && <VoicePicker kind="waveformStyle" options={WAVEFORM_STYLES} pill={pill} levelsRef={levelsRef} />}
+          {pill.look === 'orb' && <VoicePicker kind="orbVoice" options={ORB_VOICES} pill={pill} levelsRef={levelsRef} />}
+          {pill.look === 'island' && <VoicePicker kind="islandVoice" options={ISLAND_VOICES} pill={pill} levelsRef={levelsRef} />}
+          {pill.look === 'display' && <VoicePicker kind="displayVoice" options={DISPLAY_VOICES} pill={pill} levelsRef={levelsRef} />}
+        </div>
+      </SettingsGroup>
+
+      <SettingsGroup title="Behaviour">
+        <div className="grid grid-cols-2 gap-5">
+          <SettingsCard>
+            <LiveTranscriptRow pill={pill} levelsRef={levelsRef} />
+          </SettingsCard>
+          <SettingsCard>
+            <PlacementRow look={pill.look} />
+            <TranscriptSizeRow />
+            <PillWhenIdleSection />
+          </SettingsCard>
+        </div>
+      </SettingsGroup>
+    </div>
+  )
+})
+
+function LiveTranscriptRow({ pill, levelsRef }: { pill: PillSettings; levelsRef: Levels }) {
+  const [, chooseLiveTranscript] = usePillSetting('liveTranscript')
+  return (
+    <SettingRow
+      icon={<ClosedCaptioningIcon size={16} weight="duotone" />}
+      title="Live transcript"
+      tip="A large model on modest hardware may lag behind your voice."
+      description={<p className="text-xs text-pretty text-muted">The words show in the pill as they're heard.</p>}
+      below={<TranscriptPreview pill={pill} levelsRef={levelsRef} />}
+    >
+      <Switch checked={pill.liveTranscript} onChange={(on) => { void chooseLiveTranscript(on) }} aria-label="Live transcript" />
+    </SettingRow>
+  )
+}
+
+function TranscriptPreview({ pill, levelsRef }: { pill: PillSettings; levelsRef: Levels }) {
+  useSampleWords()
+  return (
+    <div
+      aria-hidden="true"
+      className={cn('relative h-40 overflow-hidden rounded-lg border border-line-soft transition-opacity', !pill.liveTranscript && 'opacity-50')}
+      style={{ background: pillThemeDef(pill.theme).stage }}
+    >
+      {/* Anchored to the foot of a fixed box, so the card grows upward and
+          moves nothing; at 75% the tallest card fits. */}
+      <div className="absolute inset-x-0 bottom-3 flex origin-bottom scale-75 justify-center">
+        <LivePreview pill={pill} levelsRef={levelsRef} />
+      </div>
+    </div>
+  )
+}
+
+/** The capsule has a choice; the other shapes one place each. */
+function placementNote(look: PillLook) {
+  if (look === 'capsule') return 'The pill opens into a card, or a bubble floats above it.'
+  if (look === 'island') return 'In the island, in place of the waveform.'
+  return `In a bubble above the ${look}.`
+}
+
+function PlacementRow({ look }: { look: PillLook }) {
+  const [placement, choosePlacement] = usePillSetting('transcriptPlacement')
+  return (
+    <SettingRow
+      icon={<ChatTeardropTextIcon size={16} weight="duotone" />}
+      title="Where the words show"
+      description={<p className="text-xs text-pretty text-muted">{placementNote(look)}</p>}
+    >
+      {/* The other shapes have one place each: Orb's and Display's is the bubble. */}
+      <Segmented
+        size="sm"
+        aria-label="Where the words show"
+        value={look === 'capsule' ? placement : look === 'island' ? null : 'bubble'}
+        options={PLACEMENTS}
+        disabled={look !== 'capsule'}
+        onChange={(v) => { void choosePlacement(v) }}
+      />
+    </SettingRow>
+  )
+}
+
+function TranscriptSizeRow() {
+  const [size, chooseSize] = usePillSetting('transcriptSize')
+  return (
+    <SettingRow
+      icon={<TextAaIcon size={16} weight="duotone" />}
+      title="Text size"
+      description={<p className="text-xs text-pretty text-muted">For the live transcript.</p>}
+    >
+      <Segmented size="sm" aria-label="Text size" value={size} options={TRANSCRIPT_SIZES} onChange={(v) => { void chooseSize(v) }} />
+    </SettingRow>
+  )
+}

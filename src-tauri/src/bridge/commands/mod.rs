@@ -19,7 +19,7 @@ mod transcription;
 mod window;
 
 // Globs are required: `collect_commands!` needs the helper items that
-// `#[tauri::command]` and `#[specta::specta]` generate alongside each fn.
+// `#[tauri::command]` generates alongside each fn.
 pub use cuda::*;
 pub use data::*;
 pub use hotkey::*;

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { CheckIcon, CpuIcon, GraphicsCardIcon, DownloadSimpleIcon, CircleNotchIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { commands, type RankedModel } from '../../shared/bindings'
+import { commands, type RankedModel_Serialize as RankedModel } from '../../shared/bindings'
 import { useEventListener } from '../../shared/hooks'
 import { extractErrorMessage } from '../../shared/errors'
 import { cn } from '../../shared/utils'

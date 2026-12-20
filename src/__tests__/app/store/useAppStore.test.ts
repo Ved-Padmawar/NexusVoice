@@ -7,7 +7,6 @@ import { revisionOf } from '../../../app/mirror'
 import { NO_FILTERS } from '../../../features/history/queries'
 import type { Transcript } from '../../../shared/types'
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 

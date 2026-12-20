@@ -278,7 +278,7 @@ fn ensure_free_space(dest: &Path, needed: u64) -> Result<(), String> {
 /// Free bytes on the volume holding `path`, or `None` when it cannot be told.
 fn free_space(path: &Path) -> Option<u64> {
     sysinfo::Disks::new_with_refreshed_list()
-        .list()
+        .ok()?
         .iter()
         .filter(|disk| is_on_mount(path, disk.mount_point()))
         .max_by_key(|disk| disk.mount_point().components().count())

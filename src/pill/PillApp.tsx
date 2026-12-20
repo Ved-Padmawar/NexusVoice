@@ -1,87 +1,26 @@
-import { memo, useEffect, useState, useCallback, useRef, useMemo, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
+import { useEffect, useState, useCallback, useRef, type MouseEvent as ReactMouseEvent } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { CheckIcon, PauseIcon, PlayIcon } from '@phosphor-icons/react'
-import { commands, type TranscriptionPartial } from '../shared/bindings'
+import { commands } from '../shared/bindings'
 import { extractErrorMessage } from '../shared/errors'
 import { useEventListener, useFlash } from '../shared/hooks'
 import { useSlice } from '../app/mirror'
 import { useDownloadSummary } from '../features/models/queries'
 import { usePillSettings } from '../features/settings/queries'
-import { WaveformCanvas } from '../shared/ui/WaveformCanvas'
-import { pillThemeDef } from './pillThemes'
-import { CARD_W, usePillGeometry } from './usePillGeometry'
+import { BARS } from '../shared/waveform'
+import { resetPartial, setPartial, useHasPartial } from './livePartial'
+import { Capsule } from './Capsule'
+import { CAPSULE_WIDTH, isDictation as isDictationState, type PillState } from './looks'
+import { Bubble } from './parts'
+import { Shape } from './shapes'
+import { usePillGeometry } from './usePillGeometry'
 import { usePillVisibility } from './usePillVisibility'
 import './PillApp.css'
-
-const PILL_WIDTH = {
-  idle: 104,
-  recording: 80,
-  dictation: 104,
-  'dictation-paused': 104,
-  processing: 32,
-  downloading: 32,
-  error: 104,
-} as const
-
-type PillState = keyof typeof PILL_WIDTH
+import './pill.css'
 
 /** A hidden or returning pill is a circle, the shape it blooms from. */
 const BLOOM_WIDTH = 32
 const NO_HITBOX = { x: 0, y: 0, width: 0, height: 0 }
 
-// Partials bypass React state so only <LiveText> re-renders per frame.
-// Clearing keeps the last text so the card's exit fade still shows it.
-let livePartial: TranscriptionPartial | null = null
-let hasLivePartial = false
-const partialSubs = new Set<() => void>()
-const setPartial = (p: TranscriptionPartial | null) => {
-  if (p) livePartial = p
-  hasLivePartial = p !== null
-  partialSubs.forEach((fn) => fn())
-}
-const subscribePartial = (fn: () => void) => {
-  partialSubs.add(fn)
-  return () => { partialSubs.delete(fn) }
-}
-const getPartial = () => livePartial
-const getHasPartial = () => hasLivePartial
-
-const LiveText = memo(function LiveText() {
-  const partial = useSyncExternalStore(subscribePartial, getPartial)
-  return (
-    <>
-      <span className="pill__committed">{partial?.committed}</span>
-      {partial?.tentative && <> <span className="pill__tentative">{partial.tentative}</span></>}
-    </>
-  )
-})
-
-const MIN_H = 3
-const MAX_H = 16
-const FLAT_BARS = [3, 3, 3, 3, 3, 3, 3, 3]
-
-function updateBar(bar: HTMLSpanElement | null, level: number) {
-  if (!bar) return
-  const height = `${Math.round(MIN_H + (MAX_H - MIN_H) * level)}px`
-  if (bar.style.height !== height) bar.style.height = height
-}
-
-function Spinner({ colors }: { colors: [string, string] }) {
-  return (
-    <div className="pill__spinner-slot">
-      <div
-        className="pill__spinner"
-        style={{ borderRadius: '50%', border: `1.5px solid ${colors[0]}`, borderTopColor: colors[1] }}
-      />
-    </div>
-  )
-}
-
-const DOWNLOAD_SPINNER: [string, string] = ['rgba(245,158,11,0.15)', 'rgba(245,158,11,0.9)']
-
-function processingSpinner(accentRgb: string): [string, string] {
-  return [`rgba(${accentRgb},0.15)`, `rgba(${accentRgb},0.9)`]
-}
 
 /** Map a capture failure to the short label the pill has room for. */
 function captureErrorLabel(message: string): string {
@@ -109,14 +48,16 @@ export function PillApp() {
   // Downloads show only when nothing else needs the pill.
   const state: PillState = session === 'idle' && downloadPct !== null ? 'downloading' : session
   const [tooltip, showTooltip] = useFlash('', 3000)
-  const barsRef = useRef<(HTMLSpanElement | null)[]>([])
-  const { theme: pillTheme, waveformStyle, liveTranscript, whenIdle } = usePillSettings()
-  const hasPartial = useSyncExternalStore(subscribePartial, getHasPartial)
+  const pill = usePillSettings()
+  const { theme: pillTheme, look, liveTranscript, transcriptPlacement, transcriptSize, whenIdle } = pill
+  const capsule = look === 'capsule'
+  const hasPartial = useHasPartial()
   // Canvas styles read levels off a ref so a 30 Hz stream never re-renders.
-  const levelsRef = useRef<number[]>(new Array(FLAT_BARS.length).fill(0))
+  const levelsRef = useRef<number[]>(new Array(BARS).fill(0))
   const textRef = useRef<HTMLDivElement | null>(null)
   const innerRef = useRef<HTMLSpanElement | null>(null)
   const pillRef = useRef<HTMLDivElement | null>(null)
+  const shapeRef = useRef<HTMLDivElement | null>(null)
   const hostRef = useRef<HTMLDivElement | null>(null)
 
   const visibility = usePillVisibility(state !== 'idle' || tooltip !== '', whenIdle)
@@ -124,13 +65,18 @@ export function PillApp() {
   const settled = visibility === 'shown' || visibility === 'opening'
 
   const isRecording = state === 'recording'
-  const isDictation = state === 'dictation' || state === 'dictation-paused'
+  const isDictation = isDictationState(state)
   const isPaused = state === 'dictation-paused'
 
-  const wantsCard =
-    liveTranscript && (isRecording || isDictation) && hasPartial
-  const { roomy, expanded, width, height, radius, headroom } = usePillGeometry(
-    wantsCard, tooltip !== '', settled ? PILL_WIDTH[state] : BLOOM_WIDTH, pillRef, innerRef, textRef,
+  const showWords = liveTranscript && (isRecording || isDictation) && hasPartial
+  const wantsCard = capsule && transcriptPlacement === 'card' && showWords
+  const wantsBubble = capsule && transcriptPlacement === 'bubble' && showWords
+  // The other shapes have no room for an error or a download's progress.
+  const shapeNote = capsule ? '' : state === 'error' ? errorMsg : state === 'downloading' ? `Downloading ${downloadPct}%` : ''
+  const message = tooltip || shapeNote
+  // Every shape but the bare capsule, and every message, outgrows the capsule window.
+  const { headroom, ...frame } = usePillGeometry(
+    wantsCard, message !== '' || !capsule || wantsBubble, settled ? CAPSULE_WIDTH[state] : BLOOM_WIDTH, pillRef, innerRef, textRef,
   )
 
   const handleDragStart = useCallback((e: ReactMouseEvent) => {
@@ -142,13 +88,10 @@ export function PillApp() {
   }, [])
 
   // Waveform levels come from the capture thread, 8 bands of 0–1. The backend
-  // sends a zeroed frame on stop, so the bars settle flat on their own.
+  // sends a zeroed frame on stop, so the bars settle flat on their own. A NaN
+  // band arrives as null and reads as silence.
   useEventListener('pillWaveform', (levels) => {
-    const norm = levels.map((lvl) => Math.min(Math.max(lvl, 0), 1))
-    levelsRef.current = norm
-    // Keep the existing CSS height easing without rendering the whole pill
-    // for every audio frame. Canvas styles consume the same levels ref.
-    barsRef.current.forEach((bar, i) => updateBar(bar, norm[i]))
+    levelsRef.current = levels.map((lvl) => Math.min(Math.max(lvl ?? 0, 0), 1))
   })
 
   useEffect(() => {
@@ -159,17 +102,17 @@ export function PillApp() {
   // while hidden. A resize never reports the bloom's transform, so its end does.
   const hidden = visibility === 'hidden'
   useEffect(() => {
-    const pill = pillRef.current
+    const target = capsule ? pillRef.current : shapeRef.current
     const host = hostRef.current
-    if (!pill || !host) return
+    if (!target || !host) return
     const report = () => {
-      const { x, y, width, height } = hidden ? NO_HITBOX : pill.getBoundingClientRect()
+      const { x, y, width, height } = hidden ? NO_HITBOX : target.getBoundingClientRect()
       commands.setPillHitbox({ x, y, width, height }).catch(() => {})
     }
     report()
     const observer = new ResizeObserver(report)
-    observer.observe(pill)
-    // Not the waveform bars' transitions, which bubble up here.
+    observer.observe(target)
+    // The host's own transition, not one bubbling up from inside the pill.
     const bloomed = (e: TransitionEvent) => { if (e.target === host) report() }
     window.addEventListener('resize', report)
     host.addEventListener('transitionend', bloomed)
@@ -178,7 +121,7 @@ export function PillApp() {
       window.removeEventListener('resize', report)
       host.removeEventListener('transitionend', bloomed)
     }
-  }, [hidden])
+  }, [hidden, capsule])
 
   const showError = useCallback((msg: string) => {
     setErrorMsg(msg)
@@ -189,7 +132,7 @@ export function PillApp() {
     if (p.committed || p.tentative) setPartial(p)
   })
   useEventListener('transcriptionPartialEnd', () => setPartial(null))
-  useEffect(() => () => { livePartial = null; setPartial(null) }, [])
+  useEffect(() => resetPartial, [])
 
   useEffect(() => {
     if (status !== 'recording' && status !== 'dictation' && status !== 'dictation-paused') setPartial(null)
@@ -221,146 +164,42 @@ export function PillApp() {
     }
   }, [state, showTooltip])
 
-  const theme = useMemo(() => pillThemeDef(pillTheme), [pillTheme])
-
-  /** Keep the canvas alive when its slot changes so its history and peaks
-   *  survive the capsule/card transition. */
-  const renderWaveform = (dictation = false) => {
-    const width = roomy ? 54 : (dictation ? 45 : 42)
-    return (
-      <div className={`pill__waveform pill__wave-slot${dictation ? ' pill__waveform--dictation' : ''}`}>
-        {waveformStyle === 'bars'
-          ? FLAT_BARS.map((_, i) => (
-              <span key={i} className="pill__bar" ref={bar => {
-                barsRef.current[i] = bar
-                updateBar(bar, levelsRef.current[i])
-              }} />
-            ))
-          : (
-            <WaveformCanvas
-              style={waveformStyle}
-              width={width}
-              height={20}
-              levelsRef={levelsRef}
-              accent={theme.accentRgb}
-            />
-          )}
-      </div>
-    )
-  }
-
-  const showIcon = state === 'idle' || state === 'recording' || state === 'error'
-
-  const stripContent = (
-    <>
-      {showIcon && (
-        <div className="pill__icon">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/>
-            <path d="M19 10a7 7 0 0 1-14 0"/>
-            <line x1="12" y1="19" x2="12" y2="22"/>
-            <line x1="9" y1="22" x2="15" y2="22"/>
-          </svg>
-        </div>
-      )}
-
-      {state === 'idle' && <span className="pill__brand">NexusVoice</span>}
-
-      {isRecording && (
-        <>
-          {renderWaveform()}
-          <span className="pill__hint">Hold to speak</span>
-        </>
-      )}
-
-      {isDictation && (
-        <>
-          <button
-            type="button"
-            className="pill__control"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={handleToggleDictationPause}
-            aria-label={isPaused ? 'Resume dictation' : 'Pause dictation'}
-            title={isPaused ? 'Resume' : 'Pause'}
-          >
-            {isPaused ? <PlayIcon size={11} weight="bold" /> : <PauseIcon size={11} weight="bold" />}
-          </button>
-          {renderWaveform(true)}
-          <button
-            type="button"
-            className="pill__control pill__control--commit"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={handleCommitDictation}
-            aria-label="Commit dictation"
-            title="Save"
-          >
-            <CheckIcon size={12} weight="bold" />
-          </button>
-        </>
-      )}
-
-      {state === 'error' && <span className="pill__error-label" title={errorMsg}>Error</span>}
-    </>
-  )
-
-  const showStrip = settled && state !== 'processing' && state !== 'downloading'
-
   return (
     <div ref={hostRef} className="pill-host" data-visibility={visibility}>
       {/* Shown once the window has room; over a card, inside its top edge. */}
-      {tooltip && headroom && <div className={`pill-tooltip${roomy ? ' pill-tooltip--inset' : ''}`}>{tooltip}</div>}
+      {message && headroom && <div className={`pill-tooltip${frame.roomy ? ' pill-tooltip--inset' : ''}`}>{message}</div>}
 
-      <div
-        // Keep the outgoing transcript in its card layout until the close
-        // finishes. Switching to a flex row during its fade rewraps the text.
-        className={`pill pill--${state}${roomy ? ' pill--expanded' : ''}${roomy && !expanded ? ' pill--closing' : ''}`}
-        data-pill-theme={pillTheme}
-        ref={pillRef}
-        style={{ width, height, borderRadius: radius, overflow: 'hidden' }}
-        onMouseDown={handleDragStart}
-        role="status"
-        aria-label={`NexusVoice: ${state}`}
-      >
-        {roomy && (
-          <>
-            <div
-              className="pill__tide"
-              style={{ background: `linear-gradient(to top, rgba(${theme.accentRgb},0.16), transparent)` }}
-            />
-            <div
-              ref={textRef}
-              className="pill__transcript"
-              style={{ '--card-w': `${CARD_W}px` } as CSSProperties}
-            >
-              <span ref={innerRef} style={{ display: 'block' }}>
-                <LiveText />
-                {!isPaused && (
-                  <span className="pill__caret" />
-                )}
-              </span>
-            </div>
-          </>
-        )}
+      {wantsBubble && headroom && <Bubble theme={pillTheme} size={transcriptSize} paused={isPaused} />}
 
-        {showStrip && (
-          <div className={isDictation && !roomy ? 'pill__dictation' : `pill__strip${roomy && !expanded && state === 'idle' ? ' pill__strip--returning' : ''}`}
-            aria-label={isDictation ? (isPaused ? 'Dictation paused' : 'Dictation recording') : undefined}>
-            {stripContent}
-          </div>
-        )}
-
-        {/* Preserve the transcript's bottom inset while its strip fades out. */}
-        {roomy && !showStrip && <div className="pill__strip" aria-hidden="true" />}
-
-        {settled && state === 'processing' && <Spinner colors={processingSpinner(theme.accentRgb)} />}
-
-        {settled && state === 'downloading' && (
-          <>
-            <Spinner colors={DOWNLOAD_SPINNER} />
-            <span className="pill__pct">{downloadPct}%</span>
-          </>
-        )}
-      </div>
+      {capsule ? (
+        <Capsule
+          ref={pillRef}
+          textRef={textRef}
+          innerRef={innerRef}
+          onMouseDown={handleDragStart}
+          pill={pill}
+          state={state}
+          levelsRef={levelsRef}
+          frame={frame}
+          settled={settled}
+          downloadPct={downloadPct}
+          errorMsg={errorMsg}
+          onTogglePause={handleToggleDictationPause}
+          onCommit={handleCommitDictation}
+        />
+      ) : (
+        <Shape
+          look={look}
+          ref={shapeRef}
+          onMouseDown={handleDragStart}
+          pill={pill}
+          state={state}
+          live={showWords}
+          levelsRef={levelsRef}
+          onTogglePause={handleToggleDictationPause}
+          onCommit={handleCommitDictation}
+        />
+      )}
     </div>
   )
 }

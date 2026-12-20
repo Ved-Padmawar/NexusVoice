@@ -15,6 +15,7 @@
 use crate::engine::CancelMark;
 use crate::models::preprocess::To16k;
 use crate::models::transcript::{join_words, Word};
+use crate::models::vad;
 use crate::models::{Decoded, Pass, TimedSegment, TranscriptionEngine};
 
 const MIN_NEW_AUDIO_SECS: f64 = 1.0;
@@ -36,10 +37,6 @@ const PROMPT_TAIL_WORDS: usize = 30;
 /// One word edit allowed per this many restated words; shorter runs match exactly.
 const OVERLAP_WORDS_PER_EDIT: usize = 4;
 
-/// earshot requires exactly 256 samples (16 ms) per frame.
-const VAD_CHUNK_16K: usize = 256;
-/// Mic hiss with no one speaking scores up to ~0.67; quiet speech ~0.8+.
-const VAD_SPEECH_ENTER: f32 = 0.7;
 const VAD_PAD_FRAMES: usize = 2;
 
 pub struct FinalText {
@@ -382,17 +379,12 @@ impl StreamingSession {
         if let Some(converter) = self.converter.as_mut() {
             self.window_16k.extend(converter.finish()?);
         }
-        if !self.lead_trimmed {
-            // Decoding silence makes Whisper invent text ("Thanks for watching!").
-            let Some(skip_16k) = lead_speech_offset(&self.window_16k) else {
-                return Ok(FinalText::complete(self.text()));
-            };
-            self.window_16k.drain(..skip_16k);
-        }
-        let leveled = crate::models::preprocess::normalize_level(&self.window_16k);
-        if leveled.is_empty() {
+        // Decoding silence makes Whisper invent text ("Thanks for watching!").
+        let speech = vad::compact_silence(&self.window_16k);
+        if speech.is_empty() {
             return Ok(FinalText::complete(self.text()));
         }
+        let leveled = crate::models::preprocess::normalize_level(&speech);
 
         let prompt = self.prompt();
         match engine.transcribe_segments(
@@ -530,18 +522,18 @@ impl LeadingSpeech {
         if self.found.is_some() {
             return self.found;
         }
-        let frames = samples_16k[self.scanned..].as_chunks::<VAD_CHUNK_16K>().0;
+        let frames = samples_16k[self.scanned..].as_chunks::<{ vad::FRAME }>().0;
         if frames.is_empty() {
             return None;
         }
-        let vad = self
+        let detector = self
             .detector
             .get_or_insert_with(earshot::Detector::default_boxed);
         for frame in frames {
             let start = self.scanned;
-            self.scanned += VAD_CHUNK_16K;
-            if vad.predict(frame.as_slice()).as_f32() >= VAD_SPEECH_ENTER {
-                self.found = Some(start.saturating_sub(VAD_PAD_FRAMES * VAD_CHUNK_16K));
+            self.scanned += vad::FRAME;
+            if detector.predict(frame.as_slice()).as_f32() >= vad::SPEECH_ENTER {
+                self.found = Some(start.saturating_sub(VAD_PAD_FRAMES * vad::FRAME));
                 self.detector = None;
                 break;
             }
@@ -556,16 +548,10 @@ impl LeadingSpeech {
 /// Only the lead-in is ever trimmed — marking the *end* of speech this way
 /// silently truncates real dictation. Interior pauses are left alone.
 fn lead_speech_offset(samples_16k: &[f32]) -> Option<usize> {
-    let mut vad = earshot::Detector::default_boxed();
-
     // A trailing partial frame is ignored; at 16 ms it is below our padding.
-    let first = samples_16k
-        .as_chunks::<VAD_CHUNK_16K>()
-        .0
-        .iter()
-        .position(|frame| vad.predict(frame.as_slice()).as_f32() >= VAD_SPEECH_ENTER)?;
+    let first = vad::speech_frames(samples_16k).iter().position(|&s| s)?;
 
-    let start = first.saturating_sub(VAD_PAD_FRAMES) * VAD_CHUNK_16K;
+    let start = first.saturating_sub(VAD_PAD_FRAMES) * vad::FRAME;
     (start < samples_16k.len()).then_some(start)
 }
 
@@ -586,13 +572,7 @@ fn last_covered_pause(samples_16k: &[f32], committed: usize, total: usize) -> Op
     if total == 0 {
         return None;
     }
-    let mut vad = earshot::Detector::default_boxed();
-    let speech: Vec<bool> = samples_16k
-        .as_chunks::<VAD_CHUNK_16K>()
-        .0
-        .iter()
-        .map(|frame| vad.predict(frame.as_slice()).as_f32() >= VAD_SPEECH_ENTER)
-        .collect();
+    let speech = vad::speech_frames(samples_16k);
     let speech_frames = speech.iter().filter(|&&s| s).count();
     let covered = speech_frames * committed / (total * PAUSE_COVERAGE_DIVISOR);
 
@@ -617,7 +597,7 @@ fn last_covered_pause(samples_16k: &[f32], committed: usize, total: usize) -> Op
             middle = Some(run_start + run / 2);
         }
     }
-    middle.map(|frame| frame * VAD_CHUNK_16K)
+    middle.map(|frame| frame * vad::FRAME)
 }
 
 #[cfg(test)]

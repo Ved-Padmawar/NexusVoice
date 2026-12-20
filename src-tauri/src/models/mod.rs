@@ -13,6 +13,7 @@ pub mod library;
 pub mod preprocess;
 pub mod provider;
 pub mod transcript;
+pub mod vad;
 
 pub use engine::{Decoded, Pass, TranscriptionEngine};
 pub use transcript::TimedSegment;

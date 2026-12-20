@@ -8,7 +8,6 @@ use crate::mirror::{self, Change, SliceName};
 /// The newest value of each of `slices`, then every commit on `changes`, in
 /// order.
 #[tauri::command]
-#[specta::specta]
 pub fn subscribe(
     window: WebviewWindow,
     slices: Vec<SliceName>,

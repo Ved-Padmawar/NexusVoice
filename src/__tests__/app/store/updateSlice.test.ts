@@ -9,7 +9,6 @@ import { invoke } from '@tauri-apps/api/core'
 import { toast } from 'sonner'
 import { useAppStore } from '../../../app/store/useAppStore'
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }))
 vi.mock('@tauri-apps/plugin-updater', () => ({ check: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))

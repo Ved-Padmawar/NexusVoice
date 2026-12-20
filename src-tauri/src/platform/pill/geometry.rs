@@ -1,5 +1,6 @@
 //! Pill window sizes. Kept in step with the pill element's own box in
-//! `PillApp.tsx`, which sizes what is drawn inside these windows.
+//! `PillApp.tsx`, which sizes what is drawn inside these windows. Every other
+//! shape in `shapes.tsx`, with its satellites and bubble, fits the card window.
 
 const CAPSULE_W: f64 = 104.0;
 const CAPSULE_H: f64 = 32.0;

@@ -6,7 +6,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { useAppStore } from '../../../app/store/useAppStore'
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }))
 
 const options = useAppStore.persist.getOptions()

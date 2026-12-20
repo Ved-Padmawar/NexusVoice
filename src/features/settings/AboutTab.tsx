@@ -273,7 +273,7 @@ export function AboutTab() {
         <Stat
           icon={<MemoryIcon size={14} />}
           label="Memory"
-          value={profile ? `${profile.ramGb} GB RAM${profile.vramGb > 0 ? `, ${profile.vramGb} GB VRAM` : ''}` : 'Detecting…'}
+          value={profile ? `${profile.ramGb} GB RAM${profile.vramGb ? `, ${profile.vramGb} GB VRAM` : ''}` : 'Detecting…'}
         />
         <Stat
           icon={<HardDrivesIcon size={14} />}

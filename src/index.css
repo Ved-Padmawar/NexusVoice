@@ -344,7 +344,7 @@
    cut by a hard edge. The fade grows with the grid's own scroll position. */
 @property --fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @keyframes fade-in-edge { to { --fade: 12px; } }
-.voice-scroll {
+.tab-scroll {
   mask-image: linear-gradient(to bottom, transparent, #000 var(--fade));
   animation: fade-in-edge linear both;
   animation-timeline: scroll(self);
@@ -354,44 +354,3 @@
 /* Queued download: the hourglass turns over every few seconds. */
 @keyframes glass-turn { 0%, 38% { rotate: 0deg; } 50%, 88% { rotate: 180deg; } 100% { rotate: 360deg; } }
 .queue-glass { animation: glass-turn 5s ease-in-out infinite; }
-
-/* ===================================================================
-   Waveform preview (Settings → Appearance)
-   The pill's own stylesheet sizes html/body to 104px, so it can't be
-   imported here. These mirror just the bits the preview renders.
-   =================================================================== */
-.pill {
-  height: 32px;
-  border-radius: 999px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px 0 8px;
-  user-select: none;
-  position: relative;
-  overflow: hidden;
-  border: 1px solid transparent;
-}
-
-.pill__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.pill__waveform {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  height: 20px;
-  width: 42px;
-}
-
-.pill__bar {
-  flex: 1;
-  max-width: 4px;
-  border-radius: 999px;
-  min-height: 3px;
-}

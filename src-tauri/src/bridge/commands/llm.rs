@@ -10,7 +10,6 @@ use crate::text::llm::config::check_base_url;
 use super::error::ApiError;
 
 #[tauri::command]
-#[specta::specta]
 pub fn set_format_enabled(
     settings: State<'_, Settings>,
     enabled: bool,
@@ -20,7 +19,6 @@ pub fn set_format_enabled(
 
 /// Save the provider modal's endpoint as the active one, and turn formatting on.
 #[tauri::command]
-#[specta::specta]
 pub async fn save_format_endpoint(
     app: AppHandle,
     draft: FormatterDraft,
@@ -39,7 +37,6 @@ pub async fn save_format_endpoint(
 /// Send one trivial request with a draft from the provider modal. Saves
 /// nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn test_format_connection(app: AppHandle, draft: FormatterDraft) -> Result<(), ApiError> {
     let config = tauri::async_runtime::spawn_blocking(move || {
         app.state::<Settings>().format_config_for(&draft)

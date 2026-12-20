@@ -5,10 +5,13 @@ import { cn, plural } from '../../shared/utils'
 import { Popover } from '../../shared/ui/Popover'
 import { cancelJob, useJob, useJobs } from './jobs'
 
+/** Share done, 0 to 1. A NaN arrives as `null` and counts as not started. */
+const progressOf = (job: JobSnapshot) => job.progress ?? 0
+
 const jobStatus = (job: JobSnapshot) => {
   if (job.queued) return `Waiting · ${job.model}`
   if (job.paused) return 'Paused · dictation goes first'
-  return `${job.model} · ${Math.floor(job.progress * 100)}%`
+  return `${job.model} · ${Math.floor(progressOf(job) * 100)}%`
 }
 
 /** A job's progress, status and Cancel, one line tall. */
@@ -16,7 +19,7 @@ function JobControls({ job, className }: { job: JobSnapshot; className?: string 
   return (
     <span className={cn('flex min-w-0 items-center gap-2.5 text-xs text-muted tabular-nums', className)}>
       <span className="relative h-1 min-w-12 max-w-48 flex-1 overflow-hidden rounded-full bg-line-soft">
-        <span className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${job.progress * 100}%` }} />
+        <span className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${progressOf(job) * 100}%` }} />
       </span>
       <span className="min-w-0 truncate">{jobStatus(job)}</span>
       <button type="button" onClick={() => void cancelJob(job.transcriptId)} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 font-semibold text-fg-2 hover:bg-surface-hover hover:text-fg">

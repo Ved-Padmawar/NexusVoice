@@ -27,9 +27,11 @@ impl HardwareInfoProvider for SysinfoProvider {
 }
 
 /// Total physical RAM in GB (one decimal place), via `sysinfo`. Cross-OS.
+/// 0 when the system can't be read, like the VRAM of a machine with no GPU.
 fn query_total_ram_gb() -> f32 {
-    use sysinfo::System;
-    let mut sys = System::new();
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return 0.0;
+    };
     sys.refresh_memory();
     #[allow(clippy::cast_precision_loss)] // RAM value fits f32 at GB scale
     let gb = sys.total_memory() as f32 / 1_073_741_824.0;

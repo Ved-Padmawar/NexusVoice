@@ -4,7 +4,8 @@ import { cn } from '../utils'
 export type SegmentedOption<T extends string> = { value: T; label: ReactNode }
 
 type Props<T extends string> = {
-  value: T
+  /** `null` selects nothing. */
+  value: T | null
   options: readonly SegmentedOption<T>[]
   onChange: (value: T) => void
   /** `md` for page-level tabs, `sm` for filters and in-menu toggles. */
@@ -13,6 +14,8 @@ type Props<T extends string> = {
   fill?: boolean
   /** `tabs` for the Settings tabs; `radio` for everything else. */
   kind?: 'tabs' | 'radio'
+  /** Shown for context but not choosable here. */
+  disabled?: boolean
   'aria-label'?: string
   className?: string
 }
@@ -21,7 +24,7 @@ type Props<T extends string> = {
  *  track, so it moves only when the selection does, never with the track (a
  *  popover sliding into place). Ease out, never overshoot. */
 export function Segmented<T extends string>({
-  value, options, onChange, size = 'md', fill = false, kind = 'radio', 'aria-label': label, className,
+  value, options, onChange, size = 'md', fill = false, kind = 'radio', disabled = false, 'aria-label': label, className,
 }: Props<T>) {
   const trackRef = useRef<HTMLDivElement>(null)
   const thumbRef = useRef<HTMLSpanElement>(null)
@@ -33,10 +36,11 @@ export function Segmented<T extends string>({
     if (!track || !thumb) return
     const place = () => {
       const on = track.querySelector<HTMLElement>('[data-on]')
-      // Hidden (a closed popover): nothing to measure, and the next visible
+      // Nothing selected, or hidden (a closed popover): no thumb, and the next
       // placement must jump, not grow from zero.
       if (!on?.offsetWidth) {
         delete thumb.dataset.ready
+        thumb.style.width = '0px'
         return
       }
       thumb.style.translate = `${on.offsetLeft}px ${on.offsetTop}px`
@@ -57,8 +61,10 @@ export function Segmented<T extends string>({
       ref={trackRef}
       role={tabs ? 'tablist' : 'radiogroup'}
       aria-label={label}
+      aria-disabled={disabled || undefined}
       className={cn(
         'relative gap-0.5 rounded-[10px] ring-1 ring-inset ring-line-soft',
+        disabled && 'opacity-50',
         fill ? 'grid auto-cols-fr grid-flow-col' : 'inline-flex',
         size === 'md' ? 'bg-panel p-1' : 'bg-field p-0.75',
         className,
@@ -79,11 +85,12 @@ export function Segmented<T extends string>({
             aria-selected={tabs ? on : undefined}
             aria-checked={tabs ? undefined : on}
             data-on={on || undefined}
+            disabled={disabled}
             onClick={() => onChange(o.value)}
             className={cn(
-              'relative inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md font-semibold whitespace-nowrap transition-colors select-none',
+              'relative inline-flex cursor-pointer items-center disabled:cursor-default justify-center gap-1.5 rounded-md font-semibold whitespace-nowrap transition-colors select-none',
               size === 'md' ? 'h-7.5 px-3.5 text-sm' : 'h-6.5 px-3 text-xs',
-              on ? 'text-accent-ink' : 'text-muted hover:text-fg',
+              on ? 'text-accent-ink' : 'text-muted enabled:hover:text-fg',
             )}
           >
             {o.label}

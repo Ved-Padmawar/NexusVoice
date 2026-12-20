@@ -1,5 +1,10 @@
 import { toast } from 'sonner'
-import { commands, events, type JobFinish, type Previous } from '../../shared/bindings'
+import {
+  commands,
+  events,
+  type JobFinish_Serialize as JobFinish,
+  type Previous_Serialize as Previous,
+} from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import { useSlice } from '../../app/mirror'
 

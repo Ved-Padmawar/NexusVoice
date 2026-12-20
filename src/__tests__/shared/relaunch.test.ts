@@ -3,7 +3,6 @@ import { invoke } from '@tauri-apps/api/core'
 import { toast } from 'sonner'
 import { relaunchApp } from '../../shared/relaunch'
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 
 const mockInvoke = vi.mocked(invoke)

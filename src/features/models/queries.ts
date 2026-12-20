@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { commands, events, type Download } from '../../shared/bindings'
+import { commands, events, type Download_Serialize as Download } from '../../shared/bindings'
 import { mirrored, useSlice } from '../../app/mirror'
 import { queryKeys } from '../../shared/queryKeys'
 import type { CatalogModel, ModelId } from './models'

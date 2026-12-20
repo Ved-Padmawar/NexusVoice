@@ -11,7 +11,6 @@ use super::error::ApiError;
 /// Resolves once the database is open. A command, not an event — an event fired
 /// before the webview attaches its listener would be missed, wedging startup.
 #[tauri::command]
-#[specta::specta]
 pub async fn wait_for_app_ready(db: State<'_, Database>) -> Result<(), ApiError> {
     db.pool().await?;
     Ok(())
@@ -20,7 +19,6 @@ pub async fn wait_for_app_ready(db: State<'_, Database>) -> Result<(), ApiError>
 /// Refuse new recordings before installing an update, until `cancel_restart`.
 /// Fails while a dictation is still being recorded or transcribed.
 #[tauri::command]
-#[specta::specta]
 pub fn prepare_restart(recorder: State<'_, Recorder>) -> Result<(), ApiError> {
     if recorder.hold_for_restart() {
         Ok(())
@@ -33,14 +31,12 @@ pub fn prepare_restart(recorder: State<'_, Recorder>) -> Result<(), ApiError> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_restart(recorder: State<'_, Recorder>) {
     recorder.release_restart();
 }
 
 /// Restart the app, unless a dictation is still being recorded or transcribed.
 #[tauri::command]
-#[specta::specta]
 pub fn relaunch_app(app: AppHandle, recorder: State<'_, Recorder>) -> Result<(), ApiError> {
     prepare_restart(recorder)?;
     app.restart()
@@ -50,7 +46,6 @@ pub fn relaunch_app(app: AppHandle, recorder: State<'_, Recorder>) -> Result<(),
 /// so frontend errors land in the same structured log as backend events.
 /// `level` is one of: error, warn, info, debug, trace (defaults to info).
 #[tauri::command]
-#[specta::specta]
 pub fn log_frontend(level: String, message: String, context: Option<String>) {
     let msg = match context {
         Some(ctx) if !ctx.is_empty() => format!("[frontend] {message} {ctx}"),
@@ -66,7 +61,6 @@ pub fn log_frontend(level: String, message: String, context: Option<String>) {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn open_logs_folder(app: AppHandle) -> Result<(), ApiError> {
     let logs_dir = app
         .path()
@@ -79,7 +73,6 @@ pub async fn open_logs_folder(app: AppHandle) -> Result<(), ApiError> {
 
 /// The pill's box in its window; clicks elsewhere pass through.
 #[tauri::command]
-#[specta::specta]
 pub fn set_pill_hitbox(hitbox: PillHitbox) {
     crate::platform::pill::clickthrough::set_hitbox(hitbox);
 }
@@ -87,7 +80,6 @@ pub fn set_pill_hitbox(hitbox: PillHitbox) {
 /// Resize the pill window to one of its two shapes, keeping its bottom-centre
 /// fixed so the capsule stays put while the card grows above it.
 #[tauri::command]
-#[specta::specta]
 pub fn resize_pill(app: AppHandle, expanded: bool) -> Result<(), ApiError> {
     pill::window::resize(&app, expanded).map_err(|e| ApiError::new("window_error", e.to_string()))
 }

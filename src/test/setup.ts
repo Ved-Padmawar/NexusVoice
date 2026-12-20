@@ -1,9 +1,18 @@
 import { vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
+// The bindings pass `invoke` its args and options even when they are
+// undefined. Drop those, so a test checks a command and its args alone.
+const invoke = vi.hoisted(() => new Proxy(vi.fn(), {
+  apply: (fn, self, args: unknown[]) => {
+    while (args.length > 0 && args.at(-1) === undefined) args = args.slice(0, -1);
+    return Reflect.apply(fn, self, args);
+  },
+}));
+
 // Mock Tauri APIs for tests (no backend in Vitest)
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(),
+  invoke,
   Channel: class<T> {
     onmessage: (message: T) => void;
     constructor(onmessage: (message: T) => void) {

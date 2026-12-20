@@ -20,7 +20,6 @@ use super::error::ApiError;
 /// all of it when switched off. A failed cleanup shows in the saved-audio
 /// slice; the preference is still saved.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_saved_audio(
     app: AppHandle,
     settings: State<'_, Settings>,
@@ -42,7 +41,6 @@ pub async fn set_saved_audio(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn retry_saved_audio_cleanup(app: AppHandle) -> Result<(), ApiError> {
     crate::recordings::apply_limit(&app).await.map_err(|e| {
         log::warn!("could not apply the saved audio limit: {e}");
@@ -53,7 +51,6 @@ pub async fn retry_saved_audio_cleanup(app: AppHandle) -> Result<(), ApiError> {
 /// Delete every unpinned entry's audio. The entries and their text stay.
 /// Refused while files wait to be transcribed: they still need theirs.
 #[tauri::command]
-#[specta::specta]
 pub async fn clear_saved_audio(
     app: AppHandle,
     db: State<'_, Database>,
@@ -85,7 +82,6 @@ pub struct ClearedAudio {
 
 /// Pin an entry to keep its audio past the limit; unpinning applies the limit again.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_transcript_pinned(
     app: AppHandle,
     db: State<'_, Database>,
@@ -108,7 +104,6 @@ pub async fn set_transcript_pinned(
 /// `revision` is the entry's after that re-transcription: once it moved on, a
 /// later change happened and this undo no longer applies.
 #[tauri::command]
-#[specta::specta]
 pub async fn restore_transcript(
     db: State<'_, Database>,
     id: i64,
@@ -144,7 +139,6 @@ pub struct AudioFileInfo {
 
 /// What the import dialog shows about a picked or dropped file.
 #[tauri::command]
-#[specta::specta]
 pub async fn inspect_audio_file(path: String) -> Result<AudioFileInfo, ApiError> {
     let path = PathBuf::from(path);
     tauri::async_runtime::spawn_blocking(move || {
@@ -168,7 +162,6 @@ pub async fn inspect_audio_file(path: String) -> Result<AudioFileInfo, ApiError>
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn cancel_job(app: AppHandle, transcript_id: i64) -> Result<(), ApiError> {
     crate::jobs::cancel(&app, transcript_id).await;
     Ok(())
@@ -186,7 +179,6 @@ fn active_model(
 
 /// Queue an entry's saved audio to be transcribed again with the active model.
 #[tauri::command]
-#[specta::specta]
 pub async fn retranscribe_transcript(
     app: AppHandle,
     db: State<'_, Database>,
@@ -213,7 +205,6 @@ pub async fn retranscribe_transcript(
 /// Add an audio file to History and queue its transcription with the active
 /// model. Nothing is pasted.
 #[tauri::command]
-#[specta::specta]
 pub async fn import_audio_file(
     app: AppHandle,
     settings: State<'_, Settings>,

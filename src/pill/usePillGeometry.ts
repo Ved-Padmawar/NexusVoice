@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { commands } from '../shared/bindings'
+import { SHAPE_BOX } from './looks'
 
-const CAPSULE_H = 32
+const CAPSULE_H = SHAPE_BOX.capsule.h
 export const CARD_W = 332
 const CARD_MIN_H = 84
 const CARD_MAX_H = 186
-const CARD_RADIUS = 28
+export const CARD_RADIUS = 28
 const TEXT_AND_STRIP = 69
+
+/** The card's height for words of this height, between its least and most. */
+export const cardHeight = (textHeight: number) => Math.min(CARD_MAX_H, Math.max(CARD_MIN_H, textHeight + TEXT_AND_STRIP))
 
 const painted = () => new Promise<void>(resolve => {
   requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
@@ -69,8 +73,7 @@ export function usePillGeometry(wantsCard: boolean, wantsHeadroom: boolean, caps
     const measure = () => {
       const measured = inner.offsetHeight
       if (measured > 0) {
-        const next = Math.min(CARD_MAX_H, Math.max(CARD_MIN_H, measured + TEXT_AND_STRIP))
-        setContentHeight(next)
+        setContentHeight(cardHeight(measured))
       }
       const text = textRef.current
       if (text) text.scrollTop = text.scrollHeight

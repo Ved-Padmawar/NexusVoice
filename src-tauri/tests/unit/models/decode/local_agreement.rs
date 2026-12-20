@@ -1,8 +1,9 @@
 use super::{
     common_prefix_len, from_ms, last_covered_pause, lead_speech_offset, normalize_word,
-    trailing_overlap, LeadingSpeech, StreamingSession, VAD_CHUNK_16K, VAD_PAD_FRAMES,
+    trailing_overlap, LeadingSpeech, StreamingSession, VAD_PAD_FRAMES,
 };
 use crate::models::transcript::{TimedSegment, Word};
+use crate::models::vad::{self, tests::voiced};
 
 fn word(text: &str, end_cs: i64) -> Word {
     Word {
@@ -13,22 +14,6 @@ fn word(text: &str, end_cs: i64) -> Word {
 
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|w| normalize_word(w)).collect()
-}
-
-/// Voiced-sounding tone stack (fundamental + harmonics, syllable-rate envelope).
-/// A pure sine reads as noise to the detector; harmonics make it score as speech.
-fn voiced(samples: usize) -> Vec<f32> {
-    (0..samples)
-        .map(|i| {
-            #[allow(clippy::cast_precision_loss)]
-            let t = i as f32 / 16_000.0;
-            let env = (2.0 * std::f32::consts::PI * 4.0 * t).sin().abs();
-            let tone = (2.0 * std::f32::consts::PI * 220.0 * t).sin() * 0.5
-                + (2.0 * std::f32::consts::PI * 440.0 * t).sin() * 0.3
-                + (2.0 * std::f32::consts::PI * 880.0 * t).sin() * 0.2;
-            tone * env * 0.6
-        })
-        .collect()
 }
 
 #[test]
@@ -62,23 +47,23 @@ fn lead_speech_offset_is_none_for_pure_silence() {
 
 #[test]
 fn lead_speech_offset_is_none_for_a_buffer_shorter_than_one_frame() {
-    assert_eq!(lead_speech_offset(&vec![0.0; VAD_CHUNK_16K - 1]), None);
+    assert_eq!(lead_speech_offset(&vec![0.0; vad::FRAME - 1]), None);
 }
 
 #[test]
 fn lead_speech_offset_trims_leading_silence_back_by_the_pad() {
     // 0.5 s silence, then speech: onset sits on a frame boundary.
     let lead_frames = 31;
-    let mut buf = vec![0.0f32; lead_frames * VAD_CHUNK_16K];
+    let mut buf = vec![0.0f32; lead_frames * vad::FRAME];
     buf.extend(voiced(8_000));
 
     let offset = lead_speech_offset(&buf).expect("speech should be detected");
 
     // Padding must land the cut before the onset so no speech is clipped, but
     // still inside the silence rather than back at zero.
-    let onset = lead_frames * VAD_CHUNK_16K;
+    let onset = lead_frames * vad::FRAME;
     assert!(offset < onset, "offset {offset} must not clip the onset");
-    assert!(onset - offset <= VAD_PAD_FRAMES * VAD_CHUNK_16K);
+    assert!(onset - offset <= VAD_PAD_FRAMES * vad::FRAME);
 }
 
 #[test]
@@ -788,7 +773,7 @@ fn a_failed_conversion_restarts_from_the_window_start() {
 
 #[test]
 fn incremental_earshot_matches_a_fresh_scan_at_every_speech_onset() {
-    let mut delayed = vec![0.0; 31 * VAD_CHUNK_16K + 19];
+    let mut delayed = vec![0.0; 31 * vad::FRAME + 19];
     delayed.extend(voiced(8_000));
     let quiet: Vec<f32> = voiced(8_000).iter().map(|s| s * 0.03).collect();
     for samples in [voiced(8_000), delayed, quiet, vec![0.0; 16_000]] {
@@ -807,7 +792,7 @@ fn incremental_earshot_matches_a_fresh_scan_at_every_speech_onset() {
                     assert_eq!(lead.scan(&samples), expected);
                     break;
                 }
-                assert_eq!(lead.scanned, end / VAD_CHUNK_16K * VAD_CHUNK_16K);
+                assert_eq!(lead.scanned, end / vad::FRAME * vad::FRAME);
             }
             assert_eq!(lead.scan(&samples), expected, "piece size {piece}");
         }

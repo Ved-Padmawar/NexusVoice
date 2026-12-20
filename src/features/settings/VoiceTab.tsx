@@ -85,7 +85,7 @@ export function VoiceTab() {
 
       {/* Room for the in-use card's outline and the last row; the scrollbar sits
           in the page's right gutter instead of over the cards. */}
-      <div className="voice-scroll @container mt-4 -mr-3.5 min-h-0 flex-1 overflow-y-auto overscroll-none pt-0.5 pr-1 pb-8 scrollbar-gutter-stable">
+      <div className="tab-scroll @container mt-4 -mr-3.5 min-h-0 flex-1 overflow-y-auto overscroll-none pt-0.5 pr-1 pb-8 scrollbar-gutter-stable">
         {shown.length === 0 && (
           <p className="py-16 text-center text-sm text-muted">No models here yet.</p>
         )}

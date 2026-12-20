@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from 'react'
 import { Channel } from '@tauri-apps/api/core'
-import { commands, type Change, type Patch, type SliceName } from '../shared/bindings'
+import {
+  commands,
+  type Change_Serialize as Change,
+  type Patch_Serialize as Patch,
+  type SliceName,
+} from '../shared/bindings'
 
 /** Each slice Rust pushes, by name. */
 export type Slices = { [P in Patch as P['slice']]: P['value'] }

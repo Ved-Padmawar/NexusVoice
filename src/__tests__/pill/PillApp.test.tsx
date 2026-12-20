@@ -6,11 +6,16 @@ import { queryClient } from '../../app/queryClient'
 import { listen, type EventCallback } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { PillApp } from '../../pill/PillApp'
-import type { Download, PillSettings, RecordingStatus } from '../../shared/bindings'
+import type {
+  Download_Serialize as Download,
+  PillSettings_Serialize as PillSettings,
+  RecordingStatus,
+} from '../../shared/bindings'
 import { mirror, pillAt, type Send } from '../utils'
 
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ setAlwaysOnTop: vi.fn().mockResolvedValue(undefined), startDragging: vi.fn().mockResolvedValue(undefined) }) }))
 vi.mock('../../shared/ui/WaveformCanvas', () => ({ WaveformCanvas: () => <canvas /> }))
+vi.mock('../../pill/BodyCanvas', () => ({ BodyCanvas: () => <canvas /> }))
 
 // jsdom has no CSS transition engine. Model the browser's completion promise;
 // the real-WebView suite checks the interpolated dimensions and fade timing.
@@ -227,6 +232,16 @@ it('restores capsule bounds on mount after a renderer reload', async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
 })
 
+it('grows the window for a shape bigger than the capsule, and gives the room back', async () => {
+  render(<PillApp />)
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
+  vi.mocked(invoke).mockClear()
+  await setPill({ look: 'orb' })
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: true }))
+  await setPill({ look: 'capsule' })
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
+})
+
 it('waits for native shape transitions before shrinking the OS window', async () => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
   const view = render(<PillApp />)
@@ -304,7 +319,7 @@ it('unsubscribes registrations that resolve after unmount', async () => {
 
 it.each(['bars', 'memo'] as const)('updates %s audio levels without rendering the pill or invoking commands', async style => {
   const onRender = vi.fn()
-  const view = render(<Profiler id="pill" onRender={onRender}><PillApp /></Profiler>)
+  render(<Profiler id="pill" onRender={onRender}><PillApp /></Profiler>)
   await waitFor(() => expect(listeners.get('transcription-complete')?.size).toBe(1))
   await setPill({ waveformStyle: style })
   await record('recording')
@@ -314,7 +329,6 @@ it.each(['bars', 'memo'] as const)('updates %s audio levels without rendering th
   await emit('pill-waveform', Array(8).fill(1))
   expect(onRender).not.toHaveBeenCalled()
   expect(invoke).not.toHaveBeenCalled()
-  if (style === 'bars') for (const bar of view.container.querySelectorAll('.pill__bar')) expect(bar).toHaveStyle({ height: '16px' })
 })
 
 it('keeps a newer recording visible when late delivery or model events arrive', async () => {

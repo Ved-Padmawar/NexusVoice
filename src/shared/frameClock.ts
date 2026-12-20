@@ -62,15 +62,24 @@ export function subscribeWhileVisible(element: Element, onFrame: FrameListener) 
   }
 }
 
-/** Ticks `onFrame` once per display frame. */
-export function subscribeEveryFrame(onFrame: FrameListener) {
+/** Levels arrive about 30 times a second, so drawing past 60 fps shows nothing new. */
+const LIVE_FRAME_MS = 1000 / 60
+/** A 60 Hz frame can land a little early; skipping it would halve the rate. */
+const FRAME_SLACK_MS = 2
+
+/** Ticks `onFrame` with the display, at most 60 times a second on average:
+ *  a running deadline, so a 144 Hz screen still gets 60 and not 48. */
+export function subscribeLive(onFrame: FrameListener) {
   let raf = 0
   let last = performance.now()
+  let due = last
   const loop = (now: number) => {
+    raf = requestAnimationFrame(loop)
+    if (now < due - FRAME_SLACK_MS) return
+    due = Math.max(due + LIVE_FRAME_MS, now)
     const dt = Math.min((now - last) / 1000, MAX_DT_SECONDS)
     last = now
     onFrame(dt)
-    raf = requestAnimationFrame(loop)
   }
   raf = requestAnimationFrame(loop)
   return () => cancelAnimationFrame(raf)

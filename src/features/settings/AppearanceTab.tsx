@@ -1,7 +1,11 @@
 import { useShallow } from 'zustand/react/shallow'
-import { memo } from 'react'
+import { memo, useRef, useState } from 'react'
 import { useAppStore, type ThemeName } from '../../app/store/useAppStore'
+import { Segmented } from '../../shared/ui/Segmented'
 import { Swatch } from '../../shared/ui/Swatch'
+import { PillTab, PillThemeSection } from './PillTab'
+import { SettingsGroup } from './SettingRow'
+import { usePreviewLevels } from './usePreviewLevels'
 
 type ThemeDef = {
   name: ThemeName
@@ -117,7 +121,7 @@ function ThemeStrip({ t }: { t: ThemeDef }) {
 
 /** Picking a theme is a before/after judgement, so the preview holds its
  *  position and only its colours move. */
-export const AppearanceTab = memo(function AppearanceTab() {
+function WindowThemeSection() {
   const { theme, setTheme } = useAppStore(useShallow(s => ({
     theme: s.theme,
     setTheme: s.setTheme,
@@ -125,28 +129,57 @@ export const AppearanceTab = memo(function AppearanceTab() {
   const current = THEMES.find((t) => t.name === theme) ?? THEMES[0]
 
   return (
-    <section>
-    <h2 className="mb-2 text-[13px] font-semibold text-fg-2">Window theme</h2>
-    <div className="flex gap-4 rounded-lg border border-line-soft bg-panel p-4">
-      <div className="w-55 shrink-0 overflow-hidden rounded-md border border-line-soft shadow-(--shadow-sm)">
-        <ThemePreview t={current} />
-      </div>
+    <SettingsGroup title="Window theme">
+      <div className="flex gap-4 rounded-lg border border-line-soft bg-panel p-4">
+        <div className="w-55 shrink-0 overflow-hidden rounded-md border border-line-soft shadow-(--shadow-sm)">
+          <ThemePreview t={current} />
+        </div>
 
-      {/* Dark themes down the left column, light down the right. */}
-      <div className="grid min-w-0 flex-1 grid-flow-col grid-cols-2 grid-rows-4 gap-1.5">
-        {THEMES.map((t) => (
-          <Swatch
-            key={t.name}
-            inline
-            preview={<ThemeStrip t={t} />}
-            label={t.label}
-            hint={t.blurb}
-            active={theme === t.name}
-            onPick={() => setTheme(t.name)}
-          />
-        ))}
+        {/* Dark themes down the left column, light down the right. */}
+        <div className="grid min-w-0 flex-1 grid-flow-col grid-cols-2 grid-rows-4 gap-1.5">
+          {THEMES.map((t) => (
+            <Swatch
+              key={t.name}
+              inline
+              preview={<ThemeStrip t={t} />}
+              label={t.label}
+              hint={t.blurb}
+              active={theme === t.name}
+              onPick={() => setTheme(t.name)}
+            />
+          ))}
+        </div>
+      </div>
+    </SettingsGroup>
+  )
+}
+
+type Pane = 'themes' | 'pill'
+
+const PANES: { value: Pane; label: string }[] = [
+  { value: 'themes', label: 'Themes' },
+  { value: 'pill', label: 'Pill' },
+]
+
+/** Only the pane under the sub-tabs scrolls. */
+export const AppearanceTab = memo(function AppearanceTab() {
+  const [pane, setPane] = useState<Pane>('themes')
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const levelsRef = usePreviewLevels(scrollRef)
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Segmented aria-label="Appearance sections" value={pane} options={PANES} onChange={setPane} className="self-start" />
+      <div ref={scrollRef} className="tab-scroll mt-4 -mr-3.5 min-h-0 flex-1 overflow-y-auto overscroll-none pt-0.5 pr-1 pb-8 scrollbar-gutter-stable">
+        {pane === 'themes'
+          ? (
+            <div className="flex flex-col gap-5">
+              <WindowThemeSection />
+              <PillThemeSection levelsRef={levelsRef} />
+            </div>
+          )
+          : <PillTab levelsRef={levelsRef} />}
       </div>
     </div>
-    </section>
   )
 })

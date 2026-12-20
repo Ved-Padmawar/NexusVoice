@@ -32,6 +32,8 @@ async function respond(initial = NO_HOTKEYS, granted = initial) {
       get_model_catalog: [],
       list_input_devices: [],
       get_jobs: [],
+      // Windows: injection needs nothing installed.
+      get_injection_status: { configurable: false, session: '', selected: null, tools: [] },
     } as Record<string, unknown>)[cmd])
   })
   const send = await mirror([settingsAt(0, { hotkeys }), { slice: 'hotkeys', rev: 0, value: granted }])

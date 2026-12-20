@@ -111,7 +111,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(specta_builder.invoke_handler())
         .setup(move |app| {
-            specta_builder.mount_events(app);
+            specta_builder.mount_events(app)?;
             setup(app)?;
             tray::build(app)?;
             pill::window::spawn_create(app.handle().clone());

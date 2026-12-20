@@ -7,7 +7,6 @@ use crate::models::cuda::{self, CudaPack};
 use super::error::ApiError;
 
 #[tauri::command]
-#[specta::specta]
 pub async fn start_cuda_download(app: AppHandle) -> Result<(), ApiError> {
     tauri::async_runtime::spawn_blocking(move || {
         if !cuda::supported() {
@@ -21,14 +20,12 @@ pub async fn start_cuda_download(app: AppHandle) -> Result<(), ApiError> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_cuda_download(pack: State<'_, CudaPack>) {
     pack.cancel();
 }
 
 /// Remove the pack; one in use is deleted at the next start.
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_cuda_pack(app: AppHandle) -> Result<(), ApiError> {
     tauri::async_runtime::spawn_blocking(move || app.state::<CudaPack>().remove())
         .await
