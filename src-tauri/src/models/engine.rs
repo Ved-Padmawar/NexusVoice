@@ -22,6 +22,8 @@ const TEMPERATURE_INC: f32 = 0.2;
 /// Disables the ladder for provisional passes.
 const TEMPERATURE_INC_OFF: f32 = 0.0;
 const LOGPROB_THOLD: f32 = -1.0;
+/// Two seconds: long enough for a stream to decode, not just buffer.
+const WARMUP_SAMPLES: usize = 32_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
@@ -112,9 +114,17 @@ impl TranscriptionEngine {
             entry,
         };
 
-        // Warmup pass so the first real transcription isn't stalled by load.
-        let silence = vec![0.0f32; 16_000];
-        let _ = engine.transcribe_segments(mark, &silence, "", Pass::Final, None);
+        // A GPU compiles its shaders on first use, so warm up the path this
+        // model's dictations take: a stream runs others than a batch decode.
+        let silence = vec![0.0f32; WARMUP_SAMPLES];
+        if engine.supports_streaming {
+            if let Ok(mut stream) = engine.stream(mark, None) {
+                stream.feed(&silence);
+                stream.finalize();
+            }
+        } else {
+            let _ = engine.transcribe_segments(mark, &silence, "", Pass::Final, None);
+        }
         log::info!("engine warmed up");
 
         Ok(engine)

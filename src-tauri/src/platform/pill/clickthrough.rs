@@ -32,6 +32,15 @@ fn contains(hitbox: PillHitbox, origin: (f64, f64), scale: f64, cursor: (f64, f6
         && (top..top + hitbox.height * scale).contains(&cursor.1)
 }
 
+/// Tauri's own getter waits on the main thread.
+#[cfg(windows)]
+fn cursor() -> Option<(f64, f64)> {
+    let mut point = windows::Win32::Foundation::POINT::default();
+    // SAFETY: only writes the point it is given.
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&raw mut point) }.ok()?;
+    Some((f64::from(point.x), f64::from(point.y)))
+}
+
 /// Until the webview reports a box, the whole window lets clicks through.
 #[cfg(windows)]
 pub fn spawn(app: tauri::AppHandle) {
@@ -41,30 +50,37 @@ pub fn spawn(app: tauri::AppHandle) {
         let mut iv = tokio::time::interval(std::time::Duration::from_millis(16));
         iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut ignoring = None;
+        let mut checked = None;
         loop {
             iv.tick().await;
+            let hitbox = *lock_recovering(&HITBOX);
+            let (Some(hitbox), Some(cursor)) = (hitbox, cursor()) else {
+                continue;
+            };
+            // Asking the window waits on the main thread, so an idle desktop
+            // must not ask.
+            if checked == Some((hitbox, cursor)) {
+                continue;
+            }
             let Some(pill) = app.get_webview_window("pill") else {
                 continue;
             };
-            let hitbox = *lock_recovering(&HITBOX);
-            let over = hitbox.is_some_and(|hitbox| {
-                let (Ok(cursor), Ok(origin), Ok(scale)) = (
-                    app.cursor_position(),
-                    pill.inner_position(),
-                    pill.scale_factor(),
-                ) else {
-                    return false;
-                };
-                contains(
-                    hitbox,
-                    (f64::from(origin.x), f64::from(origin.y)),
-                    scale,
-                    (cursor.x, cursor.y),
-                )
-            });
-            if ignoring != Some(!over) && pill.set_ignore_cursor_events(!over).is_ok() {
+            let (Ok(origin), Ok(scale)) = (pill.inner_position(), pill.scale_factor()) else {
+                continue;
+            };
+            let over = contains(
+                hitbox,
+                (f64::from(origin.x), f64::from(origin.y)),
+                scale,
+                cursor,
+            );
+            if ignoring != Some(!over) {
+                if pill.set_ignore_cursor_events(!over).is_err() {
+                    continue;
+                }
                 ignoring = Some(!over);
             }
+            checked = Some((hitbox, cursor));
         }
     });
 }

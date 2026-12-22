@@ -8,8 +8,6 @@ type Props<T extends string> = {
   value: T | null
   options: readonly SegmentedOption<T>[]
   onChange: (value: T) => void
-  /** `md` for page-level tabs, `sm` for filters and in-menu toggles. */
-  size?: 'md' | 'sm'
   /** Equal-width columns across the full width, instead of hugging the labels. */
   fill?: boolean
   /** `tabs` for the Settings tabs; `radio` for everything else. */
@@ -24,7 +22,7 @@ type Props<T extends string> = {
  *  track, so it moves only when the selection does, never with the track (a
  *  popover sliding into place). Ease out, never overshoot. */
 export function Segmented<T extends string>({
-  value, options, onChange, size = 'md', fill = false, kind = 'radio', disabled = false, 'aria-label': label, className,
+  value, options, onChange, fill = false, kind = 'radio', disabled = false, 'aria-label': label, className,
 }: Props<T>) {
   const trackRef = useRef<HTMLDivElement>(null)
   const thumbRef = useRef<HTMLSpanElement>(null)
@@ -63,10 +61,9 @@ export function Segmented<T extends string>({
       aria-label={label}
       aria-disabled={disabled || undefined}
       className={cn(
-        'relative gap-0.5 rounded-[10px] ring-1 ring-inset ring-line-soft',
+        'relative gap-0.5 rounded-[10px] bg-field p-0.75 ring-1 ring-inset ring-line-soft',
         disabled && 'opacity-50',
         fill ? 'grid auto-cols-fr grid-flow-col' : 'inline-flex',
-        size === 'md' ? 'bg-panel p-1' : 'bg-field p-0.75',
         className,
       )}
     >
@@ -88,8 +85,7 @@ export function Segmented<T extends string>({
             disabled={disabled}
             onClick={() => onChange(o.value)}
             className={cn(
-              'relative inline-flex cursor-pointer items-center disabled:cursor-default justify-center gap-1.5 rounded-md font-semibold whitespace-nowrap transition-colors select-none',
-              size === 'md' ? 'h-7.5 px-3.5 text-sm' : 'h-6.5 px-3 text-xs',
+              'relative inline-flex h-6.5 cursor-pointer items-center disabled:cursor-default justify-center gap-1.5 rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors select-none',
               on ? 'text-accent-ink' : 'text-muted enabled:hover:text-fg',
             )}
           >

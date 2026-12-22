@@ -74,7 +74,11 @@ const readPage = (query: string, page: PageQuery) => query ? commands.searchTran
 
 const feedOptions = (query: string, filters: TranscriptFilters, rev: number) => ({
   ...pagesAt(query ? queryKeys.transcriptSearch(query, filters) : queryKeys.transcripts(filters), rev),
-  queryFn: ({ pageParam }: { pageParam: Cursor }) => readPage(query, pageArg(filters, pageParam)).then(toPage),
+  queryFn: ({ pageParam, signal }: { pageParam: Cursor; signal: AbortSignal }) => {
+    // Reading `signal` is what lets a newer revision stop this read's remaining pages.
+    signal.throwIfAborted()
+    return readPage(query, pageArg(filters, pageParam)).then(toPage)
+  },
   initialPageParam: NO_CURSOR,
   getNextPageParam,
 })

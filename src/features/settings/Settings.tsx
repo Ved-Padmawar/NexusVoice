@@ -11,7 +11,7 @@ import { VoiceTab } from './VoiceTab'
 
 const tabLabel = (Icon: Icon, text: string) => (
   <>
-    <Icon size={15} weight="bold" />
+    <Icon size={13} weight="bold" />
     {text}
   </>
 )
@@ -39,7 +39,7 @@ export function Settings() {
         pinned ? 'flex flex-col overflow-hidden scrollbar-gutter-stable' : 'page-scroll settings-scroll overflow-y-auto overscroll-none',
       )}
     >
-      <div className="flex items-center gap-4">
+      <div className="mt-1.5 flex items-center gap-4">
         <h1 className="text-2xl font-bold tracking-[-0.03em] text-fg">Settings</h1>
         <Segmented kind="tabs" aria-label="Settings sections" value={tab} options={TABS} onChange={setTab} className="ml-auto" />
       </div>

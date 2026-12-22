@@ -4,7 +4,7 @@ import { formatModelSize, isStreaming, pickRole, type CatalogModel, type ModelId
 import { toast } from 'sonner'
 import { extractErrorMessage } from '../../shared/errors'
 import { Button } from '../../shared/ui/Button'
-import { Segmented } from '../../shared/ui/Segmented'
+import { SubTabs } from '../../shared/ui/SubTabs'
 import { ModelCard } from '../models/ModelCard'
 import { ModelManagerModal } from '../models/ModelManagerModal'
 import {
@@ -52,7 +52,7 @@ export function VoiceTab() {
   const shown = ordered.filter(m => matches(m, filter))
   const filterOptions = (Object.keys(FILTER_LABEL) as Filter[]).map(f => ({
     value: f,
-    label: <>{FILTER_LABEL[f]} <span className="tabular-nums opacity-70">{ordered.filter(m => matches(m, f)).length}</span></>,
+    label: <>{FILTER_LABEL[f]} <span className="tabular-nums">{ordered.filter(m => matches(m, f)).length}</span></>,
   }))
 
   // Only offered for a model on disk, so the override can't point at nothing.
@@ -71,7 +71,7 @@ export function VoiceTab() {
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Wraps as a whole group on a narrow window rather than pushing a control off the edge. */}
       <div className="flex flex-wrap items-center gap-3">
-        <Segmented value={filter} options={filterOptions} onChange={setFilter} aria-label="Filter models" />
+        <SubTabs value={filter} options={filterOptions} onChange={setFilter} aria-label="Filter models" />
         <div className="ml-auto flex items-center gap-3">
           <LanguageSection />
           <Button variant="chip" onClick={() => setManagerOpen(true)} className="group">

@@ -22,7 +22,7 @@ export function SettingRow({ icon, tone = 'accent2', title, tip, description, be
   tone?: keyof typeof TONE
   title: string
   tip?: string
-  description: ReactNode
+  description?: ReactNode
   below?: ReactNode
   children: ReactNode
 }) {

@@ -24,13 +24,15 @@ const MAX_NEW_AUDIO_SECS: f64 = 5.0;
 const DUTY_CYCLE: f64 = 0.5;
 /// Well under the 15 s reference default: keeps mid-recording decodes cheap on Vulkan.
 const TRIM_AFTER_SECS: f64 = 8.0;
-/// Window length past which a trim with no segment boundary tries finer cuts.
+/// Window length past which a trim with no segment boundary cuts at a pause.
 const FORCE_TRIM_SECS: f64 = 12.0;
-/// A pause cut may reach only `1 / PAUSE_COVERAGE_DIVISOR` of the speech the
-/// committed words are estimated to cover; the margin absorbs uneven pace.
+/// Without word times, a pause cut may reach only `1 / PAUSE_COVERAGE_DIVISOR`
+/// of the speech the committed words are estimated to cover; the margin absorbs
+/// uneven pace.
 const PAUSE_COVERAGE_DIVISOR: usize = 2;
-/// Consecutive non-speech frames (~190 ms) that count as a pause.
-const PAUSE_FRAMES: usize = 12;
+/// Consecutive non-speech frames (~300 ms) that count as a pause. Parakeet V3
+/// often returns nothing for a window that opens in speech or a shorter gap.
+const PAUSE_FRAMES: usize = 19;
 /// Audio a trim must leave behind — decoders need ≥1 s.
 const MIN_WINDOW_SECS: f64 = 2.0;
 const PROMPT_TAIL_WORDS: usize = 30;
@@ -182,6 +184,11 @@ impl StreamingSession {
                 }
             };
         self.last_decode_secs = started.elapsed().as_secs_f64();
+        // Models return nothing for speech now and then: the last hypothesis
+        // still stands.
+        if segments.is_empty() {
+            return;
+        }
         log::debug!(
             "streaming decode: {:.1}s window in {}ms, {} segments",
             to_secs(total_len - self.window_start, native_rate),
@@ -264,14 +271,14 @@ impl StreamingSession {
     }
 
     /// Drop audio the committed text already covers: cut at a segment boundary,
-    /// else a word boundary, else a pause. A step with no times to cut on
-    /// passes, so none needs to know which model produced the hypothesis.
+    /// else at a pause. Never between two words of a phrase: a decode that
+    /// opens mid-phrase often comes back empty.
     fn trim(&mut self, total_len: usize, native_rate: u32) {
         let window_secs = to_secs(total_len - self.window_start, native_rate);
         if window_secs <= TRIM_AFTER_SECS || self.trim_at_segment(total_len, native_rate) {
             return;
         }
-        if window_secs > FORCE_TRIM_SECS && !self.trim_at_word(total_len, native_rate) {
+        if window_secs > FORCE_TRIM_SECS && !self.trim_at_timed_pause(native_rate) {
             self.trim_at_pause(native_rate);
         }
     }
@@ -313,32 +320,40 @@ impl StreamingSession {
         true
     }
 
-    /// Cut inside the first segment at the last committed word that has an end
-    /// time.
-    fn trim_at_word(&mut self, total_len: usize, native_rate: u32) -> bool {
-        let Some(first) = self.segments.first() else {
-            return false;
-        };
-        let take_words = self.hyp_committed.min(first.words.len());
-        let Some((cut_word_idx, end_cs)) = first.words[..take_words]
+    /// Cut at the last pause between committed words. Their end times say
+    /// exactly which of them the cut drops.
+    fn trim_at_timed_pause(&mut self, native_rate: u32) -> bool {
+        let Some(ends) = self
+            .segments
             .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, w)| w.end_cs.map(|cs| (i, cs)))
+            .flat_map(|s| &s.words)
+            .map(|w| w.end_cs)
+            .collect::<Option<Vec<i64>>>()
         else {
             return false;
         };
-        let boundary = self.window_start + from_ms(end_cs * 10, native_rate);
-        if to_secs(total_len.saturating_sub(boundary), native_rate) < MIN_WINDOW_SECS {
+        let dropped = |cut: usize| {
+            ends.iter()
+                .take_while(|&&end| from_ms(end * 10, 16_000) <= cut)
+                .count()
+        };
+        let len = self.window_16k.len();
+        let Some(cut) = last_pause(&vad::speech_frames(&self.window_16k), |cut, _| {
+            to_secs(len - cut, 16_000) >= MIN_WINDOW_SECS
+                && (1..=self.hyp_committed).contains(&dropped(cut))
+        }) else {
             return false;
-        }
+        };
 
-        let words = cut_word_idx + 1;
-        self.advance_window(boundary, native_rate);
-        self.segments[0].words.drain(..words);
-        if self.segments[0].words.is_empty() {
-            self.segments.remove(0);
+        let words = dropped(cut);
+        self.advance_window(self.window_start + from_16k(cut, native_rate), native_rate);
+        let mut left = words;
+        for segment in &mut self.segments {
+            let n = left.min(segment.words.len());
+            segment.words.drain(..n);
+            left -= n;
         }
+        self.segments.retain(|s| !s.words.is_empty());
         self.hyp_committed -= words;
         true
     }
@@ -400,6 +415,15 @@ impl StreamingSession {
             }) => {
                 let hyp: Vec<Word> = segments.into_iter().flat_map(|s| s.words).collect();
                 let norm: Vec<String> = hyp.iter().map(|w| normalize_word(&w.text)).collect();
+                // As in `poll`: an empty decode leaves the last hypothesis standing.
+                if hyp.is_empty() {
+                    let pending = self.segments.into_iter().flat_map(|s| s.words);
+                    self.committed.extend(pending.skip(self.hyp_committed));
+                    return Ok(FinalText {
+                        text: join_words(&self.committed),
+                        complete: !truncated,
+                    });
+                }
                 let overlap = trailing_overlap(&self.committed_norm, &norm, self.in_window());
                 self.committed.extend(hyp.into_iter().skip(overlap));
                 Ok(FinalText {
@@ -433,13 +457,14 @@ pub fn finalize(
 
 /// How many leading words of `hypothesis` restate the tail of `committed`.
 /// Re-decodes may reword it slightly ("as" → "ask not"), so a run need only
-/// end on the last committed word and stay within [`OVERLAP_WORDS_PER_EDIT`].
+/// stay within [`OVERLAP_WORDS_PER_EDIT`].
 ///
 /// `in_window` is how many committed words the window's audio still covers,
 /// which the hypothesis restates give or take a reworded word or two. A run
 /// that far from it is new speech repeating the last committed word, not the
 /// seam; with no run that close, the count itself is the best guess. Unknown,
-/// the longest run wins.
+/// the longest run wins, each edit costing it the words that allow one: the
+/// last committed word itself may be the reworded one ("misses" → "Mrs.").
 fn trailing_overlap(
     committed: &[String],
     hypothesis: &[String],
@@ -449,20 +474,23 @@ fn trailing_overlap(
         return 0;
     };
     let runs = (1..=hypothesis.len())
-        .filter(|&end| hypothesis[end - 1] == *last)
-        .filter(|&end| restates_tail(committed, &hypothesis[..end]));
+        .filter_map(|end| Some((end, tail_edits(committed, &hypothesis[..end])?)));
     match in_window {
         Some(expected) => runs
-            .map(|end| (end.abs_diff(expected), end))
+            .filter(|&(end, _)| hypothesis[end - 1] == *last)
+            .map(|(end, _)| (end.abs_diff(expected), end))
             .filter(|&(off, _)| off <= expected / OVERLAP_WORDS_PER_EDIT)
             .min_by_key(|&(off, end)| (off, std::cmp::Reverse(end)))
             .map_or(expected.min(hypothesis.len()), |(_, end)| end),
-        None => runs.max().unwrap_or(0),
+        None => runs
+            .max_by_key(|&(end, edits)| (end.saturating_sub(edits * OVERLAP_WORDS_PER_EDIT), end))
+            .map_or(0, |(end, _)| end),
     }
 }
 
-/// Word edit distance, back to front so one pass covers every tail length.
-fn restates_tail(committed: &[String], run: &[String]) -> bool {
+/// Fewest word edits between `run` and a tail of `committed`, `None` over the
+/// allowance. Back to front, so one pass covers every tail length.
+fn tail_edits(committed: &[String], run: &[String]) -> Option<usize> {
     let longest_tail = (run.len() + run.len() / OVERLAP_WORDS_PER_EDIT).min(committed.len());
     let tail: Vec<&String> = committed.iter().rev().take(longest_tail).collect();
     // `row[k]`: edits between the last `k` committed words and the run so far.
@@ -479,7 +507,9 @@ fn restates_tail(committed: &[String], run: &[String]) -> bool {
     row.iter()
         .enumerate()
         .skip(1)
-        .any(|(k, &edits)| edits * OVERLAP_WORDS_PER_EDIT <= k.max(run.len()))
+        .filter(|&(k, &edits)| edits * OVERLAP_WORDS_PER_EDIT <= k.max(run.len()))
+        .map(|(_, &edits)| edits)
+        .min()
 }
 
 /// Models flip "Okay," ↔ "okay" between decodes; agreement shouldn't reset over that.
@@ -566,8 +596,8 @@ pub fn contains_speech(samples: &[f32], native_rate: u32) -> bool {
     at_16k.is_ok_and(|samples| lead_speech_offset(&samples).is_some())
 }
 
-/// Middle of the last [`PAUSE_FRAMES`]-long run of non-speech frames that sits
-/// within the share of speech `committed` of `total` words covers.
+/// Middle of the last pause within the share of speech `committed` of `total`
+/// words covers.
 fn last_covered_pause(samples_16k: &[f32], committed: usize, total: usize) -> Option<usize> {
     if total == 0 {
         return None;
@@ -575,29 +605,28 @@ fn last_covered_pause(samples_16k: &[f32], committed: usize, total: usize) -> Op
     let speech = vad::speech_frames(samples_16k);
     let speech_frames = speech.iter().filter(|&&s| s).count();
     let covered = speech_frames * committed / (total * PAUSE_COVERAGE_DIVISOR);
+    last_pause(&speech, |_, heard| heard <= covered)
+}
 
+/// Middle of the last [`PAUSE_FRAMES`]-long run of non-speech frames that
+/// `fits` accepts, given that sample and the speech frames before it.
+fn last_pause(speech: &[bool], fits: impl Fn(usize, usize) -> bool) -> Option<usize> {
     let mut heard = 0;
-    let mut run_start = 0;
     let mut run = 0;
-    let mut middle = None;
+    let mut last = None;
     for (i, &is_speech) in speech.iter().enumerate() {
         if is_speech {
             heard += 1;
-            if heard > covered {
-                break;
-            }
             run = 0;
             continue;
         }
-        if run == 0 {
-            run_start = i;
-        }
         run += 1;
-        if run >= PAUSE_FRAMES {
-            middle = Some(run_start + run / 2);
+        let middle = (i + 1 - run + run / 2) * vad::FRAME;
+        if run >= PAUSE_FRAMES && fits(middle, heard) {
+            last = Some(middle);
         }
     }
-    middle.map(|frame| frame * vad::FRAME)
+    last
 }
 
 #[cfg(test)]

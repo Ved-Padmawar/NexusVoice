@@ -301,7 +301,7 @@ export function Dashboard() {
     ? () => { void stats.refetch(); void active.refetch() }
     : active.refetch
 
-  const { fetchNextPage, hasNextPage, isFetching } = active
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, isFetching } = active
   const keep = useSlice('settings', settings => (settings.savedAudio.enabled ? settings.savedAudio.keep : 0))
   // Only an unfiltered feed shows where the audio limit falls.
   const wholeFeed = !isSearchMode && !isFiltered(filters)
@@ -397,8 +397,10 @@ export function Dashboard() {
 
               {/* Infinite scroll sentinel — pages the feed and search alike. */}
               {hasNextPage && (
-                <div ref={sentinelRef} className="grid place-items-center py-5">
-                  <span className="size-4 animate-[spin_0.65s_linear_infinite] rounded-full border-2 border-line border-t-accent" />
+                <div ref={sentinelRef} className="grid h-14 place-items-center">
+                  {isFetchingNextPage && (
+                    <span className="size-4 animate-[spin_0.65s_linear_infinite] rounded-full border-2 border-line border-t-accent" />
+                  )}
                 </div>
               )}
             </div>

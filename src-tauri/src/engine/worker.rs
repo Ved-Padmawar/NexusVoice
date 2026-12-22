@@ -277,9 +277,10 @@ fn load(path: &Path, backend: Backend) -> Result<(Session, LoadedInfo), String> 
     .map_err(|e| format!("failed to load the model: {e}"))?;
 
     // Half the cores, leaving headroom for the app's capture and UI threads.
+    // Past six, slower efficiency cores hold the fast ones back.
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let n_threads =
-        (thread::available_parallelism().map_or(4, std::num::NonZero::get) / 2).clamp(1, 4) as i32;
+        (thread::available_parallelism().map_or(4, std::num::NonZero::get) / 2).clamp(1, 6) as i32;
     let session = model
         .session_with(&SessionOptions {
             n_threads,

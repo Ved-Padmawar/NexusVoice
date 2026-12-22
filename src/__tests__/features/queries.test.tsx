@@ -92,17 +92,22 @@ describe('History revisions', () => {
     expect(result.current.ids?.at(-1)).toBe(1)
   })
 
-  it('never shows a read that began before a newer revision', async () => {
-    const finishOlder = reads([[row(1)], undefined, [row(3)]])
-    const { result } = renderHook(() => useHistoryFeed('', NO_FILTERS), { wrapper })
-    await waitFor(() => expect(ids(result.current.data)).toEqual([1]))
+  it('drops a read that began before a newer revision, pages still to come included', async () => {
+    const finishOlder = reads([fullPage, [row(1)], undefined, fullPage, [row(3)]])
+    const { result } = renderHook(() => {
+      const { data, fetchNextPage } = useHistoryFeed('', NO_FILTERS)
+      return { ids: ids(data), fetchNextPage }
+    }, { wrapper })
+    await waitFor(() => expect(result.current.ids).toHaveLength(PAGE_SIZE))
+    await act(async () => { await result.current.fetchNextPage() })
 
     await historyAt(1)
     await historyAt(2)
-    await waitFor(() => expect(ids(result.current.data)).toEqual([3]))
-    await finishOlder([row(2)])
+    await waitFor(() => expect(result.current.ids?.at(-1)).toBe(3))
+    await finishOlder(fullPage)
 
-    expect(ids(result.current.data)).toEqual([3])
+    expect(result.current.ids?.at(-1)).toBe(3)
+    expect(feedReads()).toBe(5)
   })
 
   it('reads nothing at new revisions while hidden to the tray', async () => {

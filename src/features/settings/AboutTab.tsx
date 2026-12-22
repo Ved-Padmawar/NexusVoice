@@ -1,290 +1,223 @@
 import type { ReactNode } from 'react'
 import {
-  ArrowCircleUpIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, CheckCircleIcon, DownloadSimpleIcon,
-  FolderOpenIcon, GraphicsCardIcon, HardDrivesIcon, LightningIcon, MemoryIcon, TrashIcon,
-  WarningCircleIcon, XIcon,
+  ArrowCircleUpIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, CheckCircleIcon, CpuIcon, DownloadSimpleIcon,
+  FileTextIcon, FolderOpenIcon, GraphicsCardIcon, LightningIcon, MemoryIcon, TrashIcon, WarningCircleIcon,
+  WaveformIcon, XIcon,
 } from '@phosphor-icons/react'
-import { relaunchApp } from '../../shared/relaunch'
 import { toast } from 'sonner'
-import { Button } from '../../shared/ui/Button'
-import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
-import { plural } from '../../shared/utils'
-import { formatModelSize } from '../models/models'
-import { cancelCudaDownload, downloadCuda, removeCuda, useCuda } from '../models/cuda'
-import { useDownloadedModels, useHardwareProfile } from '../models/queries'
+import { useSlice } from '../../app/mirror'
 import { useAppStore } from '../../app/store/useAppStore'
 import logoUrl from '../../assets/logo.png'
+import { commands } from '../../shared/bindings'
+import { extractErrorMessage } from '../../shared/errors'
+import { relaunchApp } from '../../shared/relaunch'
+import { Button } from '../../shared/ui/Button'
+import { VendorMark } from '../../shared/ui/VendorMark'
+import { cn } from '../../shared/utils'
+import { vendorForFamily } from '../../shared/vendors'
+import { cancelCudaDownload, downloadCuda, removeCuda, useCuda } from '../models/cuda'
+import { formatModelSize } from '../models/models'
+import { NO_MODELS, useCatalog, useDownloadedModels, useHardwareProfile } from '../models/queries'
+import { SettingRow, SettingsCard, SettingsGroup } from './SettingRow'
 
-type Tone = 'accent' | 'success' | 'danger'
+const BACKEND: Record<string, string> = { cuda: 'CUDA', vulkan: 'Vulkan', metal: 'Metal', cpu: 'Processor' }
 
-const TILE: Record<Tone, string> = {
-  accent: 'bg-accent-soft text-accent-ink',
-  success: 'bg-success-soft text-success',
-  danger: 'bg-danger-soft text-danger',
-}
-const TEXT: Record<Tone, string> = {
-  accent: 'text-fg',
-  success: 'text-success',
-  danger: 'text-danger',
-}
-
-/** One status row: tile, title, then a detail line or a progress bar. A running
- *  download takes the action column's room, so the bar reaches the edge. */
-function StatusCard({ icon, tone, title, titleTone, detail, detailTone, progress, onCancel, action }: {
-  icon: ReactNode
-  tone: Tone
-  title: string
-  titleTone?: Tone
-  detail?: string
-  detailTone?: Tone
-  /** Shows a progress bar in place of the detail. */
-  progress?: number
-  onCancel?: () => void
-  action?: ReactNode
-}) {
-  return (
-    <div className="flex h-19 items-center gap-3.5 rounded-2xl bg-panel px-5 ring-1 ring-line-soft ring-inset">
-      <span className={`grid size-9 shrink-0 place-items-center rounded-[10px] text-lg ${TILE[tone]}`}>{icon}</span>
-      <div className="min-w-0 flex-1">
-        <p className={`truncate text-sm font-semibold ${TEXT[titleTone ?? 'accent']}`}>{title}</p>
-        {progress !== undefined ? (
-          <div className="mt-1 flex items-center gap-2.5">
-            <span className="h-1 flex-1 overflow-hidden rounded-full bg-fg/10">
-              <span className="block h-full rounded-lg bg-accent transition-[width] duration-300 ease-linear" style={{ width: `${progress}%` }} />
-            </span>
-            <span className="w-8 text-right text-xs font-semibold text-fg-2 tabular-nums">{progress}%</span>
-            {onCancel && (
-              <button
-                type="button"
-                aria-label="Cancel download"
-                onClick={onCancel}
-                className="-my-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger"
-              >
-                <XIcon size={12} weight="bold" />
-              </button>
-            )}
-          </div>
-        ) : (
-          <p className={`truncate text-xs ${detailTone ? TEXT[detailTone] : 'text-muted'}`}>{detail}</p>
-        )}
-      </div>
-      {progress === undefined && action}
-    </div>
-  )
-}
-
-const Download = ({ onClick }: { onClick: () => void }) => (
-  <Button variant="primary" onClick={onClick}><DownloadSimpleIcon size={12} weight="bold" />Download</Button>
+const Detail = ({ children, danger = false }: { children: ReactNode; danger?: boolean }) => (
+  <p className={cn('text-xs text-pretty tabular-nums', danger ? 'text-danger' : 'text-muted')}>{children}</p>
 )
 
-/** Download, restart into, or remove the on-demand CUDA pack. NVIDIA only. */
-function CudaCard({ activeBackend }: { activeBackend: string | null }) {
-  const cuda = useCuda()
-  const error = useAppStore(s => s.cudaError)
+const Progress = ({ value }: { value: number }) => (
+  <span className="flex items-center gap-2.5">
+    <span className="h-1 w-24 overflow-hidden rounded-full bg-fg/10">
+      <span className="block h-full rounded-full bg-accent transition-[width] duration-300 ease-linear" style={{ width: `${value}%` }} />
+    </span>
+    <span className="w-8 text-right text-xs font-semibold text-fg-2 tabular-nums">{value}%</span>
+  </span>
+)
 
-  if (!cuda?.supported) return null
-
-  const progress = cuda.downloadProgress
-  const active = activeBackend === 'cuda'
-  const icon = <LightningIcon weight="duotone" />
-  const restart = (
-    <Button variant="outline" onClick={relaunchApp}><ArrowClockwiseIcon size={12} weight="bold" />Restart</Button>
-  )
-  const detail = (text: string) => (error ? { detail: error, detailTone: 'danger' as const } : { detail: text })
-
-  if (progress !== null) {
-    return <StatusCard icon={icon} tone="accent" title={cuda.verifying ? 'Verifying CUDA' : 'Downloading CUDA'} progress={progress} onCancel={cancelCudaDownload} />
-  }
-  switch (cuda.pack) {
-    case 'pendingInstall':
-      return <StatusCard icon={icon} tone="accent" title="CUDA downloaded" detail="Restart to start using it" action={restart} />
-    case 'pendingRemoval':
-      return <StatusCard icon={icon} tone="accent" title="CUDA removed" detail="Restart to finish removing it" action={restart} />
-    case 'installed':
-      return (
-        <StatusCard
-          icon={icon}
-          tone={active ? 'success' : 'accent'}
-          title={active ? 'CUDA active' : 'CUDA installed, not in use'}
-          {...detail(active ? 'Transcription runs on CUDA' : 'CUDA could not start, so NexusVoice uses Vulkan')}
-          action={<Button variant="danger" onClick={removeCuda}><TrashIcon size={12} weight="bold" />Remove</Button>}
-        />
-      )
-    case 'damaged':
-      return (
-        <StatusCard
-          icon={icon}
-          tone="accent"
-          title="CUDA needs repair"
-          {...detail('A CUDA file failed its check, so NexusVoice uses Vulkan. Repairing downloads only what changed.')}
-          action={<Button variant="primary" onClick={downloadCuda}><ArrowsClockwiseIcon size={12} weight="bold" />Repair</Button>}
-        />
-      )
-    case 'unverified':
-      return (
-        <StatusCard
-          icon={icon}
-          tone="accent"
-          title="CUDA needs a fresh download"
-          {...detail('Your copy predates verification, so NexusVoice uses Vulkan')}
-          action={<Download onClick={downloadCuda} />}
-        />
-      )
-    default:
-      return (
-        <StatusCard
-          icon={icon}
-          tone="accent"
-          title="CUDA acceleration"
-          {...detail('Faster on NVIDIA GPUs, about 500 MB')}
-          action={<Download onClick={downloadCuda} />}
-        />
-      )
-  }
-}
-
-/** Check, download and restart into an app update. */
-function UpdateCard() {
+/** The installed version, and checking, downloading and restarting into the next. */
+function UpdateRow() {
   const status = useAppStore(s => s.updateStatus)
-  const version = useAppStore(s => s.updateVersion)
+  const next = useAppStore(s => s.updateVersion)
   const progress = useAppStore(s => s.updateProgress)
   const error = useAppStore(s => s.updateError)
   const checkForUpdate = useAppStore(s => s.checkForUpdate)
   const downloadUpdate = useAppStore(s => s.downloadUpdate)
   const restartForUpdate = useAppStore(s => s.restartForUpdate)
 
-  const check = (label: string) => (
-    <Button variant="outline" onClick={checkForUpdate}><ArrowsClockwiseIcon size={12} weight="bold" />{label}</Button>
+  const arrows = <ArrowsClockwiseIcon size={16} weight="bold" />
+  const arrowUp = <ArrowCircleUpIcon size={16} weight="bold" />
+  const check = (
+    <Button variant="outline" disabled={status === 'checking'} onClick={checkForUpdate}>
+      <ArrowsClockwiseIcon size={12} weight="bold" className={cn(status === 'checking' && 'animate-spin')} />Check for updates
+    </Button>
   )
-  const arrowUp = <ArrowCircleUpIcon weight="bold" />
 
-  switch (status) {
-    case 'downloading':
-      return <StatusCard icon={arrowUp} tone="accent" title={`Downloading v${version}`} progress={progress} />
-    case 'checking':
-      return (
-        <StatusCard
-          icon={<ArrowsClockwiseIcon weight="bold" className="animate-spin" />}
-          tone="accent"
-          title="Looking for updates…"
-          detail="Please wait…"
-          action={<Button variant="outline" disabled><ArrowsClockwiseIcon size={12} weight="bold" className="animate-spin" />Checking…</Button>}
-        />
-      )
-    case 'up-to-date':
-      return (
-        <StatusCard
-          icon={<CheckCircleIcon weight="fill" />}
-          tone="success"
-          title="You’re up to date"
-          detail={`v${__APP_VERSION__} is the latest version`}
-          action={check('Check again')}
-        />
-      )
-    case 'available':
-      return (
-        <StatusCard
-          icon={arrowUp}
-          tone="accent"
-          title={`v${version} is available`}
-          detail={`You’re on v${__APP_VERSION__}`}
-          action={<Button variant="primary" onClick={downloadUpdate}><DownloadSimpleIcon size={12} weight="bold" />Install</Button>}
-        />
-      )
-    case 'ready':
-      return (
-        <StatusCard
-          icon={arrowUp}
-          tone="accent"
-          title="Ready to install"
-          titleTone="success"
-          detail="Restart to finish updating"
-          action={<Button variant="outline" onClick={restartForUpdate}><ArrowClockwiseIcon size={12} weight="bold" />Restart</Button>}
-        />
-      )
-    case 'error':
-      return (
-        <StatusCard
-          icon={<WarningCircleIcon weight="bold" />}
-          tone="danger"
-          title={error ?? 'Update failed'}
-          detail="Check your network connection"
-          action={check('Retry')}
-        />
-      )
-    default:
-      return (
-        <StatusCard
-          icon={<ArrowsClockwiseIcon weight="bold" />}
-          tone="accent"
-          title="Check for updates"
-          detail={`Currently on v${__APP_VERSION__}`}
-          action={check('Check')}
-        />
-      )
-  }
+  const [icon, detail, action] = ((): [ReactNode, string, ReactNode] => {
+    switch (status) {
+      case 'checking': return [arrows, 'Looking for updates…', check]
+      case 'up-to-date': return [<CheckCircleIcon key="i" size={16} weight="fill" className="text-success" />, 'You’re up to date', check]
+      case 'available': return [arrowUp, `Version ${next} is available`, <Button key="a" variant="primary" onClick={downloadUpdate}><DownloadSimpleIcon size={12} weight="bold" />Install update</Button>]
+      case 'downloading': return [arrowUp, `Downloading version ${next}`, <Progress key="a" value={progress} />]
+      case 'ready': return [arrowUp, `Version ${next} is ready. Restart to finish updating.`, <Button key="a" variant="primary" onClick={restartForUpdate}><ArrowClockwiseIcon size={12} weight="bold" />Restart</Button>]
+      case 'error': return [<WarningCircleIcon key="i" size={16} weight="bold" className="text-danger" />, error ?? 'Update failed. Check your network connection.', check]
+      default: return [arrows, 'See if there is a newer version', check]
+    }
+  })()
+
+  return (
+    <SettingRow icon={icon} tone="accent" title={`Version ${__APP_VERSION__}`} description={<Detail danger={status === 'error'}>{detail}</Detail>}>
+      {action}
+    </SettingRow>
+  )
 }
 
-/** One cell of the system-info card. */
-function Stat({ icon, label, value, first }: { icon: ReactNode; label: string; value: string; first?: boolean }) {
+/** Download, restart into, or remove the on-demand CUDA pack. NVIDIA only. */
+function CudaRow({ backend }: { backend: string | null }) {
+  const cuda = useCuda()
+  const error = useAppStore(s => s.cudaError)
+  if (!cuda?.supported) return null
+
+  const download = <Button variant="tinted" onClick={downloadCuda}><DownloadSimpleIcon size={12} weight="bold" />Download</Button>
+  const restart = <Button variant="outline" onClick={relaunchApp}><ArrowClockwiseIcon size={12} weight="bold" />Restart</Button>
+
+  const [detail, action] = ((): [string, ReactNode] => {
+    if (cuda.downloadProgress !== null) {
+      return [cuda.verifying ? 'Verifying' : 'Downloading', (
+        <span key="a" className="flex items-center gap-1">
+          <Progress value={cuda.downloadProgress} />
+          <Button variant="ghost" size="icon" aria-label="Cancel download" onClick={cancelCudaDownload} className="hover:bg-danger-soft hover:text-danger"><XIcon size={12} weight="bold" /></Button>
+        </span>
+      )]
+    }
+    switch (cuda.pack) {
+      case 'pendingInstall': return ['Downloaded. Restart to start using it.', restart]
+      case 'pendingRemoval': return ['Restart to finish removing it', restart]
+      case 'installed': return [
+        backend === 'cuda' ? 'Transcription runs on CUDA' : 'CUDA could not start, so NexusVoice uses Vulkan',
+        <Button key="a" variant="danger" onClick={removeCuda}><TrashIcon size={12} weight="bold" />Remove</Button>,
+      ]
+      case 'damaged': return [
+        'A file failed its check, so NexusVoice uses Vulkan. Repairing downloads only what changed.',
+        <Button key="a" variant="tinted" onClick={downloadCuda}><ArrowsClockwiseIcon size={12} weight="bold" />Repair</Button>,
+      ]
+      case 'unverified': return ['Your copy predates verification, so NexusVoice uses Vulkan', download]
+      default: return ['Faster on NVIDIA GPUs, about 500 MB', download]
+    }
+  })()
+
   return (
-    <div className={`flex min-w-0 flex-col gap-1 px-5 py-4 ${first ? '' : 'border-l border-line-soft'}`}>
-      <dt className="flex items-center gap-1.5 text-xs text-muted">{icon}{label}</dt>
-      <dd className="truncate text-sm font-medium text-fg tabular-nums">{value}</dd>
+    <SettingRow icon={<LightningIcon size={16} weight="duotone" />} title="CUDA acceleration" description={<Detail danger={!!error}>{error ?? detail}</Detail>}>
+      {action}
+    </SettingRow>
+  )
+}
+
+function Fact({ icon, label, value, detail }: { icon: ReactNode; label: string; value?: string; detail?: string }) {
+  return (
+    <SettingRow icon={icon} title={label} description={detail && <Detail>{detail}</Detail>}>
+      <span className="truncate text-sm text-fg-2 tabular-nums">{value ?? 'Detecting…'}</span>
+    </SettingRow>
+  )
+}
+
+/** What the app keeps, largest first, each at its share of the whole. */
+function Storage() {
+  const onDisk = useDownloadedModels()
+  const catalog = useCatalog().data ?? NO_MODELS
+  const audioBytes = useSlice('savedAudio', s => s.bytes)
+
+  const parts = [
+    ...onDisk.map(({ variant, sizeBytes }) => {
+      const model = catalog.find(m => m.id === variant)
+      const vendor = model && vendorForFamily(model.family)
+      return {
+        id: variant,
+        name: model?.displayName ?? variant,
+        bytes: sizeBytes,
+        mark: vendor ? <VendorMark vendor={vendor} className="size-3.5" /> : <CpuIcon size={14} />,
+      }
+    }),
+    { id: 'audio', name: 'Saved audio', bytes: audioBytes, mark: <WaveformIcon size={14} className="text-accent-ink" /> },
+  ].filter(p => p.bytes > 0).sort((a, b) => b.bytes - a.bytes)
+
+  if (parts.length === 0) {
+    return <p className="flex-1 p-4 text-sm text-muted">Nothing yet. Models and saved audio show here.</p>
+  }
+  return (
+    <div className="flex-1 p-4">
+      <p className="text-xl font-bold tracking-tight text-fg tabular-nums">{formatModelSize(parts.reduce((sum, p) => sum + p.bytes, 0))}</p>
+      <div aria-hidden="true" className="mt-2.5 flex h-2 gap-0.5">
+        {parts.map((p, i) => (
+          <span key={p.id} className="min-w-1 rounded-[3px] bg-accent" style={{ flexGrow: p.bytes, opacity: Math.max(0.25, 1 - i * 0.25) }} />
+        ))}
+      </div>
+      <ul className="mt-3.5 flex flex-col gap-2">
+        {parts.map(p => (
+          <li key={p.id} className="flex items-center gap-2 text-sm text-fg-2">
+            <span className="grid size-4 shrink-0 place-items-center">{p.mark}</span>
+            <span className="min-w-0 flex-1 truncate">{p.name}</span>
+            <span className="text-muted tabular-nums">{formatModelSize(p.bytes)}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
 
 export function AboutTab() {
   const profile = useHardwareProfile().data
-  const onDisk = useDownloadedModels()
-
-  const modelBytes = onDisk.reduce((acc, m) => acc + m.sizeBytes, 0)
 
   const openLogs = () => {
     commands.openLogsFolder().catch(e => toast.error(extractErrorMessage(e, 'Could not open the logs folder')))
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="relative isolate flex items-center gap-5 overflow-hidden rounded-2xl bg-panel p-6 ring-1 ring-line-soft ring-inset">
-        <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_140%_at_100%_50%,var(--accent-soft),transparent_70%)]" />
-        <img src={logoUrl} alt="" className="size-14 rounded-2xl" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
-            <span className="text-xl font-bold tracking-tight text-fg">NexusVoice</span>
-            <span className="text-sm font-medium text-muted tabular-nums">v{__APP_VERSION__}</span>
+    <div className="@container flex flex-col gap-5">
+      <SettingsCard className="relative isolate overflow-hidden">
+        <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_140%_at_100%_0%,var(--accent-soft),transparent_70%)]" />
+        <div className="flex items-center gap-4 p-4">
+          <img src={logoUrl} alt="" className="size-12 rounded-xl" />
+          <div className="min-w-0">
+            <p className="text-lg font-bold tracking-tight text-fg">NexusVoice</p>
+            <p className="text-sm text-fg-2">Speech to text that runs on this computer. Your audio never leaves it.</p>
           </div>
-          <p className="mt-0.5 text-sm text-fg-2">Speech to text that runs on this computer. Your audio never leaves it.</p>
         </div>
-        <Button variant="outline" onClick={openLogs} className="text-fg-2 hover:text-fg">
-          <FolderOpenIcon size={12} weight="bold" />Open logs
-        </Button>
-      </div>
+        <UpdateRow />
+      </SettingsCard>
 
-      <dl className="grid grid-cols-3 rounded-2xl bg-panel ring-1 ring-line-soft ring-inset">
-        <Stat
-          first
-          icon={<GraphicsCardIcon size={14} />}
-          label="Compute"
-          value={profile ? `${profile.gpuName} on ${profile.executionProvider.toUpperCase()}` : 'Detecting…'}
-        />
-        <Stat
-          icon={<MemoryIcon size={14} />}
-          label="Memory"
-          value={profile ? `${profile.ramGb} GB RAM${profile.vramGb ? `, ${profile.vramGb} GB VRAM` : ''}` : 'Detecting…'}
-        />
-        <Stat
-          icon={<HardDrivesIcon size={14} />}
-          label="Models on disk"
-          value={onDisk.length > 0 ? `${plural(onDisk.length, 'model')}, ${formatModelSize(modelBytes)}` : 'None downloaded'}
-        />
-      </dl>
+      {/* The last rows keep their own height, so CUDA and Logs line up. */}
+      <div className="grid gap-5 @2xl:grid-cols-2">
+        <SettingsGroup title="This PC">
+          <SettingsCard className="flex-1 *:last:flex-none">
+            <Fact
+              icon={<GraphicsCardIcon size={16} weight="duotone" />}
+              label="Graphics"
+              value={profile?.gpuName}
+              detail={profile?.vramGb ? `${profile.vramGb} GB VRAM` : undefined}
+            />
+            <Fact icon={<MemoryIcon size={16} weight="duotone" />} label="Memory" value={profile && `${profile.ramGb} GB`} />
+            <Fact
+              icon={<CpuIcon size={16} weight="duotone" />}
+              label="Transcribes with"
+              value={profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())}
+            />
+            <CudaRow backend={profile?.executionProvider ?? null} />
+          </SettingsCard>
+        </SettingsGroup>
 
-      <div className="grid grid-cols-2 gap-4 *:only:col-span-2">
-        <CudaCard activeBackend={profile?.executionProvider ?? null} />
-        <UpdateCard />
+        <SettingsGroup title="On your disk">
+          <SettingsCard className="flex-1 *:last:flex-none">
+            <Storage />
+            <SettingRow
+              icon={<FileTextIcon size={16} weight="duotone" />}
+              title="Logs"
+              description={<Detail>Attach them when you report a problem</Detail>}
+            >
+              <Button variant="outline" onClick={openLogs}><FolderOpenIcon size={12} weight="bold" />Open folder</Button>
+            </SettingRow>
+          </SettingsCard>
+        </SettingsGroup>
       </div>
     </div>
   )

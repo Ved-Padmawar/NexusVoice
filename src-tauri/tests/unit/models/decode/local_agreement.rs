@@ -171,6 +171,15 @@ fn overlap_tolerates_a_reworded_restatement() {
 }
 
 #[test]
+fn overlap_survives_a_reworded_last_word_after_a_pause_cut() {
+    // parakeet-tdt, replayed: "misses" became "Mrs.", nothing matched, and the
+    // whole window was committed again.
+    let committed = words(&["health", "is", "not", "good", "said", "misses"]);
+    let hyp = words(&["health", "is", "not", "good", "said", "mrs", "horton", "a"]);
+    assert_eq!(trailing_overlap(&committed, &hyp, None), 6);
+}
+
+#[test]
 fn overlap_needs_an_exact_match_for_a_short_run() {
     // New speech that echoes the last words must not be dropped.
     let committed = words(&["it", "was", "red"]);
@@ -393,82 +402,6 @@ fn committing_continues_across_a_trim() {
     assert_eq!(session.text(), "one two three four");
 }
 
-#[test]
-fn word_trim_cuts_at_a_committed_word_boundary() {
-    let mut session = StreamingSession::new();
-    let native_rate = 16_000;
-    session.segments = vec![TimedSegment {
-        words: vec![
-            word(" one", 400),
-            word(" two", 800),
-            word(" three", 1200),
-            word(" four", 1600),
-            word(" five", 2000),
-        ],
-        end_ms: Some(2000),
-    }];
-    session.set_committed(&["one", "two", "three", "four"]);
-    session.hyp_committed = 4;
-    let total_len = 20 * native_rate as usize;
-
-    assert!(session.trim_at_word(total_len, native_rate));
-
-    // A buffer cut only — the text was committed on agreement, not here.
-    assert_eq!(session.text(), "one two three four");
-    assert_eq!(session.window_start, from_ms(1600 * 10, native_rate));
-    assert_eq!(session.hyp_committed, 0);
-    assert_eq!(session.segments[0].words.len(), 1);
-    assert_eq!(session.segments[0].words[0].text, " five");
-}
-
-#[test]
-fn word_trim_is_a_noop_when_nothing_is_committed() {
-    let mut session = StreamingSession::new();
-    let native_rate = 16_000;
-    session.segments = hypothesis(&[" one", " two"], 2000);
-    session.hyp_committed = 0;
-
-    assert!(!session.trim_at_word(20 * native_rate as usize, native_rate));
-
-    assert_eq!(session.window_start, 0);
-}
-
-#[test]
-fn word_trim_is_a_noop_without_word_end_times() {
-    let mut session = StreamingSession::new();
-    let native_rate = 16_000;
-    session.segments = vec![TimedSegment {
-        words: vec![Word {
-            text: " hello".to_string(),
-            end_cs: None,
-        }],
-        end_ms: Some(2000),
-    }];
-    session.set_committed(&["hello"]);
-    session.hyp_committed = 1;
-
-    assert!(!session.trim_at_word(20 * native_rate as usize, native_rate));
-
-    assert_eq!(session.text(), "hello");
-    assert_eq!(session.window_start, 0);
-}
-
-#[test]
-fn word_trim_is_a_noop_when_it_would_leave_too_little_window() {
-    let mut session = StreamingSession::new();
-    let native_rate = 16_000;
-    session.segments = vec![TimedSegment {
-        words: vec![word(" hello", 1990)],
-        end_ms: Some(2000),
-    }];
-    session.set_committed(&["hello"]);
-    session.hyp_committed = 1;
-
-    assert!(!session.trim_at_word(20 * native_rate as usize, native_rate));
-
-    assert_eq!(session.window_start, 0);
-}
-
 // ── models without timestamps ──────────────────────────────────────────
 
 /// Speech, a one second pause, then more speech: a 13 s window whose only
@@ -502,6 +435,53 @@ fn untimed_session() -> StreamingSession {
     session.hyp_committed = 2;
     session.prev_norm = words(&["three"]);
     session
+}
+
+#[test]
+fn a_timed_pause_cut_drops_exactly_the_words_before_it() {
+    let mut session = untimed_session();
+    session.segments = vec![TimedSegment {
+        words: vec![word(" one", 200), word(" two", 390), word(" three", 700)],
+        end_ms: Some(7000),
+    }];
+
+    assert!(session.trim_at_timed_pause(16_000));
+
+    assert!((4 * 16_000..5 * 16_000).contains(&session.window_start));
+    assert_eq!(session.segments[0].words, [word(" three", 700)]);
+    assert_eq!(session.in_window(), Some(0), "the count stays known");
+    assert_eq!(session.text(), "one two", "a buffer cut never touches text");
+}
+
+#[test]
+fn a_timed_pause_cut_never_drops_an_unconfirmed_word() {
+    let mut session = untimed_session();
+    session.segments = vec![TimedSegment {
+        words: vec![word(" one", 100), word(" two", 200), word(" three", 390)],
+        end_ms: Some(3900),
+    }];
+
+    assert!(!session.trim_at_timed_pause(16_000));
+    assert_eq!(session.window_start, 0);
+}
+
+#[test]
+fn a_timed_pause_cut_needs_every_word_to_have_an_end_time() {
+    let mut session = untimed_session();
+    session.segments = vec![TimedSegment {
+        words: vec![
+            word(" one", 200),
+            Word {
+                text: " two".to_string(),
+                end_cs: None,
+            },
+            word(" three", 700),
+        ],
+        end_ms: None,
+    }];
+
+    assert!(!session.trim_at_timed_pause(16_000));
+    assert_eq!(session.window_start, 0);
 }
 
 #[test]

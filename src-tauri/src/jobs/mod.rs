@@ -595,7 +595,7 @@ fn transcribe(
     stop: &Stop,
     canceller: &Canceller,
 ) -> Result<Option<String>, String> {
-    let mut text = String::new();
+    let mut words = Vec::new();
     let mut start = 0;
     for end in chunks::ends(samples) {
         let chunk = &samples[start..end];
@@ -615,11 +615,7 @@ fn transcribe(
                         .to_string(),
                 );
             }
-            let part = join_words(decoded.segments.iter().flat_map(|s| &s.words));
-            if !text.is_empty() && !part.is_empty() {
-                text.push(' ');
-            }
-            text.push_str(&part);
+            words.extend(decoded.segments.into_iter().flat_map(|s| s.words));
         } else if stop.cancelled() {
             return Ok(None);
         }
@@ -627,7 +623,7 @@ fn transcribe(
         let progress = end as f64 / samples.len() as f64;
         Jobs::update(app, |snapshot| snapshot.progress = progress);
     }
-    Ok(Some(text))
+    Ok(Some(join_words(&words)))
 }
 
 /// Run `work` while no recording is: one that starts cuts it

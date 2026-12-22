@@ -1,7 +1,7 @@
 import { useShallow } from 'zustand/react/shallow'
 import { memo, useRef, useState } from 'react'
 import { useAppStore, type ThemeName } from '../../app/store/useAppStore'
-import { Segmented } from '../../shared/ui/Segmented'
+import { SubTabs } from '../../shared/ui/SubTabs'
 import { Swatch } from '../../shared/ui/Swatch'
 import { PillTab, PillThemeSection } from './PillTab'
 import { SettingsGroup } from './SettingRow'
@@ -169,7 +169,7 @@ export const AppearanceTab = memo(function AppearanceTab() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <Segmented aria-label="Appearance sections" value={pane} options={PANES} onChange={setPane} className="self-start" />
+      <SubTabs aria-label="Appearance sections" value={pane} options={PANES} onChange={setPane} />
       <div ref={scrollRef} className="tab-scroll mt-4 -mr-3.5 min-h-0 flex-1 overflow-y-auto overscroll-none pt-0.5 pr-1 pb-8 scrollbar-gutter-stable">
         {pane === 'themes'
           ? (

@@ -68,7 +68,7 @@ export function ModelManagerModal({ open, onClose }: Props) {
           return (
             <li key={model.variant}>
               {i > 0 && <div aria-hidden="true" className="mx-3 h-px bg-line-soft" />}
-              <div className="flex h-14 items-center gap-3 rounded-lg px-3 hover:bg-surface-hover has-[[data-del]:hover]:bg-transparent">
+              <div className="flex h-14 items-center gap-3 px-3">
                 <span
                   className="grid size-8 shrink-0 place-items-center rounded-lg bg-field"
                   style={color ? { background: `color-mix(in oklab, ${color} 14%, transparent)` } : undefined}
@@ -87,7 +87,6 @@ export function ModelManagerModal({ open, onClose }: Props) {
                   {confirming === model.variant ? (
                     <button
                       type="button"
-                      data-del
                       autoFocus
                       aria-label={`Confirm deleting ${model.displayName}`}
                       onClick={() => void handleDelete(model.variant, model.displayName)}
@@ -100,7 +99,6 @@ export function ModelManagerModal({ open, onClose }: Props) {
                   ) : (
                     <button
                       type="button"
-                      data-del
                       aria-label={`Delete ${model.displayName}`}
                       disabled={deleting.has(model.variant)}
                       onClick={() => setConfirming(model.variant)}

@@ -224,7 +224,6 @@ function PlacementRow({ look }: { look: PillLook }) {
     >
       {/* The other shapes have one place each: Orb's and Display's is the bubble. */}
       <Segmented
-        size="sm"
         aria-label="Where the words show"
         value={look === 'capsule' ? placement : look === 'island' ? null : 'bubble'}
         options={PLACEMENTS}
@@ -243,7 +242,7 @@ function TranscriptSizeRow() {
       title="Text size"
       description={<p className="text-xs text-pretty text-muted">For the live transcript.</p>}
     >
-      <Segmented size="sm" aria-label="Text size" value={size} options={TRANSCRIPT_SIZES} onChange={(v) => { void chooseSize(v) }} />
+      <Segmented aria-label="Text size" value={size} options={TRANSCRIPT_SIZES} onChange={(v) => { void chooseSize(v) }} />
     </SettingRow>
   )
 }

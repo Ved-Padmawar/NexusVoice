@@ -222,7 +222,6 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
           <div className="flex flex-col gap-1.5">
             <span className={fieldLabel}>Date</span>
             <Segmented
-              size="sm"
               fill
               value={dateMode}
               onChange={setDateMode}
@@ -275,7 +274,6 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
           <div className="flex flex-col gap-1.5">
             <span className={fieldLabel}>Order</span>
             <Segmented
-              size="sm"
               fill
               value={sortAsc ? 'asc' : 'desc'}
               onChange={v => setSortAsc(v === 'asc')}
