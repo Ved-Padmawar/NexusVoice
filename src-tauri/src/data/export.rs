@@ -74,7 +74,9 @@ async fn read(
                 .await?
         }
     };
-    rows.retain(|row| !row.pending && !selection.exclude.contains(&row.id));
+    rows.retain(|row| {
+        !row.pending && !row.content.is_empty() && !selection.exclude.contains(&row.id)
+    });
     Ok(rows)
 }
 

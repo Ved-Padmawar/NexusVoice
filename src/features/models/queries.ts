@@ -3,19 +3,20 @@ import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { commands, events, type Download_Serialize as Download } from '../../shared/bindings'
 import { mirrored, useSlice } from '../../app/mirror'
+import { queryClient } from '../../app/queryClient'
 import { queryKeys } from '../../shared/queryKeys'
 import type { CatalogModel, ModelId } from './models'
 
 export const NO_MODELS: CatalogModel[] = []
 
 /** Every model the app offers; it never changes while the app runs. */
-export function useCatalog() {
-  return useQuery({
-    queryKey: queryKeys.catalog,
-    queryFn: () => commands.getModelCatalog(),
-    staleTime: Infinity,
-  })
+const catalogOptions = {
+  queryKey: queryKeys.catalog,
+  queryFn: () => commands.getModelCatalog(),
+  staleTime: Infinity,
 }
+
+export const useCatalog = () => useQuery(catalogOptions)
 
 /** GPU, memory and backend. The backend can change when
  *  a model loads, so each view that shows it asks again as it opens. */
@@ -56,13 +57,18 @@ export function useRankedLanguageName() {
 }
 
 /** Every language some model speaks; it never changes while the app runs. */
-export function useLanguages() {
-  return useQuery({
-    queryKey: queryKeys.languages,
-    queryFn: () => commands.getLanguages(),
-    staleTime: Infinity,
-  })
+const languagesOptions = {
+  queryKey: queryKeys.languages,
+  queryFn: () => commands.getLanguages(),
+  staleTime: Infinity,
 }
+
+export const useLanguages = () => useQuery(languagesOptions)
+
+// Startup waits on these; a failed read shows in the screen that uses it.
+export const prefetchCatalog = () => queryClient.query(catalogOptions).catch(() => {})
+
+export const prefetchLanguages = () => queryClient.query(languagesOptions).catch(() => {})
 
 /** Catalog id of the model recordings use. */
 export function useActiveModelId() {

@@ -13,14 +13,14 @@ use crate::bridge::events::{
     PillWaveform, TranscriptionPartial, TranscriptionPartialEnd, TranscriptionWarning,
 };
 use crate::models::cache::EngineCache;
-use crate::models::decode::{Streamed, StreamingSession};
+use crate::models::decode::{LocalAgreementSession, Streamed};
 use crate::models::preprocess::To16k;
 use crate::models::vad::SilenceGate;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
-/// Poll cadence of the stream workers. Decode frequency is governed by the
-/// pipeline's minimum-new-audio gate, not this; polling is just the check.
+/// Poll cadence of both decode workers. Local agreement decodes only once its
+/// minimum-new-audio gate opens; polling is just the check.
 const STREAM_POLL: Duration = Duration::from_millis(200);
 
 /// Waveform frame interval, ~30 Hz.
@@ -66,14 +66,14 @@ pub struct Capture {
     pub mic: Arc<MicStream>,
     /// Shared with the capture callback: drops samples while set.
     pub paused: Arc<AtomicBool>,
-    /// Growing-window decode state; created at start, taken by finalize.
-    pub session: Arc<Mutex<Option<StreamingSession>>>,
+    /// Local-agreement decode state; created at start, taken by finalize.
+    pub session: Arc<Mutex<Option<LocalAgreementSession>>>,
     /// The saved language when the recording started.
     pub language: Arc<Mutex<Option<String>>>,
-    /// Transcript a streaming-native model produced. `None` means finalize
+    /// Transcript the native stream produced. `None` means finalize
     /// decodes the buffer itself.
     pub streamed: Arc<Mutex<Option<Streamed>>>,
-    /// Signalled when the streaming-native worker is done, so finalize does
+    /// Signalled when the native-stream worker is done, so finalize does
     /// not read `streamed` before its tail is in.
     pub stream_done: Arc<(Mutex<bool>, Condvar)>,
 }
@@ -141,8 +141,8 @@ impl Drop for StreamDone {
 
 /// Feed captured audio into a streaming model's own session, stashing the
 /// finished transcript for finalize to collect. The engine may still be
-/// loading, so this worker and the growing-window one both start, and each
-/// exits if the other owns the recording.
+/// loading, so this worker and the local-agreement one both start, and each
+/// exits once the loaded model turns out to be the other's.
 fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -244,7 +244,7 @@ fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
     });
 }
 
-/// Feed the growing buffer to the `StreamingSession` so finalize only has the
+/// Feed the growing buffer to the `LocalAgreementSession` so finalize only has the
 /// tail left to decode. Without a loaded engine, finalize decodes everything
 /// in one pass. Ends the preview unless the native stream owns it.
 fn spawn_local_agreement(app: &AppHandle, capture: Capture, ticket: Ticket) {
@@ -265,7 +265,7 @@ fn spawn_local_agreement(app: &AppHandle, capture: Capture, ticket: Ticket) {
                 break;
             }
             // As in the native stream: marked before capture is re-checked.
-            let mark = engine.cancel_mark();
+            let mark = engine.provisional_mark();
 
             // Lock order everywhere is session, then audio buffer. Finalize
             // takes the session first too, so it waits out an in-flight decode

@@ -138,31 +138,22 @@ fn scan(dir: &Path) -> Vec<i64> {
     ids
 }
 
-/// Keep a dictation's audio, at the microphone's own rate, in the background,
-/// when saving audio is on.
-pub fn keep_native(app: &AppHandle, id: i64, samples: Vec<f32>, native_rate: u32) {
-    if !app.state::<Settings>().saved_audio().enabled {
-        return;
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let converted = tauri::async_runtime::spawn_blocking(move || {
-            let mut converter = To16k::new(native_rate)?;
-            let mut at_16k = converter.push(&samples)?;
-            at_16k.extend(converter.finish()?);
-            Ok::<_, String>(at_16k)
-        })
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r);
-        let result = match converted {
-            Ok(samples) => store(&app, id, samples).await,
-            Err(e) => Err(e),
-        };
-        if let Err(e) = result {
-            log::warn!("could not keep the audio of entry {id}: {e}");
-        }
-    });
+/// [`store`] for a dictation's audio, at the microphone's own rate.
+pub async fn store_native(
+    app: &AppHandle,
+    id: i64,
+    samples: Vec<f32>,
+    native_rate: u32,
+) -> Result<bool, String> {
+    let at_16k = tauri::async_runtime::spawn_blocking(move || {
+        let mut converter = To16k::new(native_rate)?;
+        let mut at_16k = converter.push(&samples)?;
+        at_16k.extend(converter.finish()?);
+        Ok::<_, String>(at_16k)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    store(app, id, at_16k).await
 }
 
 /// Write entry `id`'s audio (16 kHz mono). False when the entry was deleted

@@ -10,7 +10,7 @@ pub struct Word {
 }
 
 /// One decoded segment: its cleaned words plus where it ends on the decode's
-/// audio timeline. The end time is what lets the streaming pipeline trim the
+/// audio timeline. The end time is what lets local agreement trim its
 /// audio window at a segment boundary.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimedSegment {

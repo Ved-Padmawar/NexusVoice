@@ -193,7 +193,7 @@ pub struct PillSettings {
     pub orb_voice: OrbVoice,
     pub island_voice: IslandVoice,
     pub display_voice: DisplayVoice,
-    /// Show the words as they are heard, while recording.
+    /// Show the words on the pill while recording. Display only.
     pub live_transcript: bool,
     pub transcript_placement: TranscriptPlacement,
     pub transcript_size: TranscriptSize,

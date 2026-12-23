@@ -773,7 +773,7 @@ export type PillSettings_Deserialize = {
 	orbVoice?: OrbVoice,
 	islandVoice?: IslandVoice,
 	displayVoice?: DisplayVoice,
-	/**  Show the words as they are heard, while recording. */
+	/**  Show the words on the pill while recording. Display only. */
 	liveTranscript?: boolean,
 	transcriptPlacement?: TranscriptPlacement,
 	transcriptSize?: TranscriptSize,
@@ -794,7 +794,7 @@ export type PillSettings_Serialize = {
 	orbVoice: OrbVoice,
 	islandVoice: IslandVoice,
 	displayVoice: DisplayVoice,
-	/**  Show the words as they are heard, while recording. */
+	/**  Show the words on the pill while recording. Display only. */
 	liveTranscript: boolean,
 	transcriptPlacement: TranscriptPlacement,
 	transcriptSize: TranscriptSize,
@@ -817,8 +817,9 @@ export type PillWhenIdle = "show" | "hide" |
 "linger";
 
 /**
- *  Which decode path a model runs through: [`Self::SingleShot`] decodes a whole
- *  buffer per call, [`Self::Streaming`] is fed incrementally.
+ *  How a model decodes, for display and ranking. [`Self::SingleShot`] takes a
+ *  whole buffer per call (dictated through local agreement),
+ *  [`Self::Streaming`] is fed incrementally.
  */
 export type Pipeline = "single-shot" | "streaming";
 
@@ -1067,8 +1068,8 @@ export type TranscriptionComplete_Serialize = {
 export type TranscriptionError = string;
 
 /**
- *  Live transcript while recording. Both decode paths produce the same split,
- *  so the pill never needs to know which one ran.
+ *  The words so far, sent only while the pill shows them. Both decode paths
+ *  produce the same split, so the pill never needs to know which one ran.
  */
 export type TranscriptionPartial = {
 	committed: string,

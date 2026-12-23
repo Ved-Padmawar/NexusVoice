@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.24.1-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.24.2-violet?style=flat-square)
 
 </div>
 
@@ -42,7 +42,7 @@ NexusVoice is a push-to-talk voice transcription tool that lives in your system 
 - **Microphone selection** — pick which input device records your voice (Settings → General); defaults to the system default and falls back to it automatically if your chosen mic is unplugged. An optional **Keep ready** switch holds the mic open between recordings instead of releasing it after 60 seconds idle
 - **100% local** — transcription runs entirely on your machine, nothing is sent to the cloud
 - **GPU-accelerated** — Vulkan on NVIDIA, AMD and Intel GPUs, with optional CUDA on NVIDIA; falls back to CPU
-- **Live transcript in the pill (optional)** — the pill expands into a card and fills in as you speak, on any model. Off by default (Settings → General)
+- **Live transcript in the pill (optional)** — the pill expands into a card and fills in as you speak, on any model. Off by default (Settings → Appearance → Pill)
 - **Start sound (optional)** — a short chime once the microphone is listening. Off by default (Settings → General)
 - **Smart model selection** — picks the best model for your hardware automatically
 - **First-run model picker** — choose your model on first launch with a hardware-aware recommendation, then download on demand

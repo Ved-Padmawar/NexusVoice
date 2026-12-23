@@ -10,7 +10,7 @@ pub struct Streamed {
 }
 
 /// A live streaming decode. Holds the engine's worker for its lifetime, so
-/// no single-shot decode runs concurrently.
+/// no other decode runs concurrently.
 pub struct StreamSession<'a> {
     stream: StreamHandle<'a>,
     /// The text as of the last feed that changed it.
@@ -30,7 +30,7 @@ impl<'a> StreamSession<'a> {
 
     /// Feed one chunk of 16 kHz mono f32 audio, returning `true` when the text
     /// changed. A failed chunk doesn't abort the session; [`Self::finalize`]
-    /// then hands the whole recording back for a single-shot decode.
+    /// then hands the whole recording back to be decoded in one pass.
     pub fn feed(&mut self, pcm: &[f32]) -> bool {
         // The stream's text is already incomplete; finalize won't use it.
         if self.dropped_chunk {
@@ -78,7 +78,7 @@ impl<'a> StreamSession<'a> {
     }
 
     /// Flush the stream and return the complete transcript. `None` means the
-    /// caller should fall back to a single-shot decode of the buffered audio.
+    /// caller should fall back to decoding the buffered audio in one pass.
     pub fn finalize(self) -> Option<Streamed> {
         if self.dropped_chunk {
             log::warn!("stream dropped a chunk — decoding the full recording instead");

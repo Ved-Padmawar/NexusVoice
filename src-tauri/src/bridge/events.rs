@@ -13,8 +13,8 @@ use tauri_specta::Event;
 
 use crate::audio::waveform::BANDS;
 
-/// Live transcript while recording. Both decode paths produce the same split,
-/// so the pill never needs to know which one ran.
+/// The words so far, sent only while the pill shows them. Both decode paths
+/// produce the same split, so the pill never needs to know which one ran.
 #[derive(Debug, Clone, Serialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptionPartial {

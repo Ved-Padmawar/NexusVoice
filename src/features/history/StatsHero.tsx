@@ -2,7 +2,7 @@ import { memo, useEffect, useState, type CSSProperties } from 'react'
 import { cn, fmtTime, plural } from '../../shared/utils'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
 import { SectionState } from '../../shared/ui/SectionState'
-import { useDailyWords, useStats } from './queries'
+import { useDailyWords, useStats, WAVE_DAYS } from './queries'
 
 const TYPING_WPM = 40
 
@@ -16,7 +16,6 @@ function HeroSkeleton() {
 const statLabel = 'text-xs text-muted'
 const statValue = 'text-xl font-semibold tracking-tight text-fg tabular-nums'
 
-const WAVE_DAYS = 60
 const waveTipFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 const waveAxisFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 

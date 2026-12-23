@@ -194,6 +194,8 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
   const { clock, meridiem } = splitClock(parseSqliteDate(item.createdAt))
   // A pending import is busy before its job shows in the list too.
   const busy = useHasJob(item.id) || item.pending
+  // A dictation that failed to transcribe keeps only its audio.
+  const untranscribed = !item.pending && item.content === ''
   const parts = [
     item.sourceName
       ? (
@@ -202,7 +204,7 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
         </span>
       )
       : <span key="source" className="font-semibold text-fg-2">{item.targetApp ?? 'Clipboard'}</span>,
-    !item.pending && <span key="words">{plural(item.wordCount, 'word')}</span>,
+    !item.pending && !untranscribed && <span key="words">{plural(item.wordCount, 'word')}</span>,
     !item.audioPath && item.durationSeconds != null && <span key="seconds">{fmtTime(Math.round(item.durationSeconds))}</span>,
     item.pinned && (
       <span key="pinned" className="inline-flex items-center gap-1 font-semibold text-accent-ink">
@@ -225,7 +227,9 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
           </div>
         ) : (
           <p className="text-[14.5px] leading-relaxed text-pretty text-fg-2">
-            <span aria-busy={busy} className={cn('text-skeleton', busy && 'animate-pulse')}>{item.content}</span>
+            <span aria-busy={busy} className={cn('text-skeleton', busy && 'animate-pulse', untranscribed && 'text-muted')}>
+              {untranscribed ? `Couldn't transcribe this.${item.audioPath ? ' Re-transcribe it to try again.' : ''}` : item.content}
+            </span>
           </p>
         )}
         <div className="mt-1.5 flex min-h-6 items-center gap-2.5 text-xs text-muted tabular-nums">
@@ -243,7 +247,7 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
         </div>
       </div>
       <div className="-mt-1 -mr-2 flex justify-self-end gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100">
-        {!busy && <CopyButton text={item.content} />}
+        {!busy && !untranscribed && <CopyButton text={item.content} />}
         {!busy && item.audioPath && <RetranscribeButton id={item.id} />}
         {item.audioPath && <PinButton id={item.id} pinned={item.pinned} />}
         <button

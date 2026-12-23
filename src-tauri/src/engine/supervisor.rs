@@ -4,7 +4,8 @@
 //! Calls take turns on the owner lock. Each call to the worker has a deadline
 //! scaled to its audio; a worker that misses it is killed as hung. A crashed or
 //! hung transcription is retried once in a fresh worker, on the CPU if the GPU
-//! failed. [`Supervisor::cancel`] bypasses the lock and kills the busy worker.
+//! failed. [`Supervisor::cancel`] bypasses the lock and kills the busy worker;
+//! [`Supervisor::interrupt`] bypasses it too, but only stops a provisional run.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -125,32 +126,66 @@ pub struct Finalized {
     pub truncated: bool,
 }
 
+/// A call a worker is answering.
+struct InFlight {
+    control: Arc<Control>,
+    provisional: bool,
+}
+
 /// State a cancel reaches without waiting for the owner lock.
 #[derive(Default)]
 struct Shared {
     /// Bumped by every [`Supervisor::cancel`]. Work begun before the bump
     /// counts as cancelled.
     cancel_epoch: AtomicU64,
-    /// The worker answering the call in flight, if any. A cancel takes it
-    /// and kills the worker.
-    in_flight: Mutex<Option<Arc<Control>>>,
+    /// Bumped by every [`Supervisor::interrupt`], which stops only the
+    /// provisional work begun before it.
+    interrupt_epoch: AtomicU64,
+    /// The call in flight, if any. A cancel takes it and kills the worker.
+    in_flight: Mutex<Option<InFlight>>,
     /// Device kind of the latest worker, which a CPU fallback changes.
     backend: Mutex<String>,
 }
 
 impl Shared {
-    fn epoch(&self) -> u64 {
-        self.cancel_epoch.load(Ordering::SeqCst)
+    fn mark(&self) -> CancelMark {
+        CancelMark {
+            cancel: self.cancel_epoch.load(Ordering::SeqCst),
+            interrupt: None,
+        }
     }
 
-    fn cancelled_since(&self, epoch: u64) -> bool {
-        self.epoch() != epoch
+    fn provisional_mark(&self) -> CancelMark {
+        CancelMark {
+            interrupt: Some(self.interrupt_epoch.load(Ordering::SeqCst)),
+            ..self.mark()
+        }
+    }
+
+    fn cancelled_since(&self, mark: CancelMark) -> bool {
+        self.cancel_epoch.load(Ordering::SeqCst) != mark.cancel
+    }
+
+    fn interrupted_since(&self, mark: CancelMark) -> bool {
+        mark.interrupt
+            .is_some_and(|epoch| self.interrupt_epoch.load(Ordering::SeqCst) != epoch)
+    }
+
+    fn interrupt(&self) {
+        self.interrupt_epoch.fetch_add(1, Ordering::SeqCst);
+        if let Some(call) = &*lock_recovering(&self.in_flight) {
+            if call.provisional {
+                if let Ok(frame) = encode_request(&Request::Interrupt, None) {
+                    call.control.send(frame);
+                }
+            }
+        }
     }
 
     fn cancel(&self) {
         self.cancel_epoch.fetch_add(1, Ordering::SeqCst);
         // Taking the call tells the owner its worker was killed.
-        if let Some(control) = lock_recovering(&self.in_flight).take() {
+        if let Some(InFlight { control, .. }) = lock_recovering(&self.in_flight).take() {
             info!(
                 "cancelling by stopping the transcription worker (pid {})",
                 control.pid
@@ -167,7 +202,7 @@ pub struct Canceller(Arc<Shared>);
 
 impl Canceller {
     pub fn mark(&self) -> CancelMark {
-        CancelMark(self.0.epoch())
+        self.0.mark()
     }
 
     /// See [`Supervisor::cancel`].
@@ -179,7 +214,11 @@ impl Canceller {
 /// A point to cancel from: work given it counts as cancelled by any
 /// [`Supervisor::cancel`] after it was taken, even work that starts later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CancelMark(u64);
+pub struct CancelMark {
+    cancel: u64,
+    /// Set for provisional work, which an [`Supervisor::interrupt`] stops too.
+    interrupt: Option<u64>,
+}
 
 /// Owns one transcribe.cpp worker for one model.
 pub struct Supervisor {
@@ -201,7 +240,7 @@ impl Supervisor {
             worker: None,
             gpu_backend_error: false,
         };
-        let info = owner.start(&shared, mark.0)?;
+        let info = owner.start(&shared, mark)?;
         let supervisor = Self {
             owner: Mutex::new(owner),
             shared,
@@ -215,7 +254,12 @@ impl Supervisor {
     }
 
     pub fn cancel_mark(&self) -> CancelMark {
-        CancelMark(self.shared.epoch())
+        self.shared.mark()
+    }
+
+    /// A mark for work that [`Self::interrupt`] may stop as well.
+    pub fn provisional_mark(&self) -> CancelMark {
+        self.shared.provisional_mark()
     }
 
     /// Transcribe 16 kHz mono PCM. A worker crash or hang is retried once in
@@ -226,7 +270,7 @@ impl Supervisor {
         pcm: &[f32],
         run: &RunOptions,
     ) -> Result<Ran, EngineError> {
-        lock_recovering(&self.owner).transcribe(&self.shared, pcm, run, mark.0)
+        lock_recovering(&self.owner).transcribe(&self.shared, pcm, run, mark)
     }
 
     /// Begin a live stream. Other calls wait until its handle ends.
@@ -236,18 +280,17 @@ impl Supervisor {
         run: &RunOptions,
         stream: &StreamOptions,
     ) -> Result<StreamHandle<'_>, EngineError> {
-        let epoch = mark.0;
         let mut owner = lock_recovering(&self.owner);
-        owner.ensure_worker(&self.shared, epoch)?;
+        owner.ensure_worker(&self.shared, mark)?;
         let request = Request::StreamBegin {
             run: run.clone(),
             stream: stream.clone(),
         };
-        match owner.call_work(&self.shared, &request, None, CALL_FLOOR, epoch) {
+        match owner.call_work(&self.shared, &request, None, CALL_FLOOR, mark) {
             Ok(Response::Ok) => Ok(StreamHandle {
                 owner,
                 shared: &self.shared,
-                epoch,
+                mark,
                 pending_ms: 0,
                 open: true,
             }),
@@ -266,14 +309,20 @@ impl Supervisor {
     pub fn cancel(&self) {
         self.shared.cancel();
     }
+
+    /// Stop the provisional run in flight and any marked before now. The
+    /// worker keeps its model, and stops at its next check between decode steps.
+    pub fn interrupt(&self) {
+        self.shared.interrupt();
+    }
 }
 
 /// A live stream in the worker. Dropping it unfinalized resets the stream.
 pub struct StreamHandle<'a> {
     owner: MutexGuard<'a, Owner>,
     shared: &'a Shared,
-    /// Cancel epoch when the stream began; a later cancel stops it.
-    epoch: u64,
+    /// Taken when the stream began; a later cancel stops it.
+    mark: CancelMark,
     /// Audio fed but not yet committed; sizes the deadlines.
     pending_ms: i64,
     /// The worker still holds this stream.
@@ -292,7 +341,7 @@ impl StreamHandle<'_> {
             .audio(pcm.len() + ms_to_samples(self.pending_ms));
         match self
             .owner
-            .call_work(self.shared, &Request::Feed, Some(pcm), deadline, self.epoch)
+            .call_work(self.shared, &Request::Feed, Some(pcm), deadline, self.mark)
         {
             Ok(Response::Fed { update, text }) => {
                 self.pending_ms = pending_ms(&update);
@@ -313,13 +362,13 @@ impl StreamHandle<'_> {
     /// Flush the stream and return its final text. `None` if it was lost,
     /// failed or cancelled.
     pub fn finalize(mut self) -> Option<Finalized> {
-        if !self.open || self.shared.cancelled_since(self.epoch) {
+        if !self.open || self.shared.cancelled_since(self.mark) {
             return None;
         }
         let deadline = self.owner.deadlines().audio(ms_to_samples(self.pending_ms));
         let result =
             self.owner
-                .call_work(self.shared, &Request::Finalize, None, deadline, self.epoch);
+                .call_work(self.shared, &Request::Finalize, None, deadline, self.mark);
         // Finalize ends the stream even when it fails; only a cancel may have
         // kept it from being sent, and dropping then resets it.
         self.open = matches!(result, Err(Failure::Cancelled));
@@ -354,7 +403,7 @@ impl Drop for StreamHandle<'_> {
             &Request::StreamReset,
             None,
             CALL_FLOOR,
-            self.epoch,
+            self.mark,
         );
         match reset {
             Ok(_) => {}
@@ -413,7 +462,7 @@ impl Owner {
     fn start_worker(
         &self,
         shared: &Shared,
-        epoch: u64,
+        mark: CancelMark,
         cpu_only: bool,
     ) -> Result<(Worker, LoadedInfo), Failure> {
         let mut worker = Worker::spawn(&self.spec, cpu_only).map_err(Failure::Spawn)?;
@@ -423,7 +472,7 @@ impl Owner {
             &Request::Hello,
             None,
             HELLO_TIMEOUT,
-            epoch,
+            mark,
         )? {
             Response::Hello => {}
             other => return Err(unexpected(&other)),
@@ -436,7 +485,7 @@ impl Owner {
                 Backend::Auto
             },
         };
-        match call_on(&mut worker, shared, &load, None, LOAD_TIMEOUT, epoch)? {
+        match call_on(&mut worker, shared, &load, None, LOAD_TIMEOUT, mark)? {
             Response::Loaded(info) => {
                 worker.info = Some(info.clone());
                 Ok((worker, info))
@@ -447,10 +496,10 @@ impl Owner {
 
     /// Fill the slot with a loaded worker. A GPU worker lost on the way marks
     /// the GPU unavailable and is retried once CPU-only.
-    fn start(&mut self, shared: &Shared, epoch: u64) -> Result<LoadedInfo, EngineError> {
+    fn start(&mut self, shared: &Shared, mark: CancelMark) -> Result<LoadedInfo, EngineError> {
         let started = Instant::now();
         let cpu_only = gpu_unavailable();
-        let (worker, info) = match self.start_worker(shared, epoch, cpu_only) {
+        let (worker, info) = match self.start_worker(shared, mark, cpu_only) {
             Ok(started) => started,
             Err(failure) if failure.worker_lost() && !cpu_only => {
                 mark_gpu_unavailable(format!(
@@ -458,7 +507,7 @@ impl Owner {
                     self.spec.model.display()
                 ));
                 warn!("retrying in a CPU-only worker");
-                self.start_worker(shared, epoch, true)?
+                self.start_worker(shared, mark, true)?
             }
             Err(failure) => return Err(failure.into()),
         };
@@ -473,13 +522,13 @@ impl Owner {
     }
 
     /// A fresh worker if the last one died or was cancelled.
-    fn ensure_worker(&mut self, shared: &Shared, epoch: u64) -> Result<(), EngineError> {
-        if shared.cancelled_since(epoch) {
+    fn ensure_worker(&mut self, shared: &Shared, mark: CancelMark) -> Result<(), EngineError> {
+        if shared.cancelled_since(mark) {
             return Err(EngineError::Cancelled);
         }
         if self.worker.is_none() {
             info!("starting a fresh transcription worker for the loaded model");
-            self.start(shared, epoch)?;
+            self.start(shared, mark)?;
         }
         Ok(())
     }
@@ -528,12 +577,12 @@ impl Owner {
         request: &Request,
         pcm: Option<&[f32]>,
         deadline: Duration,
-        epoch: u64,
+        mark: CancelMark,
     ) -> Result<Response, Failure> {
         let Some(worker) = self.worker.as_mut() else {
             return Err(Failure::Remote("the worker is gone".to_string()));
         };
-        let result = call_on(worker, shared, request, pcm, deadline, epoch);
+        let result = call_on(worker, shared, request, pcm, deadline, mark);
         if worker.control.killed() {
             self.worker = None;
         }
@@ -555,16 +604,16 @@ impl Owner {
         shared: &Shared,
         pcm: &[f32],
         run: &RunOptions,
-        epoch: u64,
+        mark: CancelMark,
     ) -> Result<Ran, EngineError> {
         let request = Request::Run {
             options: run.clone(),
         };
         let mut retried = false;
         loop {
-            self.ensure_worker(shared, epoch)?;
+            self.ensure_worker(shared, mark)?;
             let deadline = self.deadlines().run(pcm.len());
-            match self.call_work(shared, &request, Some(pcm), deadline, epoch) {
+            match self.call_work(shared, &request, Some(pcm), deadline, mark) {
                 Ok(Response::Transcript {
                     transcript,
                     truncated,
@@ -599,25 +648,30 @@ impl Owner {
 }
 
 /// A call [`Supervisor::cancel`] can stop: `Cancelled` if a cancel came after
-/// `epoch`, with the worker marked killed if it may be dead.
+/// `mark`, with the worker marked killed if it may be dead. A provisional run
+/// is also `Cancelled` by an interrupt, unless it finished first.
 fn call_on(
     worker: &mut Worker,
     shared: &Shared,
     request: &Request,
     pcm: Option<&[f32]>,
     deadline: Duration,
-    epoch: u64,
+    mark: CancelMark,
 ) -> Result<Response, Failure> {
     let frame = encode_request(request, pcm)?;
+    let provisional = mark.interrupt.is_some() && matches!(request, Request::Run { .. });
     let sent = {
         // Under the lock cancel() takes after bumping the epoch: either this
         // sees the cancel, or the cancel sees this call and kills it.
         let mut in_flight = lock_recovering(&shared.in_flight);
-        if shared.cancelled_since(epoch) {
+        if shared.cancelled_since(mark) || (provisional && shared.interrupted_since(mark)) {
             return Err(Failure::Cancelled);
         }
         let sent = worker.control.send(frame);
-        *in_flight = Some(Arc::clone(&worker.control));
+        *in_flight = Some(InFlight {
+            control: Arc::clone(&worker.control),
+            provisional,
+        });
         sent
     };
     let result = if sent {
@@ -627,7 +681,7 @@ fn call_on(
     };
     // Gone if cancel() took the call, which means it killed the worker.
     let killed = lock_recovering(&shared.in_flight).take().is_none();
-    if killed || shared.cancelled_since(epoch) {
+    if killed || shared.cancelled_since(mark) {
         if result.as_ref().is_err_and(Failure::worker_lost) {
             worker.control.kill_for_cancel();
         }

@@ -8,8 +8,9 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-/// Which decode path a model runs through: [`Self::SingleShot`] decodes a whole
-/// buffer per call, [`Self::Streaming`] is fed incrementally.
+/// How a model decodes, for display and ranking. [`Self::SingleShot`] takes a
+/// whole buffer per call (dictated through local agreement),
+/// [`Self::Streaming`] is fed incrementally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum Pipeline {

@@ -38,7 +38,7 @@ fn a_model_covers_the_sentinels_and_what_it_offers_but_nothing_else() {
 #[test]
 fn unset_resolves_to_the_default_not_auto_detect() {
     // Auto-detect must be an explicit choice: it is what mixes languages
-    // mid-sentence on the streaming path.
+    // mid-sentence under local agreement.
     assert_eq!(resolve(None), Some(DEFAULT));
 }
 

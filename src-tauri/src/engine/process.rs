@@ -215,8 +215,10 @@ impl Worker {
         match self.events.recv_timeout(deadline) {
             Ok(Event::Response(Response::Error(message))) => Err(Failure::Remote(message)),
             Ok(Event::Response(Response::BackendError(message))) => Err(Failure::Backend(message)),
+            Ok(Event::Cancelled | Event::Response(Response::Interrupted)) => {
+                Err(Failure::Cancelled)
+            }
             Ok(Event::Response(response)) => Ok(response),
-            Ok(Event::Cancelled) => Err(Failure::Cancelled),
             Ok(Event::Closed) | Err(mpsc::RecvTimeoutError::Disconnected) => Err(self.died()),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 self.control.kill();
@@ -414,6 +416,7 @@ fn request_name(request: &Request) -> &'static str {
         Request::Feed => "stream feed",
         Request::Finalize => "stream finalize",
         Request::StreamReset => "stream reset",
+        Request::Interrupt => "interrupt",
     }
 }
 

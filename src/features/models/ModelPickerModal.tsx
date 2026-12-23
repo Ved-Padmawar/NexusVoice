@@ -211,11 +211,11 @@ export function ModelPickerModal() {
                 <span className="text-xs text-fg-2">{WHY[roles[0]]}</span>
                 <dl className="grid grid-cols-3 border-t border-fg/15 pt-2 text-2xs">
                   {[
-                    ['Accuracy', <AccuracyMeter errorPercent={rank.errorPercent} language={rankedIn} />],
-                    ['Speed', <SpeedMeter waitSeconds={model.waitSeconds} />],
-                    ['Download', formatModelSize(model.sizeBytes)],
-                  ].map(([label, value], i) => (
-                    <div key={i} className={cn('min-w-0', i > 0 && 'relative pl-3 before:absolute before:inset-y-0.75 before:left-0 before:w-px before:bg-fg/15')}>
+                    { label: 'Accuracy', value: <AccuracyMeter errorPercent={rank.errorPercent} language={rankedIn} /> },
+                    { label: 'Speed', value: <SpeedMeter waitSeconds={model.waitSeconds} /> },
+                    { label: 'Download', value: formatModelSize(model.sizeBytes) },
+                  ].map(({ label, value }, i) => (
+                    <div key={label} className={cn('min-w-0', i > 0 && 'relative pl-3 before:absolute before:inset-y-0.75 before:left-0 before:w-px before:bg-fg/15')}>
                       <dt className="text-muted">{label}</dt>
                       <dd className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-fg tabular-nums">{value}</dd>
                     </div>

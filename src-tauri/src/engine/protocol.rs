@@ -1,6 +1,7 @@
 //! Wire protocol between the app and its transcribe.cpp worker process.
 //!
-//! Strict request/response: every [`Request`] gets exactly one [`Response`].
+//! Strict request/response: every [`Request`] but [`Request::Interrupt`] gets
+//! exactly one [`Response`].
 //! Each message is one frame: `[u32 json_len][json][u32 pcm_len][pcm bytes]`
 //! (lengths little-endian, PCM as little-endian f32). JSON, not a binary
 //! format: transcribe-cpp's serde impls round-trip NaN confidences through
@@ -40,6 +41,9 @@ pub enum Request {
     Feed,
     Finalize,
     StreamReset,
+    /// Stop the run in progress, which then answers [`Response::Interrupted`]
+    /// unless it finished first. Gets no response of its own.
+    Interrupt,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -62,6 +66,8 @@ pub enum Response {
         truncated: bool,
     },
     Ok,
+    /// A [`Request::Interrupt`] stopped the run.
+    Interrupted,
     Error(String),
     /// A run, feed or finalize failed in the compute backend (e.g. a lost
     /// GPU device). The worker answered, but its backend may be unusable.

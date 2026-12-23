@@ -33,6 +33,7 @@ const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 const calFootButton = 'h-6.5 cursor-pointer rounded-[7px] px-2 text-xs font-semibold text-fg-2 transition-colors hover:bg-surface-hover hover:text-fg'
 
 type CalendarProps = {
+  today: string
   view: Date
   onView: (view: Date) => void
   picked: string
@@ -41,11 +42,10 @@ type CalendarProps = {
   onPick: (value: string) => void
 }
 
-function Calendar({ view, onView, picked, band, onPick }: CalendarProps) {
+function Calendar({ today, view, onView, picked, band, onPick }: CalendarProps) {
   const y = view.getFullYear()
   const m = view.getMonth()
   const lead = new Date(y, m, 1).getDay()
-  const today = toIso(new Date())
   const shift = (by: number) => onView(new Date(y, m + by, 1))
   const navButton = 'grid size-7 cursor-pointer place-items-center rounded-[7px] text-fg-2 transition-colors hover:bg-surface-hover hover:text-fg'
 
@@ -143,6 +143,8 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
   const [sortAsc, setSortAsc] = useState(filterSortAsc)
   const [calField, setCalField] = useState<DateKey | null>(null)
   const [calView, setCalView] = useState(() => new Date())
+  // Read on each opening: the panel stays mounted while closed.
+  const [today, setToday] = useState(() => new Date())
   const hasActive = isFiltered(filters)
   const apps = useHistoryApps().data ?? []
 
@@ -152,6 +154,7 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
 
   const handleOpenChange = (next: boolean) => {
     if (next) {
+      setToday(new Date())
       const applied = datesOf(filters)
       setDateMode(applied.mode)
       setDates(applied.dates)
@@ -165,7 +168,7 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
   const toggleField = (key: DateKey) => {
     if (calField === key) { setCalField(null); return }
     const value = dates[key]
-    const v = value ? fromIso(value) : new Date()
+    const v = value ? fromIso(value) : today
     setCalView(new Date(v.getFullYear(), v.getMonth(), 1))
     setCalField(key)
   }
@@ -234,7 +237,7 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
             <>
               <div className="grid grid-cols-3 gap-1.5">
                 {PRESETS.map(({ label, range }) => {
-                  const { from, to } = range(new Date())
+                  const { from, to } = range(today)
                   const picked = dates.from === from && dates.to === to
                   return (
                     <button
@@ -300,6 +303,7 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
       >
         <div className="p-3">
           <Calendar
+            today={toIso(today)}
             view={calView}
             onView={setCalView}
             picked={calField ? dates[calField] : ''}

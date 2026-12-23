@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import App from "../../app/App";
-import { mirror, renderWithQuery } from "../utils";
+import { mirror, renderWithQuery, type Send } from "../utils";
 import { useAppStore } from "../../app/store/useAppStore";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -25,6 +25,8 @@ vi.mock("@tauri-apps/plugin-updater", () => ({
 }));
 
 describe("App", () => {
+  let send: Send;
+
   beforeEach(async () => {
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockImplementation((cmd: string) => {
@@ -46,14 +48,17 @@ describe("App", () => {
       // Otherwise the first-run model picker mounts over the app.
       modelChosen: true,
     });
-    await mirror();
+    send = await mirror();
   });
 
-  it("shows the dashboard, with no sign-in step", async () => {
+  it("reads the dashboard's totals again while another page is open", async () => {
+    const reads = (command: string) => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === command).length;
     renderWithQuery(<App />);
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: /dashboard/i })).toBeInTheDocument();
-    });
-    expect(screen.queryByText(/log in/i)).not.toBeInTheDocument();
+    expect(await screen.findByText("Recent dictations")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: /dictionary/i }));
+    await waitFor(() => expect(screen.queryByText("Recent dictations")).not.toBeInTheDocument());
+    const before = [reads("get_usage_stats"), reads("get_daily_words")];
+    await send({ slice: "historyTotals", rev: 1, value: 1 });
+    await waitFor(() => expect([reads("get_usage_stats"), reads("get_daily_words")]).toEqual(before.map(n => n + 1)));
   });
 });

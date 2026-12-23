@@ -1,7 +1,8 @@
 import { commands } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import { logger } from '../../shared/logger'
-import { prefetchStats, prefetchTranscripts } from '../../features/history/queries'
+import { prefetchDailyWords, prefetchStats, prefetchTranscripts } from '../../features/history/queries'
+import { prefetchCatalog, prefetchLanguages } from '../../features/models/queries'
 import type { StateCreator } from 'zustand'
 import type { AppState } from './useAppStore'
 
@@ -30,9 +31,11 @@ export const createAppSlice: StateCreator<AppState, [], [], AppSlice> = (set) =>
           set({ starting: false, startupError: message })
           return
         }
-        // Reveal the initial page with its data together, rather than moving the
-        // feed after each response. Each query handles its own error state.
-        await Promise.all([prefetchTranscripts(), prefetchStats()])
+        // Reveal each page with its data together, rather than filling it in
+        // after each response. Each query handles its own error state.
+        await Promise.all([
+          prefetchTranscripts(), prefetchStats(), prefetchDailyWords(), prefetchCatalog(), prefetchLanguages(),
+        ])
         set({ starting: false, startupError: null })
       })().finally(() => { startupInFlight = null })
       return startupInFlight

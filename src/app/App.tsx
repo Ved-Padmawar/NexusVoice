@@ -10,6 +10,7 @@ import { listenForLanguageReset } from '../features/models/queries'
 import { listenForCudaNotices, useCuda } from '../features/models/cuda'
 import { ROUTES } from './routes'
 import { useDelayedFlag } from '../shared/hooks'
+import { KeepLoaded } from './KeepLoaded'
 import { Layout } from './Layout'
 import { ErrorBoundary } from './ErrorBoundary'
 import { Dashboard } from '../features/history/Dashboard'
@@ -136,6 +137,7 @@ function App() {
 
   return (
     <BrowserRouter>
+      <KeepLoaded />
       <AppRoutes initialRoute={initialRoute} />
       {/* No fallback: nothing should flash on screen while the chunk loads. */}
       {cudaOfferOpen && (

@@ -1,4 +1,5 @@
-//! Growing-window streaming transcription with `LocalAgreement-2` confirmation.
+//! Decode path for single-shot models: a growing window confirmed with
+//! `LocalAgreement-2`.
 //!
 //! The active window is re-decoded whenever [`MIN_NEW_AUDIO_SECS`] of new audio
 //! arrives; re-decoding the same audio is what lets a later pass revise an
@@ -20,7 +21,7 @@ use crate::models::{Decoded, Pass, TimedSegment, TranscriptionEngine};
 
 const MIN_NEW_AUDIO_SECS: f64 = 1.0;
 const MAX_NEW_AUDIO_SECS: f64 = 5.0;
-/// Share of real time streaming decodes may occupy.
+/// Share of real time the decodes while recording may occupy.
 const DUTY_CYCLE: f64 = 0.5;
 /// Well under the 15 s reference default: keeps mid-recording decodes cheap on Vulkan.
 const TRIM_AFTER_SECS: f64 = 8.0;
@@ -63,10 +64,10 @@ impl FinalText {
     }
 }
 
-/// State of one recording's streaming transcription. Created when recording
-/// starts, polled by the stream worker, consumed by [`finalize`].
+/// One recording's local-agreement state. Created when recording starts,
+/// polled by the local-agreement worker, consumed by [`finalize`].
 #[derive(Default)]
-pub struct StreamingSession {
+pub struct LocalAgreementSession {
     /// Words confirmed by LocalAgreement-2, in order. Never revised.
     committed: Vec<Word>,
     committed_norm: Vec<String>,
@@ -90,7 +91,7 @@ pub struct StreamingSession {
     leading_speech: LeadingSpeech,
 }
 
-impl StreamingSession {
+impl LocalAgreementSession {
     pub fn new() -> Self {
         Self::default()
     }
@@ -136,7 +137,7 @@ impl StreamingSession {
         self.window_start = new_start;
     }
 
-    /// One streaming step over `new_audio`, the native-rate buffer from
+    /// One local-agreement step over `new_audio`, the native-rate buffer from
     /// [`Self::fed`] on, in the recording's saved `language`. Decodes
     /// synchronously — call from a blocking thread.
     pub fn poll(
@@ -148,7 +149,7 @@ impl StreamingSession {
         language: Option<&str>,
     ) {
         if let Err(e) = self.ingest(new_audio, native_rate) {
-            log::warn!("streaming pass skipped: {e}");
+            log::warn!("local-agreement pass skipped: {e}");
             self.restart_conversion();
             return;
         }
@@ -175,14 +176,20 @@ impl StreamingSession {
 
         let prompt = self.prompt();
         let started = std::time::Instant::now();
-        let segments =
-            match engine.transcribe_segments(mark, &leveled, &prompt, Pass::Streaming, language) {
-                Ok(decoded) => decoded.segments,
-                Err(e) => {
-                    log::warn!("streaming decode failed: {e}");
-                    return;
-                }
-            };
+        let segments = match engine.transcribe_segments(
+            mark,
+            &leveled,
+            &prompt,
+            Pass::Provisional,
+            language,
+        ) {
+            Ok(decoded) => decoded.segments,
+            Err(e) => {
+                // A stop on release is normal; the engine logs real failures.
+                log::debug!("local-agreement decode dropped: {e}");
+                return;
+            }
+        };
         self.last_decode_secs = started.elapsed().as_secs_f64();
         // Models return nothing for speech now and then: the last hypothesis
         // still stands.
@@ -190,7 +197,7 @@ impl StreamingSession {
             return;
         }
         log::debug!(
-            "streaming decode: {:.1}s window in {}ms, {} segments",
+            "local-agreement decode: {:.1}s window in {}ms, {} segments",
             to_secs(total_len - self.window_start, native_rate),
             started.elapsed().as_millis(),
             segments.len(),
@@ -440,11 +447,10 @@ impl StreamingSession {
 }
 
 /// Finalize a recording in the saved `language`: decode the audio the session
-/// hasn't committed yet and return the transcript. `None` (recording never
-/// streamed) decodes the whole buffer in one pass. `Err` means the audio could
-/// not be prepared.
+/// hasn't committed yet and return the transcript. No session decodes the whole
+/// buffer in one pass. `Err` means the audio could not be prepared.
 pub fn finalize(
-    session: Option<StreamingSession>,
+    session: Option<LocalAgreementSession>,
     buffer: &[f32],
     native_rate: u32,
     engine: &TranscriptionEngine,

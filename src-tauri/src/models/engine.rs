@@ -27,7 +27,8 @@ const WARMUP_SAMPLES: usize = 32_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pass {
-    Streaming,
+    /// Local agreement, while recording.
+    Provisional,
     Final,
 }
 
@@ -156,7 +157,8 @@ impl TranscriptionEngine {
         self.supervisor.backend()
     }
 
-    /// Whether the loaded model can drive its own streaming session.
+    /// Whether the loaded model can drive its own streaming session. Alone
+    /// picks the decode path.
     pub fn supports_streaming(&self) -> bool {
         self.supports_streaming
     }
@@ -182,6 +184,17 @@ impl TranscriptionEngine {
         self.supervisor.cancel_mark()
     }
 
+    /// A mark for a decode while recording, which [`Self::interrupt`] may stop too.
+    pub fn provisional_mark(&self) -> CancelMark {
+        self.supervisor.provisional_mark()
+    }
+
+    /// Stop the provisional decode in progress and any marked before now,
+    /// keeping the model loaded.
+    pub fn interrupt(&self) {
+        self.supervisor.interrupt();
+    }
+
     /// Stop the decode in progress and any marked before now. The next
     /// decode reloads the model in a fresh worker.
     pub fn cancel(&self) {
@@ -195,7 +208,7 @@ impl TranscriptionEngine {
                 initial_prompt: (!prompt.is_empty()).then(|| prompt.to_string()),
                 temperature: Some(TEMPERATURE),
                 temperature_inc: Some(match pass {
-                    Pass::Streaming => TEMPERATURE_INC_OFF,
+                    Pass::Provisional => TEMPERATURE_INC_OFF,
                     Pass::Final => TEMPERATURE_INC,
                 }),
                 compression_ratio_thold: Some(COMPRESSION_RATIO_THOLD),

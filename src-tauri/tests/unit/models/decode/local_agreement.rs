@@ -1,6 +1,6 @@
 use super::{
     common_prefix_len, from_ms, last_covered_pause, lead_speech_offset, normalize_word,
-    trailing_overlap, LeadingSpeech, StreamingSession, VAD_PAD_FRAMES,
+    trailing_overlap, LeadingSpeech, LocalAgreementSession, VAD_PAD_FRAMES,
 };
 use crate::models::transcript::{TimedSegment, Word};
 use crate::models::vad::{self, tests::voiced};
@@ -84,7 +84,7 @@ fn normalize_strips_everything_but_alphanumerics() {
 fn prompt_is_empty_while_the_window_still_covers_everything_committed() {
     // Prompting with text the window covers makes the model treat it as said
     // and emit only the continuation, silently shortening the hypothesis.
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.set_committed(&["one", "two", "three"]);
     session.hyp_committed = 3;
 
@@ -93,7 +93,7 @@ fn prompt_is_empty_while_the_window_still_covers_everything_committed() {
 
 #[test]
 fn prompt_is_the_committed_text_that_scrolled_out_of_the_window() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.set_committed(&["one", "two", "three", "four"]);
     session.hyp_committed = 1;
 
@@ -104,7 +104,7 @@ fn prompt_is_the_committed_text_that_scrolled_out_of_the_window() {
 fn prompt_keeps_only_the_last_words() {
     let words: Vec<String> = (0..40).map(|i| i.to_string()).collect();
     let refs: Vec<&str> = words.iter().map(String::as_str).collect();
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.set_committed(&refs);
 
     let tail = session.prompt();
@@ -244,7 +244,7 @@ fn hypothesis(texts: &[&str], end_ms: i64) -> Vec<TimedSegment> {
 #[test]
 fn nothing_is_committed_from_a_single_hypothesis() {
     // LocalAgreement-2 needs two decodes to agree before anything is confirmed.
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.segments = hypothesis(&[" hello", " world"], 800);
     session.absorb();
 
@@ -254,7 +254,7 @@ fn nothing_is_committed_from_a_single_hypothesis() {
 
 #[test]
 fn agreeing_hypotheses_commit_their_shared_prefix() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.segments = hypothesis(&[" the", " quick", " brown"], 1200);
     session.absorb();
 
@@ -268,7 +268,7 @@ fn agreeing_hypotheses_commit_their_shared_prefix() {
 
 #[test]
 fn committed_text_survives_a_disagreeing_decode() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.segments = hypothesis(&[" one", " two"], 800);
     session.absorb();
     session.segments = hypothesis(&[" one", " two"], 800);
@@ -289,7 +289,7 @@ fn committed_text_survives_a_disagreeing_decode() {
 
 #[test]
 fn commits_accumulate_across_successive_agreements() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     for texts in [
         &[" alpha"][..],
         &[" alpha", " beta"][..],
@@ -308,7 +308,7 @@ fn commits_accumulate_across_successive_agreements() {
 
 #[test]
 fn punctuation_attaches_to_the_committed_word() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.segments = hypothesis(&[" hello", ",", " world"], 1200);
     session.absorb();
     session.segments = hypothesis(&[" hello", ",", " world"], 1200);
@@ -319,7 +319,7 @@ fn punctuation_attaches_to_the_committed_word() {
 
 #[test]
 fn trim_cuts_at_a_committed_segment_boundary_without_touching_text() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let native_rate = 16_000;
     session.segments = vec![
         TimedSegment {
@@ -346,7 +346,7 @@ fn trim_cuts_at_a_committed_segment_boundary_without_touching_text() {
 
 #[test]
 fn trim_is_a_noop_when_no_segment_is_fully_committed() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let native_rate = 16_000;
     session.segments = vec![
         TimedSegment {
@@ -367,7 +367,7 @@ fn trim_is_a_noop_when_no_segment_is_fully_committed() {
 
 #[test]
 fn committing_continues_across_a_trim() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let native_rate = 16_000;
 
     // Two identical decodes commit the whole hypothesis.
@@ -414,8 +414,8 @@ fn window_with_a_pause() -> Vec<f32> {
 }
 
 /// A session holding `window_with_a_pause` whose hypothesis carries no times.
-fn untimed_session() -> StreamingSession {
-    let mut session = StreamingSession::new();
+fn untimed_session() -> LocalAgreementSession {
+    let mut session = LocalAgreementSession::new();
     session.window_16k = window_with_a_pause();
     session.fed = session.window_16k.len();
     session.segments = vec![TimedSegment {
@@ -549,13 +549,13 @@ fn a_long_untimed_window_is_cut_at_a_pause() {
 }
 
 // ── would_decode ───────────────────────────────────────────────────────
-// The stream worker calls this before copying the window. If it never returns
-// true, streaming silently stops producing partials; if it always does, every
+// The worker calls this before copying the window. If it never returns true,
+// local agreement silently stops producing partials; if it always does, every
 // poll pays for a full re-decode.
 
 #[test]
 fn would_decode_is_false_before_enough_new_audio_arrives() {
-    let session = StreamingSession::new();
+    let session = LocalAgreementSession::new();
     let rate = 16_000usize;
     let hz = 16_000u32;
     // 0.5 s — under MIN_NEW_AUDIO_SECS.
@@ -564,7 +564,7 @@ fn would_decode_is_false_before_enough_new_audio_arrives() {
 
 #[test]
 fn would_decode_is_true_once_a_second_of_new_audio_arrives() {
-    let session = StreamingSession::new();
+    let session = LocalAgreementSession::new();
     let rate = 16_000usize;
     let hz = 16_000u32;
     assert!(session.would_decode(rate, hz));
@@ -573,7 +573,7 @@ fn would_decode_is_true_once_a_second_of_new_audio_arrives() {
 
 #[test]
 fn would_decode_measures_from_the_last_decode_not_the_buffer_start() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let rate = 16_000usize;
     let hz = 16_000u32;
     // Already decoded 10 s.
@@ -589,7 +589,7 @@ fn would_decode_measures_from_the_last_decode_not_the_buffer_start() {
 fn would_decode_measures_from_the_window_start_after_a_trim() {
     // A trim advances window_start past decoded_len; the new audio is whatever
     // follows the later of the two, or a trim would trigger a decode for free.
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let rate = 16_000usize;
     let hz = 16_000u32;
     session.decoded_len = rate * 4;
@@ -602,7 +602,7 @@ fn would_decode_measures_from_the_window_start_after_a_trim() {
 #[test]
 fn would_decode_is_false_before_the_sample_rate_is_known() {
     // Rate 0 would divide by zero; the worker must just wait.
-    assert!(!StreamingSession::new().would_decode(48_000, 0));
+    assert!(!LocalAgreementSession::new().would_decode(48_000, 0));
 }
 
 // ── partial ────────────────────────────────────────────────────────────
@@ -611,7 +611,7 @@ fn would_decode_is_false_before_the_sample_rate_is_known() {
 #[test]
 fn partial_reports_an_undecided_hypothesis_as_entirely_tentative() {
     // One decode commits nothing, so the pill shows it all as provisional.
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.segments = hypothesis(&[" hello", " world"], 800);
     session.absorb();
 
@@ -622,7 +622,7 @@ fn partial_reports_an_undecided_hypothesis_as_entirely_tentative() {
 
 #[test]
 fn partial_splits_confirmed_text_from_the_revisable_tail() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.segments = hypothesis(&[" the", " quick", " brown"], 1200);
     session.absorb();
     session.segments = hypothesis(&[" the", " quick", " brownish", " fox"], 1600);
@@ -638,7 +638,7 @@ fn partial_splits_confirmed_text_from_the_revisable_tail() {
 
 #[test]
 fn partial_has_no_tentative_tail_when_the_whole_hypothesis_is_committed() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     for _ in 0..2 {
         session.segments = hypothesis(&[" one", " two"], 800);
         session.absorb();
@@ -655,7 +655,7 @@ fn partial_has_no_tentative_tail_when_the_whole_hypothesis_is_committed() {
 fn trim_refuses_a_cut_that_would_leave_too_little_audio() {
     // Decoders need at least MIN_WINDOW_SECS behind them; a cut this close to
     // the end of the buffer must be declined rather than starving the decode.
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let native_rate = 16_000;
     session.segments = vec![
         TimedSegment {
@@ -682,7 +682,7 @@ fn trim_refuses_a_cut_that_would_leave_too_little_audio() {
 
 #[test]
 fn a_fast_decode_leaves_the_gate_at_the_floor() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.last_decode_secs = 0.2;
 
     assert!((session.decode_gate_secs() - 1.0).abs() < f64::EPSILON);
@@ -690,7 +690,7 @@ fn a_fast_decode_leaves_the_gate_at_the_floor() {
 
 #[test]
 fn a_slow_decode_widens_the_gate_to_hold_the_duty_cycle() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.last_decode_secs = 1.5;
 
     // 1.5 s of decode per 3.0 s of audio is the 50% the pipeline is allowed.
@@ -699,7 +699,7 @@ fn a_slow_decode_widens_the_gate_to_hold_the_duty_cycle() {
 
 #[test]
 fn the_gate_is_capped_so_a_very_slow_model_still_refreshes() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.last_decode_secs = 30.0;
 
     assert!((session.decode_gate_secs() - 5.0).abs() < f64::EPSILON);
@@ -710,7 +710,7 @@ fn the_gate_is_capped_so_a_very_slow_model_still_refreshes() {
 
 #[test]
 fn ingest_converts_each_piece_once_and_counts_it_as_fed() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let rate = 48_000;
     session.ingest(&vec![0.1; rate as usize], rate).unwrap();
     session.ingest(&vec![0.1; rate as usize], rate).unwrap();
@@ -726,7 +726,7 @@ fn ingest_converts_each_piece_once_and_counts_it_as_fed() {
 
 #[test]
 fn advancing_the_window_drops_the_matching_16k_audio() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let rate = 48_000;
     session.ingest(&vec![0.1; 4 * rate as usize], rate).unwrap();
     let before = session.window_16k.len();
@@ -739,7 +739,7 @@ fn advancing_the_window_drops_the_matching_16k_audio() {
 
 #[test]
 fn a_failed_conversion_restarts_from_the_window_start() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     let rate = 16_000;
     session.ingest(&vec![0.1; 3 * rate as usize], rate).unwrap();
     session.advance_window(rate as usize, rate);
@@ -781,7 +781,7 @@ fn incremental_earshot_matches_a_fresh_scan_at_every_speech_onset() {
 
 #[test]
 fn conversion_restart_resets_the_incremental_vad_timeline() {
-    let mut session = StreamingSession::new();
+    let mut session = LocalAgreementSession::new();
     session.ingest(&vec![0.0; 16_000], 16_000).unwrap();
     assert_eq!(session.leading_speech.scan(&session.window_16k), None);
     assert!(session.leading_speech.scanned > 0);

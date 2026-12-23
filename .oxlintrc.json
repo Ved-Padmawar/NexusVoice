@@ -1,0 +1,51 @@
+{
+  "plugins": ["eslint", "typescript", "react", "oxc"],
+  "categories": { "correctness": "error" },
+  "env": { "browser": true, "es2020": true },
+  "ignorePatterns": ["dist", ".cargo-target", "src-tauri", "docs", "src/shared/bindings.ts"],
+  "rules": {
+    "no-case-declarations": "error",
+    "no-empty": "error",
+    "no-fallthrough": "error",
+    "no-prototype-builtins": "error",
+    "no-regex-spaces": "error",
+    "no-unexpected-multiline": "error",
+    "no-useless-assignment": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "prefer-rest-params": "error",
+    "prefer-spread": "error",
+    "preserve-caught-error": "error",
+    "no-array-constructor": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-unnecessary-type-constraint": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/incompatible-library": "warn",
+    "react/unsupported-syntax": "warn",
+    "react/only-export-components": ["error", { "allowConstantExport": true }]
+  },
+  "overrides": [
+    {
+      // Rust pushes its state; nothing in a window edits or re-reads it by hand.
+      "files": ["src/**/*.{ts,tsx}"],
+      "excludeFiles": ["src/__tests__/**"],
+      "rules": {
+        "no-restricted-properties": ["error",
+          { "property": "setQueryData", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
+          { "property": "setQueriesData", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
+          { "property": "invalidateQueries", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
+          { "property": "refetchQueries", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
+          { "property": "cancelQueries", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
+          { "property": "resetQueries", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
+          { "property": "removeQueries", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." }
+        ]
+      }
+    }
+  ]
+}

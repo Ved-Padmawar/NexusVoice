@@ -10,8 +10,8 @@ use std::thread;
 
 use log::{LevelFilter, Log, Metadata, Record};
 use transcribe_cpp::{
-    Backend, BackendMask, DeviceType, ErrorKind, Model, ModelOptions, RunOptions, Session,
-    SessionOptions, Stream, StreamOptions, StreamText,
+    Backend, BackendMask, CancelToken, DeviceType, Error, ErrorKind, Model, ModelOptions,
+    RunOptions, Session, SessionOptions, Stream, StreamOptions, StreamText,
 };
 
 use super::protocol::{read_message, write_message, LoadedInfo, Request, Response};
@@ -48,10 +48,12 @@ pub fn run() -> i32 {
     };
     init_logger();
 
+    let interrupt = CancelToken::new();
     let (requests_tx, requests) = mpsc::channel();
+    let reader_interrupt = interrupt.clone();
     if let Err(e) = thread::Builder::new()
         .name("transcribe-worker-in".into())
-        .spawn(move || read_requests(&requests_tx))
+        .spawn(move || read_requests(&requests_tx, &reader_interrupt))
     {
         log::error!("failed to start the request reader: {e}");
         return 2;
@@ -70,7 +72,8 @@ pub fn run() -> i32 {
                 // Free any previous model first to avoid holding two at once.
                 loaded = None;
                 match load(&path, backend) {
-                    Ok((session, info)) => {
+                    Ok((mut session, info)) => {
+                        session.set_cancel_token(&interrupt);
                         loaded = Some(session);
                         Response::Loaded(info)
                     }
@@ -84,6 +87,7 @@ pub fn run() -> i32 {
                         transcript,
                         truncated: session.was_truncated(),
                     },
+                    Err(Error::Aborted { .. }) => Response::Interrupted,
                     // Stopped early: keep the text before it.
                     Err(e) => match e.partial() {
                         Some(partial) => {
@@ -113,6 +117,8 @@ pub fn run() -> i32 {
             Request::Feed | Request::Finalize | Request::StreamReset => {
                 Response::Error("no active stream".to_string())
             }
+            // The reader acts on it; it never gets this far.
+            Request::Interrupt => continue,
         };
         if let Err(e) = write_message(&mut output, &response, None) {
             log::error!("protocol write failed: {e}");
@@ -163,11 +169,17 @@ fn init_backends() -> Result<(), String> {
 /// Forwards requests to the main loop, and ends the process when the parent
 /// closes stdin. `_exit` skips C++ static destructors, so a live model can't
 /// trip ggml's teardown asserts.
-fn read_requests(requests: &mpsc::Sender<Incoming>) -> ! {
+///
+/// An interrupt is handled here, as the main loop is busy with the run it
+/// stops. One that arrives after its run is dropped by the next request, which
+/// the parent sends only once it has the run's answer.
+fn read_requests(requests: &mpsc::Sender<Incoming>, interrupt: &CancelToken) -> ! {
     let mut input = BufReader::new(io::stdin().lock());
     loop {
         match read_message::<Request>(&mut input) {
+            Ok(Some((Request::Interrupt, _))) => interrupt.cancel(),
             Ok(Some((request, pcm))) => {
+                interrupt.reset();
                 if requests.send(Incoming { request, pcm }).is_err() {
                     exit_now(1);
                 }

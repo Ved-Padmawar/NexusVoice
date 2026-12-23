@@ -42,7 +42,8 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
 
   // A saved mic that is unplugged, or is the OS default, shows as Default.
   const saved = devices.find(d => d.id === savedId && !d.isDefault)?.id ?? DEFAULT_VALUE
-  const selected = pending ? pending.value : saved
+  // Until the devices are listed, the saved one has no name to show.
+  const selected = devicesQuery.isPending ? null : pending ? pending.value : saved
 
   useEffect(() => {
     if (devicesQuery.error) listFailed(devicesQuery.error)
@@ -84,6 +85,7 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
             options={options}
             onChange={(v) => { if (v !== selected) choose(v) }}
             aria-label="Microphone"
+            placeholder=""
             disabled={devicesQuery.isPending}
           />
         </div>

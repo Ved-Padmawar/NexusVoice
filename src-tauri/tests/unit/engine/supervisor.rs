@@ -15,13 +15,25 @@ fn deadlines_scale_with_the_audio_above_a_floor() {
 
     assert_eq!(ms_to_samples(1500), 24_000);
     assert_eq!(ms_to_samples(-5), 0);
-}
 
-#[test]
-fn a_cpu_deadline_is_never_stricter_than_a_gpu_one() {
-    let (gpu, cpu) = (Deadlines::for_device(true), Deadlines::for_device(false));
+    // A CPU deadline is never stricter than a GPU one.
     for secs in [0, 1, 5, 30, 120, 600] {
         assert!(cpu.audio(secs * 16_000) >= gpu.audio(secs * 16_000));
         assert!(cpu.run(secs * 16_000) >= gpu.run(secs * 16_000));
     }
+}
+
+#[test]
+fn an_interrupt_stops_a_provisional_pass_but_never_the_final_one() {
+    let shared = Shared::default();
+    let (provisional, last) = (shared.provisional_mark(), shared.mark());
+
+    shared.interrupt();
+    assert!(shared.interrupted_since(provisional));
+    assert!(!shared.interrupted_since(last));
+    assert!(!shared.cancelled_since(provisional), "the worker lives on");
+    assert!(!shared.interrupted_since(shared.provisional_mark()));
+
+    shared.cancel();
+    assert!(shared.cancelled_since(provisional) && shared.cancelled_since(last));
 }

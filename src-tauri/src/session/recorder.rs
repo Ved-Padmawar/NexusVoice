@@ -1,5 +1,5 @@
-//! The recording lifecycle: arm the microphone, run the live decoders, and on
-//! stop hand the captured audio to finalize.
+//! The recording lifecycle: arm the microphone, run the decoders while
+//! the user speaks, and on stop hand the captured audio to finalize.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -15,12 +15,12 @@ use crate::bridge::events::{TranscriptionComplete, TranscriptionError, Transcrip
 use crate::jobs::Jobs;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::cache::{EngineCache, EngineLease};
-use crate::models::decode::StreamingSession;
+use crate::models::decode::LocalAgreementSession;
 use crate::platform::focus::FocusTarget;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
-use super::finalize::{self, Recording};
+use super::finalize::{self, Audio, Recording};
 use super::workers::{self, Capture, Generation};
 
 /// The post-roll alone is 0.2 s, so this only drops a tap.
@@ -437,7 +437,7 @@ impl Recorder {
             let rate = *lock_recovering(&self.capture.sample_rate) as usize;
             lock_recovering(&self.capture.audio).reset(rate);
         }
-        *lock_recovering(&self.capture.session) = Some(StreamingSession::new());
+        *lock_recovering(&self.capture.session) = Some(LocalAgreementSession::new());
         *lock_recovering(&self.capture.streamed) = None;
         // The hotkey press is the moment the focused app means anything.
         *lock_recovering(&self.focus) = focus;
@@ -625,10 +625,15 @@ impl Recorder {
         tauri::async_runtime::spawn_blocking(move || mic.disarm_after_post_roll())
             .await
             .ok();
+        // Finalize decodes this audio again anyway. Not stopped before the
+        // post-roll: a pass that ends within it costs nothing and settles words.
+        if let Some(engine) = app.state::<EngineCache>().loaded() {
+            engine.interrupt();
+        }
         self.wait_for_stream_done().await;
 
         // Session first, audio buffer second: the lock order the workers use.
-        // Taking the session waits out any in-flight stream decode.
+        // Taking the session waits for an interrupted decode to stop.
         let session = lock_recovering(&self.capture.session).take();
         let streamed = lock_recovering(&self.capture.streamed).take();
         let samples = lock_recovering(&self.capture.audio).take();
@@ -667,6 +672,13 @@ impl Recorder {
             Ok(engine) => engine,
             Err(e) => {
                 log::error!("engine load failed: {e}");
+                let focus = lock_recovering(&self.focus).take();
+                let audio = Audio {
+                    samples,
+                    sample_rate,
+                    duration_seconds,
+                };
+                finalize::keep_untranscribed(app, audio, focus).await;
                 self.reset();
                 let _ = TranscriptionError(e).emit(app);
                 return;
@@ -687,9 +699,11 @@ impl Recorder {
                 lease,
                 session,
                 streamed,
-                samples,
-                sample_rate,
-                duration_seconds,
+                audio: Audio {
+                    samples,
+                    sample_rate,
+                    duration_seconds,
+                },
                 focus,
             },
         )
@@ -697,7 +711,7 @@ impl Recorder {
         self.reset();
     }
 
-    /// The streaming-native worker writes its transcript only after capture
+    /// The native-stream worker writes its transcript only after capture
     /// stops, so reading it straight away would lose the tail. The engine's
     /// deadlines bound how long it can take.
     async fn wait_for_stream_done(&self) {
@@ -724,7 +738,7 @@ fn load_engine(app: &AppHandle) {
             .get_or_load(&app.state::<Settings>())
             .await
         {
-            log::debug!("engine not available for streaming: {e}");
+            log::debug!("engine not available while recording: {e}");
         }
     });
 }

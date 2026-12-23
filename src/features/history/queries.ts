@@ -122,7 +122,16 @@ export function useHistoryApps() {
 
 export type DayWords = { day: Date; words: number }
 
+/** How many days the Dashboard's chart covers. */
+export const WAVE_DAYS = 60
+
 const localDay = (now = new Date()) => ({ date: localDateKey(now), utcOffset: -now.getTimezoneOffset() })
+
+const dailyWordsOptions = (days: number, { date, utcOffset }: ReturnType<typeof localDay>, rev: number) => ({
+  ...AT_REVISION,
+  queryKey: queryKeys.dailyWords(days, date, utcOffset, rev),
+  queryFn: () => commands.getDailyWords(days, utcOffset, date),
+})
 
 /** Today's date and UTC offset, refreshed at local midnight and when the
  *  window regains focus (a tray window can stay open across days). */
@@ -150,17 +159,15 @@ function useLocalDay() {
 /** Words per local day, oldest first, one entry per day: days with no
  *  dictation (which the backend omits) count zero. */
 export function useDailyWords(days: number) {
-  const { date, utcOffset } = useLocalDay()
+  const today = useLocalDay()
   return useQuery({
-    ...AT_REVISION,
-    queryKey: queryKeys.dailyWords(days, date, utcOffset, useRevision('historyTotals')),
+    ...dailyWordsOptions(days, today, useRevision('historyTotals')),
     placeholderData: keepPreviousData,
-    queryFn: () => commands.getDailyWords(days, utcOffset, date),
     select: (rows): DayWords[] => {
       const byDay = new Map(rows.map(r => [r.day, r.words]))
-      const [year, month, today] = date.split('-').map(Number)
+      const [year, month, date] = today.date.split('-').map(Number)
       return Array.from({ length: days }, (_, i) => {
-        const day = new Date(year, month - 1, today - (days - 1 - i))
+        const day = new Date(year, month - 1, date - (days - 1 - i))
         return { day, words: byDay.get(localDateKey(day)) ?? 0 }
       })
     },
@@ -187,3 +194,5 @@ export const setPinned = (id: number, pinned: boolean) => commands.setTranscript
 export const prefetchTranscripts = () => queryClient.infiniteQuery(feedOptions('', NO_FILTERS, revisionOf('history'))).catch(() => {})
 
 export const prefetchStats = () => queryClient.query(statsOptions(revisionOf('historyTotals'))).catch(() => {})
+
+export const prefetchDailyWords = () => queryClient.query(dailyWordsOptions(WAVE_DAYS, localDay(), revisionOf('historyTotals'))).catch(() => {})

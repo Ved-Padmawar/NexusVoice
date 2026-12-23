@@ -4,6 +4,7 @@ import { formatModelSize, isStreaming, pickRole, type CatalogModel, type ModelId
 import { toast } from 'sonner'
 import { extractErrorMessage } from '../../shared/errors'
 import { Button } from '../../shared/ui/Button'
+import { SectionState } from '../../shared/ui/SectionState'
 import { SubTabs } from '../../shared/ui/SubTabs'
 import { ModelCard } from '../models/ModelCard'
 import { ModelManagerModal } from '../models/ModelManagerModal'
@@ -25,7 +26,8 @@ export function VoiceTab() {
   const [managerOpen, setManagerOpen] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
 
-  const catalog = useCatalog().data ?? NO_MODELS
+  const catalogQuery = useCatalog()
+  const catalog = catalogQuery.data ?? NO_MODELS
   const onDisk = useDownloadedModels()
   const selected = useActiveModelId()
   const { picks, models: ranked } = useRanking()
@@ -86,25 +88,27 @@ export function VoiceTab() {
       {/* Room for the in-use card's outline and the last row; the scrollbar sits
           in the page's right gutter instead of over the cards. */}
       <div className="tab-scroll @container mt-4 -mr-3.5 min-h-0 flex-1 overflow-y-auto overscroll-none pt-0.5 pr-1 pb-8 scrollbar-gutter-stable">
-        {shown.length === 0 && (
-          <p className="py-16 text-center text-sm text-muted">No models here yet.</p>
-        )}
-        <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-3">
-          {shown.map((model) => (
-            <ModelCard
-              key={model.id}
-              model={model}
-              loaded={loadedVariant === model.id}
-              waiting={loadedVariant === model.id && modelKept}
-              installed={onDiskVariants.has(model.id)}
-              role={pickRole(picks, model.id)}
-              errorPercent={errorById.get(model.id)}
-              language={rankedIn}
-              disabled={modelSaving}
-              onUse={handleUseModel}
-            />
-          ))}
-        </div>
+        <SectionState status={catalogQuery.status} error={catalogQuery.error?.message} onRetry={catalogQuery.refetch} skeleton={null}>
+          {shown.length === 0 && (
+            <p className="py-16 text-center text-sm text-muted">No models here yet.</p>
+          )}
+          <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-3">
+            {shown.map((model) => (
+              <ModelCard
+                key={model.id}
+                model={model}
+                loaded={loadedVariant === model.id}
+                waiting={loadedVariant === model.id && modelKept}
+                installed={onDiskVariants.has(model.id)}
+                role={pickRole(picks, model.id)}
+                errorPercent={errorById.get(model.id)}
+                language={rankedIn}
+                disabled={modelSaving}
+                onUse={handleUseModel}
+              />
+            ))}
+          </div>
+        </SectionState>
       </div>
 
       <ModelManagerModal open={managerOpen} onClose={() => setManagerOpen(false)} />

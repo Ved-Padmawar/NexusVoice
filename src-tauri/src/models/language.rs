@@ -1,7 +1,7 @@
 //! Dictation language for the picker.
 //!
-//! Auto-detect re-runs per decode, so on the streaming path one utterance can
-//! be labelled differently across chunks — a sentence that mixes languages.
+//! Auto-detect re-runs per decode, so under local agreement one utterance can
+//! be labelled differently between decodes — a sentence that mixes languages.
 //! [`AUTO`] is therefore offered but is not the default.
 
 use serde::Serialize;

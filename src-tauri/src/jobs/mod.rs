@@ -360,7 +360,11 @@ pub fn retranscribe(app: &AppHandle, entry: &Transcript, model: &'static ModelEn
         Job {
             transcript_id: entry.id,
             kind: JobKind::Retranscribe,
-            label: entry.content.chars().take(LABEL_CHARS).collect(),
+            label: if entry.content.is_empty() {
+                "Untranscribed dictation".to_string()
+            } else {
+                entry.content.chars().take(LABEL_CHARS).collect()
+            },
             model,
             language: app.state::<Settings>().language(),
         },
@@ -562,7 +566,8 @@ async fn save(app: &AppHandle, job: &Job, text: &str, model_id: &str) -> Result<
         .ok_or_else(deleted)?
         .has_audio;
     Ok(Done {
-        previous: (job.kind == JobKind::Retranscribe).then_some(Previous {
+        // A dictation kept as audio only has no text to go back to.
+        previous: (job.kind == JobKind::Retranscribe && !old_text.is_empty()).then_some(Previous {
             text: old_text,
             model: old_model,
         }),
