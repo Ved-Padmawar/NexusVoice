@@ -19,6 +19,10 @@ impl ApiError {
             message: message.into(),
         }
     }
+
+    pub fn into_message(self) -> String {
+        self.message
+    }
 }
 
 impl From<DbUnavailable> for ApiError {

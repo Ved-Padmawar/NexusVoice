@@ -1,6 +1,6 @@
 [package]
 name = "nexusvoice"
-version = "1.25.0"
+version = "1.25.1"
 edition = "2021"
 
 [features]
@@ -27,7 +27,7 @@ log = "0.4"
 opener = { version = "0.9", features = ["reveal"] }
 strsim = "0.11"
 sqlx = { version = "0.9", features = ["sqlite", "runtime-tokio", "chrono", "migrate"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -73,12 +73,14 @@ keyring-core = "1"
 enigo = "0.6"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Graphics_Dxgi", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Security", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Graphics_Dxgi", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Security", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
 # GPU backends are dlopen'd at runtime, so one binary serves every accelerator.
 # The Vulkan module is built only under the `gpu` feature (release builds), which
 # needs the Vulkan SDK present; without it the CPU variants still ship.
 transcribe-cpp = { version = "0.6", features = ["dynamic-backends"] }
 windows-native-keyring-store = "1"
+# The user's PATH, for `nexusvoice` in a terminal.
+windows-registry = "0.101"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 metal = "0.33"

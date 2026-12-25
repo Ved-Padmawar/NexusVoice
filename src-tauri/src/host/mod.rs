@@ -18,7 +18,7 @@ use specta::Type;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::jobs::Jobs;
@@ -38,6 +38,8 @@ const PORT: u16 = 7870;
 const KEY_BYTES: usize = 32;
 /// How often the address shown is checked against the network.
 const ADDRESS_POLL: Duration = Duration::from_secs(10);
+/// How many events a slow terminal can fall behind.
+const ACTIVITY_KEPT: usize = 64;
 
 const FAILED: &str = "Transcription failed unexpectedly. Please try again.";
 
@@ -79,6 +81,8 @@ pub struct Host {
     turn: tokio::sync::Mutex<()>,
     /// Counts the recordings made on this PC, which go first.
     recordings: AtomicU64,
+    /// What other devices do, for a terminal that watches.
+    activity: broadcast::Sender<String>,
 }
 
 impl Host {
@@ -88,7 +92,17 @@ impl Host {
             serving: Mutex::default(),
             turn: tokio::sync::Mutex::default(),
             recordings: AtomicU64::new(0),
+            activity: broadcast::Sender::new(ACTIVITY_KEPT),
         }
+    }
+
+    /// Whether other devices can connect, with the revision it last changed at.
+    pub fn status(&self) -> (HostStatus, u64) {
+        self.status.read_at(HostStatus::clone)
+    }
+
+    pub fn activity(&self) -> broadcast::Receiver<String> {
+        self.activity.subscribe()
     }
 
     /// Open or close the endpoint, as the settings say.
@@ -218,6 +232,9 @@ trait Transcriber: Clone + Send + Sync + 'static {
 
     fn snapshot(&self) -> ServerState;
 
+    /// Tell the user what a device did.
+    fn report(&self, event: String);
+
     /// Blocks. Errors are fit to show.
     fn change_model(&self, id: &str, action: ModelAction) -> Result<(), String>;
 
@@ -236,15 +253,14 @@ impl Transcriber for AppHandle {
     }
 
     fn snapshot(&self) -> ServerState {
-        let library = self.state::<ModelLibrary>();
-        let (models, downloads) = library.status();
-        ServerState {
-            selected: library
-                .usable(&self.state::<Settings>())
-                .map(|entry| entry.id.clone()),
-            models,
-            downloads,
-        }
+        self.state::<ModelLibrary>()
+            .state(&self.state::<Settings>())
+    }
+
+    fn report(&self, event: String) {
+        log::info!("{event}");
+        // Nobody may be watching.
+        let _ = self.state::<Host>().activity.send(event);
     }
 
     fn change_model(&self, id: &str, action: ModelAction) -> Result<(), String> {

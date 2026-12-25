@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "resources": {
+      "windows/nexusvoice.cmd": "bin/nexusvoice.cmd"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/path.nsh"
+      },
+      "wix": {
+        "fragmentPaths": ["windows/path.wxs"],
+        "componentRefs": ["PathEntry"]
+      }
+    }
+  }
+}

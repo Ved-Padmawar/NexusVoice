@@ -4,6 +4,7 @@ mod bindings;
 
 use tauri::Manager;
 
+use crate::cli;
 use crate::data::Database;
 use crate::host::Host;
 use crate::jobs::Jobs;
@@ -78,7 +79,7 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-pub fn run() {
+pub fn run(context: tauri::Context) {
     // Debug only: log panics before the default hook prints them.
     #[cfg(debug_assertions)]
     {
@@ -121,7 +122,7 @@ pub fn run() {
             pill::window::spawn_keep_on_top(app.handle().clone());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
@@ -184,9 +185,7 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Now, so the first transcription is instant; recording start retries.
     Server::follow_settings(app.handle());
     Host::follow_settings(app.handle());
-    if remote::started_to_serve() {
-        remote::serve(app.handle());
-    }
+    cli::answer::listen(app.handle());
     crate::models::idle::spawn_watcher(app.handle().clone());
     Ok(())
 }

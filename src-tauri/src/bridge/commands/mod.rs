@@ -7,7 +7,7 @@
 mod cuda;
 mod data;
 pub(crate) mod dto;
-mod error;
+pub mod error;
 mod hotkey;
 mod injection;
 mod llm;

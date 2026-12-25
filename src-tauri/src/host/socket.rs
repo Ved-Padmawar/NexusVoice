@@ -76,12 +76,16 @@ async fn connect<T: Transcriber>(
     upgrade
         .max_message_size(MAX_MESSAGE_BYTES)
         .on_upgrade(move |socket| async move {
-            log::info!("a device connected");
+            endpoint
+                .transcriber
+                .report("A device connected".to_string());
             endpoint
                 .stop
                 .run_until_cancelled(serve(socket, endpoint.transcriber.clone()))
                 .await;
-            log::info!("a device disconnected");
+            endpoint
+                .transcriber
+                .report("A device disconnected".to_string());
         })
 }
 
@@ -320,8 +324,8 @@ async fn transcribe(
     };
     let heard = Arc::clone(&audio);
     let answer = transcriber.transcribe(audio, language, on_partial).await;
-    log::info!(
-        "dictation {id}: {:.1} s of audio, {} {} ms after it ended",
+    transcriber.report(format!(
+        "Dictation: {:.1} s of audio, {} {} ms after it ended",
         heard.duration().as_secs_f32(),
         match &answer {
             None => "cancelled",
@@ -329,7 +333,7 @@ async fn transcribe(
             Some(Err(_)) => "failed",
         },
         heard.since_end().as_millis(),
-    );
+    ));
     let answer = match answer {
         None => return,
         Some(Ok(Outcome {

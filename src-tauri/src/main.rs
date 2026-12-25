@@ -3,6 +3,7 @@
 mod app;
 mod audio;
 mod bridge;
+mod cli;
 mod data;
 mod engine;
 mod host;
@@ -22,6 +23,10 @@ fn main() {
     if engine::is_worker_invocation() {
         std::process::exit(engine::run_worker());
     }
+    let context = tauri::generate_context!();
+    if let Some(code) = cli::run(&context.config().identifier) {
+        std::process::exit(code);
+    }
     engine::record_launched_exe();
-    app::run();
+    app::run(context);
 }

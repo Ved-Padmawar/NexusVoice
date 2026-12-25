@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::bridge::events::ModelDownloadCancelled;
 use crate::mirror::{self, Committed, Patch, Slice, Store};
-use crate::server::announce_language;
+use crate::server::{announce_language, protocol::ServerState};
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
@@ -312,12 +312,13 @@ impl ModelLibrary {
         })
     }
 
-    /// The models on disk, and the downloads.
-    pub fn status(&self) -> (Vec<DownloadedModel>, Vec<Download>) {
-        (
-            self.on_disk.read(|on_disk| on_disk.0.clone()),
-            self.downloads.entries.read(Entries::list),
-        )
+    /// This PC's models as it tells them to others.
+    pub fn state(&self, settings: &Settings) -> ServerState {
+        ServerState {
+            selected: self.usable(settings).map(|entry| entry.id.clone()),
+            models: self.on_disk.read(|on_disk| on_disk.0.clone()),
+            downloads: self.downloads.entries.read(Entries::list),
+        }
     }
 
     pub fn cancel_download(&self, id: &str) {

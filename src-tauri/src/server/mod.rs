@@ -364,6 +364,10 @@ impl Server {
         Ok(self.status.committed())
     }
 
+    pub fn status(&self) -> ServerStatus {
+        self.status.read(ServerStatus::clone)
+    }
+
     /// Whether the server with `id`, once chosen, has yet to answer or fail to.
     pub fn is_connecting(&self, id: u32) -> bool {
         self.status

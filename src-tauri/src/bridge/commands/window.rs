@@ -18,10 +18,10 @@ pub async fn wait_for_app_ready(db: State<'_, Database>) -> Result<(), ApiError>
 }
 
 /// Show the main window, now that its page has painted, unless the app was
-/// started only to serve. The tray opens it then.
+/// started in the background. The tray opens it then.
 #[tauri::command]
 pub fn reveal_main_window(window: tauri::WebviewWindow) -> Result<(), ApiError> {
-    if remote::started_to_serve() {
+    if remote::started_in_background() {
         return Ok(());
     }
     window

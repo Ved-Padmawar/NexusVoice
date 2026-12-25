@@ -1,5 +1,5 @@
-//! Command-line flags: dictation triggers for sessions where a global hotkey
-//! cannot work, and [`SERVE`].
+//! The app's own command-line flags: dictation triggers for sessions where a
+//! global hotkey cannot work, and [`BACKGROUND_FLAG`]. Commands are `crate::cli`.
 //!
 //! Wayland compositors own key grabs, so `tauri-plugin-global-shortcut` cannot
 //! register a system-wide shortcut there. Instead the user binds a command in
@@ -10,12 +10,8 @@
 
 use tauri::{AppHandle, Manager};
 
-use crate::bridge::commands;
+use crate::cli::BACKGROUND_FLAG;
 use crate::session::{recorder::Action, Recorder};
-use crate::settings::Settings;
-
-/// Share this PC with the user's other devices, without opening the window.
-const SERVE: &str = "--serve";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trigger {
@@ -45,22 +41,9 @@ pub fn trigger(app: &AppHandle, trigger: Trigger, source: &str) {
     app.state::<Recorder>().dispatch(app, action);
 }
 
-/// Whether this launch asked for [`SERVE`].
-pub fn started_to_serve() -> bool {
-    std::env::args().any(|arg| arg == SERVE)
-}
-
-/// Turn sharing on, as its switch in Settings does.
-pub fn serve(app: &AppHandle) {
-    if app.state::<Settings>().shares() {
-        return;
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = commands::set_sharing(app, true).await {
-            log::error!("could not share this PC: {e:?}");
-        }
-    });
+/// Whether this launch asked to stay in the tray.
+pub fn started_in_background() -> bool {
+    std::env::args().any(|arg| arg == BACKGROUND_FLAG)
 }
 
 /// Handles the arguments a second launch passed to the running instance.
@@ -68,10 +51,7 @@ pub fn serve(app: &AppHandle) {
 /// also focus the window — the user pressed a shortcut or typed a command,
 /// they are working in another application.
 pub fn handle_args(app: &AppHandle, args: &[String]) -> bool {
-    let mut handled = args.iter().any(|arg| arg == SERVE);
-    if handled {
-        serve(app);
-    }
+    let mut handled = args.iter().any(|arg| arg == BACKGROUND_FLAG);
     for trigger in args.iter().filter_map(|arg| Trigger::from_arg(arg)) {
         self::trigger(app, trigger, "cli");
         handled = true;

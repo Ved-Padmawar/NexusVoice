@@ -11,7 +11,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 <br/>
 
 ![Tauri](https://img.shields.io/badge/Tauri_2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust_1.100-CE422B?style=for-the-badge&logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust_1.101-CE422B?style=for-the-badge&logo=rust&logoColor=white)
 ![React](https://img.shields.io/badge/React_19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Tailwind](https://img.shields.io/badge/Tailwind_v4-38BDF8?style=for-the-badge&logo=tailwindcss&logoColor=white)
@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.25.0-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.25.1-violet?style=flat-square)
 
 </div>
 
@@ -112,6 +112,24 @@ Models marked **live** are fed audio incrementally and own their decode session;
 
 ---
 
+## Command line
+
+`nexusvoice` works in any terminal, and starts the app in the tray if it isn't running:
+
+| Command | What it does |
+|---|---|
+| `nexusvoice serve` | Share this PC with your other devices until Ctrl+C, and show what they do |
+| `nexusvoice serve --background` | Share it and keep on from the tray, for a startup script |
+| `nexusvoice serve --model <name>` | Share it with that model, downloaded first if needed |
+| `nexusvoice serve stop` | Stop sharing |
+| `nexusvoice models` | List the models, and which one is in use |
+| `nexusvoice model <name>` | Switch to a model, downloaded first if needed |
+| `nexusvoice status` | Show who transcribes, with which model, and whether this PC is shared |
+
+On Windows, open a new terminal after installing. The AppImage takes the same commands after its own file name.
+
+---
+
 ## Use another PC as a server (optional)
 
 NexusVoice on one computer can transcribe for your others, such as a laptop using the GPU in your desktop. Your history, dictionary, hotkeys and formatting stay on the device you dictate on; only the audio is sent, and the text comes back.
@@ -119,7 +137,7 @@ NexusVoice on one computer can transcribe for your others, such as a laptop usin
 1. On the computer that will transcribe, open **Settings → Voice**, choose **Server settings…** from the **Models on** list, and turn on **Share this PC**. If Windows Firewall asks, allow it on private networks. It listens on port `7870`.
 2. On the device you dictate on, open the same **Server settings…**, and under **Use a server** enter the address and API key the other computer shows. You can save several servers and switch between them, or back to this PC, from the **Models on** list.
 
-You then pick, download and delete that computer's models from either one. NexusVoice has to stay open there; the tray is enough. To start it from a terminal or a startup script, run `nexusvoice --serve`: it turns sharing on and stays in the tray. When both dictate at once, the person at that computer goes first.
+You then pick, download and delete that computer's models from either one. NexusVoice has to stay open there; the tray is enough. From a terminal, `nexusvoice serve` does the same (see [Command line](#command-line)). When both dictate at once, the person at that computer goes first.
 
 **From another network**, use one of:
 

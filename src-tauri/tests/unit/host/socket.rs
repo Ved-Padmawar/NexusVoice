@@ -27,6 +27,8 @@ impl Transcriber for Stub {
         }
     }
 
+    fn report(&self, _: String) {}
+
     fn change_model(&self, _: &str, _: ModelAction) -> Result<(), String> {
         Err("refused".to_string())
     }

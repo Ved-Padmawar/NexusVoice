@@ -129,7 +129,7 @@ export const commands = {
 	waitForAppReady: (options?: InvokeOptions) => __TAURI_INVOKE<null>("wait_for_app_ready", undefined, options),
 	/**
 	 * Show the main window, now that its page has painted, unless the app was
-	 * started only to serve. The tray opens it then.
+	 * started in the background. The tray opens it then.
 	 */
 	revealMainWindow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_main_window", undefined, options),
 	/**
