@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   SparkleIcon, SlidersHorizontalIcon, CheckIcon, CheckCircleIcon, SpinnerGapIcon, WarningCircleIcon,
   PlugIcon, PlugsConnectedIcon, LinkIcon, CubeIcon, KeyIcon, LockSimpleIcon,
@@ -8,6 +8,7 @@ import { extractErrorMessage } from '../../shared/errors'
 import { useFlash } from '../../shared/hooks'
 import { VendorMark } from '../../shared/ui/VendorMark'
 import { Button } from '../../shared/ui/Button'
+import { Field } from '../../shared/ui/Field'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { Switch } from '../../shared/ui/Switch'
 import { TextInput } from '../../shared/ui/TextInput'
@@ -339,14 +340,5 @@ function ProviderForm({
         </Button>
       </div>
     </>
-  )
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-xs font-semibold text-fg-2">{label}</span>
-      {children}
-    </label>
   )
 }

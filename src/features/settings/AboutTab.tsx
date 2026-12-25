@@ -17,7 +17,8 @@ import { cn } from '../../shared/utils'
 import { vendorForFamily } from '../../shared/vendors'
 import { cancelCudaDownload, downloadCuda, removeCuda, useCuda } from '../models/cuda'
 import { formatModelSize } from '../models/models'
-import { NO_MODELS, useCatalog, useDownloadedModels, useHardwareProfile } from '../models/queries'
+import { NO_MODELS, useCatalog, useHardwareProfile, useModelsOnDisk } from '../models/queries'
+import { useComputerName, useOnServer } from '../server/queries'
 import { SettingRow, SettingsCard, SettingsGroup } from './SettingRow'
 
 const BACKEND: Record<string, string> = { cuda: 'CUDA', vulkan: 'Vulkan', metal: 'Metal', cpu: 'Processor' }
@@ -123,7 +124,7 @@ function Fact({ icon, label, value, detail }: { icon: ReactNode; label: string; 
 
 /** What the app keeps, largest first, each at its share of the whole. */
 function Storage() {
-  const onDisk = useDownloadedModels()
+  const onDisk = useModelsOnDisk()
   const catalog = useCatalog().data ?? NO_MODELS
   const audioBytes = useSlice('savedAudio', s => s.bytes)
 
@@ -167,6 +168,8 @@ function Storage() {
 
 export function AboutTab() {
   const profile = useHardwareProfile().data
+  const onServer = useOnServer()
+  const computer = useComputerName()
 
   const openLogs = () => {
     commands.openLogsFolder().catch(e => toast.error(extractErrorMessage(e, 'Could not open the logs folder')))
@@ -180,7 +183,9 @@ export function AboutTab() {
           <img src={logoUrl} alt="" className="size-12 rounded-xl" />
           <div className="min-w-0">
             <p className="text-lg font-bold tracking-tight text-fg">NexusVoice</p>
-            <p className="text-sm text-fg-2">Speech to text that runs on this computer. Your audio never leaves it.</p>
+            <p className="text-sm text-fg-2">{onServer
+              ? 'Speech to text that runs on your own server.'
+              : 'Speech to text that runs on this computer. Your audio never leaves it.'}</p>
           </div>
         </div>
         <UpdateRow />
@@ -200,7 +205,7 @@ export function AboutTab() {
             <Fact
               icon={<CpuIcon size={16} weight="duotone" />}
               label="Transcribes with"
-              value={profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())}
+              value={onServer ? computer : profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())}
             />
             <CudaRow backend={profile?.executionProvider ?? null} />
           </SettingsCard>

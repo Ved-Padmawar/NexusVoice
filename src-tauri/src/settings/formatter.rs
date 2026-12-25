@@ -8,7 +8,7 @@ use specta::Type;
 
 use crate::text::llm::config::{check_base_url, is_anthropic, FormatConfig};
 
-use super::Secrets;
+use super::secrets::{ApiKey, Secrets};
 
 pub(super) const DEFAULT_PROVIDER: &str = "ollama";
 
@@ -67,7 +67,9 @@ impl FormatterSettings {
             .cloned()
             .unwrap_or_default();
         let api_key = if self.enabled {
-            secrets.api_key(&self.provider).unwrap_or_default()
+            secrets
+                .api_key(ApiKey::Formatter(&self.provider))
+                .unwrap_or_default()
         } else {
             String::new()
         };
@@ -139,7 +141,9 @@ impl FormatterDraft {
     pub fn resolve(&self, secrets: &Secrets) -> FormatConfig {
         let api_key = match self.profile.api_key.as_deref() {
             Some(key) => key.trim().to_string(),
-            None => secrets.api_key(&self.provider).unwrap_or_default(),
+            None => secrets
+                .api_key(ApiKey::Formatter(&self.provider))
+                .unwrap_or_default(),
         };
         active_config(true, &self.provider, self.endpoint(), api_key)
     }

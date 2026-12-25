@@ -12,10 +12,15 @@ use crate::data::dto::transcript::CreateTranscript;
 use crate::data::repositories::transcript::TranscriptRepository;
 use crate::data::Database;
 use crate::models::cache::{EngineCache, EngineLease, SharedEngine};
-use crate::models::decode::{contains_speech, FinalText, LocalAgreementSession, Streamed};
+use crate::models::catalog::ModelEntry;
+use crate::models::decode::{
+    contains_speech, finish, LocalAgreementSession, Outcome, Streamed, AUDIO_FAILED,
+};
+use crate::models::preprocess::to_16k;
 use crate::models::transcript::strip_leading_dashes;
-use crate::models::TranscriptionEngine;
 use crate::platform::focus::{foreground_app, FocusTarget};
+use crate::server::dictation::Answer;
+use crate::server::Server;
 use crate::settings::Settings;
 use crate::text::dictionary::Dictionary;
 use crate::text::remove_fillers;
@@ -28,15 +33,29 @@ pub struct Audio {
     pub duration_seconds: Option<f64>,
 }
 
+/// Where the words come from, with what was decoded while the user spoke.
+pub enum Source {
+    Local {
+        engine: SharedEngine,
+        /// Holds the model until the decode is done.
+        lease: EngineLease,
+        /// Local-agreement state; `None` decodes the whole buffer in one pass.
+        session: Option<Box<LocalAgreementSession>>,
+        /// Transcript from the native stream; `None` decodes from `session`.
+        streamed: Option<Streamed>,
+    },
+    Server {
+        /// `None` sends the whole recording again.
+        answer: Option<Answer>,
+        model: &'static ModelEntry,
+    },
+}
+
 /// Everything finalize needs, taken from the recorder when capture stops.
 pub struct Recording {
-    pub engine: SharedEngine,
-    /// Holds the model until the decode is done.
-    pub lease: EngineLease,
-    /// Local-agreement state; `None` decodes the whole buffer in one pass.
-    pub session: Option<LocalAgreementSession>,
-    /// Transcript from the native stream; `None` decodes from `session`.
-    pub streamed: Option<Streamed>,
+    pub source: Source,
+    /// The saved language when the recording started.
+    pub language: Option<String>,
     pub audio: Audio,
     /// App that had focus when recording started: shapes the formatter's output.
     pub focus: Option<FocusTarget>,
@@ -44,16 +63,12 @@ pub struct Recording {
 
 pub async fn run(app: &AppHandle, recording: Recording) {
     let Recording {
-        engine,
-        lease,
-        session,
-        streamed,
+        source,
+        language,
         audio,
         focus,
     } = recording;
 
-    let language = lease.language().map(str::to_string);
-    let model = engine.entry.id.clone();
     // Kept apart from the decode, which consumes the samples.
     let kept_audio = app
         .state::<Settings>()
@@ -61,17 +76,33 @@ pub async fn run(app: &AppHandle, recording: Recording) {
         .enabled
         .then(|| audio.clone());
     let duration_seconds = audio.duration_seconds;
-    let decoded = decode(engine, session, streamed, audio, language).await;
-    // A long dictation is use too: the idle clock starts when it ends.
-    app.state::<EngineCache>().touch();
-    drop(lease);
+    let (model, decoded) = match source {
+        Source::Local {
+            engine,
+            lease,
+            session,
+            streamed,
+        } => {
+            let model = engine.entry.id.clone();
+            let decoded = decode(engine, session.map(|s| *s), streamed, audio, language).await;
+            // A long dictation is use too: the idle clock starts when it ends.
+            app.state::<EngineCache>().touch();
+            drop(lease);
+            (model, decoded)
+        }
+        Source::Server { answer, model } => (
+            model.id.clone(),
+            decode_on_server(app, answer, audio, language).await,
+        ),
+    };
 
-    let Decoded {
+    let Outcome {
         text,
         complete,
         heard_speech,
+        language: spoken,
     } = match decoded {
-        Ok(decoded) => decoded,
+        Ok(outcome) => outcome,
         Err(message) => {
             let kept = keep_if_saving(app, kept_audio, focus).await;
             let message = if kept { KEPT } else { message };
@@ -79,6 +110,7 @@ pub async fn run(app: &AppHandle, recording: Recording) {
             return;
         }
     };
+    let text = clean_up(&text, spoken.as_deref());
     if !complete && !text.is_empty() {
         let _ = TranscriptionWarning(
             "Part of your dictation could not be transcribed, so the end may be missing."
@@ -178,16 +210,7 @@ pub async fn keep_untranscribed(app: &AppHandle, audio: Audio, focus: Option<Foc
 
 const KEPT: &str = "Couldn't transcribe that. Its audio is in your history.";
 const ENGINE_FAILED: &str = "Transcription failed unexpectedly. Please try again.";
-const AUDIO_FAILED: &str = "Couldn't process the recorded audio. Please try again.";
-
-/// A finished decode, cleaned up and ready to format.
-struct Decoded {
-    text: String,
-    /// `false` when the end of the recording may be missing.
-    complete: bool,
-    /// Voice detection found speech that no words came from.
-    heard_speech: bool,
-}
+const SERVER_FAILED: &str = "Your server couldn't transcribe that. Please try again.";
 
 /// The engine recovers from its own crashes and hangs, so a failure here
 /// only costs this recording.
@@ -197,34 +220,16 @@ async fn decode(
     streamed: Option<Streamed>,
     audio: Audio,
     language: Option<String>,
-) -> Result<Decoded, &'static str> {
+) -> Result<Outcome, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
-        let language = language.as_deref();
-        let Audio {
-            samples,
-            sample_rate,
-            ..
-        } = audio;
-        let run_buffer = |session| decode_buffer(&engine, session, &samples, sample_rate, language);
-        let first = match streamed {
-            Some(Streamed { text, truncated }) => Ok(FinalText {
-                text,
-                complete: !truncated,
-            }),
-            None => run_buffer(session),
-        };
-        let speech = || contains_speech(&samples, sample_rate);
-        let FinalText { text, complete } = or_retry(first, speech, || run_buffer(None))?;
-        // Judged before cleanup, which empties a dictation of only "um".
-        let heard_speech = !has_words(&text) && speech();
-        let output = engine.output_language(language);
-        // Whisper emits "- " at the start of short utterances.
-        let text = remove_fillers(strip_leading_dashes(&text), output.as_deref());
-        Ok(Decoded {
-            text,
-            complete,
-            heard_speech,
-        })
+        finish(
+            &engine,
+            session,
+            streamed,
+            &audio.samples,
+            audio.sample_rate,
+            language.as_deref(),
+        )
     })
     .await
     .unwrap_or_else(|e| {
@@ -233,49 +238,43 @@ async fn decode(
     })
 }
 
-/// `first`, unless it failed: then the whole recording is decoded `again`,
-/// once, from memory. It failed when it lost audio, or found no words in
-/// `speech`. A retry that does no better never costs the text already there.
-fn or_retry(
-    first: Result<FinalText, &'static str>,
-    speech: impl Fn() -> bool,
-    again: impl FnOnce() -> Result<FinalText, &'static str>,
-) -> Result<FinalText, &'static str> {
-    let failed = first
-        .as_ref()
-        .map_or(true, |f| !f.complete || (!has_words(&f.text) && speech()));
-    if !failed {
-        return first;
-    }
-    log::warn!("the transcription failed; decoding the whole recording once more");
-    match (first, again()) {
-        (Ok(first), Ok(retry)) if has_words(&retry.text) => {
-            Ok(if retry.complete || !has_words(&first.text) {
-                retry
-            } else {
-                first
+/// The server's `answer`, or its answer to the whole recording sent once more
+/// if the dictation failed, as when the connection dropped.
+async fn decode_on_server(
+    app: &AppHandle,
+    answer: Option<Answer>,
+    audio: Audio,
+    language: Option<String>,
+) -> Result<Outcome, &'static str> {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let reason = match answer {
+            Some(Ok(outcome)) => return Ok(outcome),
+            Some(Err(reason)) => reason,
+            None => String::new(),
+        };
+        log::warn!("the server gave no transcript; sending the recording again: {reason}");
+        let pcm = to_16k(&audio.samples, audio.sample_rate).map_err(|e| {
+            log::error!("could not convert the recording: {e}");
+            AUDIO_FAILED
+        })?;
+        app.state::<Server>()
+            .transcribe(&pcm, language.as_deref(), || false)
+            .map_err(|e| {
+                log::error!("the server failed again: {e}");
+                SERVER_FAILED
             })
-        }
-        (Ok(first), _) => Ok(first),
-        (Err(_), retry) => retry,
-    }
-}
-
-fn has_words(text: &str) -> bool {
-    text.chars().any(char::is_alphanumeric)
-}
-
-fn decode_buffer(
-    engine: &TranscriptionEngine,
-    session: Option<LocalAgreementSession>,
-    samples: &[f32],
-    sample_rate: u32,
-    language: Option<&str>,
-) -> Result<FinalText, &'static str> {
-    crate::models::decode::finalize(session, samples, sample_rate, engine, language).map_err(|e| {
-        log::error!("finalize failed: {e}");
-        AUDIO_FAILED
     })
+    .await
+    .unwrap_or_else(|e| {
+        log::error!("finalize task died: {e}");
+        Err(SERVER_FAILED)
+    })
+}
+
+/// Whisper emits "- " at the start of short utterances.
+fn clean_up(text: &str, language: Option<&str>) -> String {
+    remove_fillers(strip_leading_dashes(text), language)
 }
 
 /// Optional LLM formatting. Any failure falls back to the raw transcript, so a
@@ -336,7 +335,3 @@ async fn save(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/session/finalize.rs"]
-mod tests;

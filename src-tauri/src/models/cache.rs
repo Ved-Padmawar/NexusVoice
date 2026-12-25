@@ -12,7 +12,7 @@ use crate::engine::Canceller;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
-use super::library::best_on_disk;
+use super::library::ModelLibrary;
 use super::TranscriptionEngine;
 
 pub type SharedEngine = Arc<TranscriptionEngine>;
@@ -240,8 +240,8 @@ impl EngineCache {
         lock_recovering(&self.slot).engine.clone()
     }
 
-    /// Get the engine, loading the selected model if none is. Fails when no
-    /// model is on disk.
+    /// Get the engine, loading the active model if none is. Fails when no
+    /// model is on disk, and while a server transcribes instead.
     ///
     /// Load, GPU init and warmup take seconds, so they run on a blocking
     /// thread with no lock held; blocking the runtime would stall every
@@ -254,6 +254,9 @@ impl EngineCache {
         }
         let _loading = self.loading.lock().await;
         loop {
+            if settings.uses_server() {
+                return Err("The server transcribes, so no model is loaded here.".to_string());
+            }
             let generation = match self.loaded_or_generation() {
                 Ok(engine) => return Ok(engine),
                 Err(generation) => generation,
@@ -273,24 +276,12 @@ impl EngineCache {
         slot.engine.clone().ok_or(slot.generation)
     }
 
-    /// Build the selected model's engine off the runtime.
+    /// Build the active model's engine off the runtime.
     async fn build(&self, settings: &Settings) -> Result<TranscriptionEngine, String> {
-        let selected = settings.active_model();
+        let model = settings.active_model();
         let models_dir = self.models_dir.clone();
         let app_data_dir = self.app_data_dir.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            // A fallback never rewrites the saved model or language.
-            let model = if models_dir.join(&selected.filename).exists() {
-                selected
-            } else {
-                let fallback = best_on_disk(&models_dir, None)
-                    .ok_or_else(|| "model not downloaded yet".to_string())?;
-                log::warn!(
-                    "selected model not on disk; loading {} for now",
-                    fallback.id
-                );
-                fallback
-            };
             let canceller = Canceller::default();
             let mark = canceller.mark();
             TranscriptionEngine::new(&models_dir, &app_data_dir, model, canceller, mark)
@@ -302,7 +293,7 @@ impl EngineCache {
         })?
     }
 
-    /// Load the selected model in the background. A missing model is not an
+    /// Load the active model in the background. A missing model is not an
     /// error here; recording surfaces that. A mid-recording switch warms once
     /// that recording lets go.
     pub fn warm(app: &AppHandle) {
@@ -310,6 +301,10 @@ impl EngineCache {
         tauri::async_runtime::spawn(async move {
             let cache = app.state::<Self>();
             cache.superseded_released().await;
+            if ModelLibrary::find_usable(&app).await.is_none() {
+                log::info!("engine warmup skipped: no model on disk");
+                return;
+            }
             let settings = app.state::<Settings>();
             if let Err(e) = cache.get_or_load(&settings).await {
                 log::info!("engine warmup skipped: {e}");

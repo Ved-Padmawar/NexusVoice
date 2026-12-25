@@ -54,6 +54,7 @@ fn a_warmup_after_a_mid_recording_switch_waits_for_the_recording_to_let_go() {
     let settings = Settings::load(
         dir.path(),
         crate::settings::Secrets::new("nexusvoice-tests"),
+        Vec::new(),
     );
     let lease = cache.lease(&settings);
     // A switch mid-recording: the unload is deferred, the old engine stays.

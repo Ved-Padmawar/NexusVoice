@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager};
 use crate::data::repositories::transcript::TranscriptRepository;
 use crate::data::Database;
 use crate::mirror::{Patch, Slice, Store};
-use crate::models::preprocess::To16k;
+use crate::models::preprocess::to_16k;
 use crate::settings::Settings;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
@@ -145,14 +145,9 @@ pub async fn store_native(
     samples: Vec<f32>,
     native_rate: u32,
 ) -> Result<bool, String> {
-    let at_16k = tauri::async_runtime::spawn_blocking(move || {
-        let mut converter = To16k::new(native_rate)?;
-        let mut at_16k = converter.push(&samples)?;
-        at_16k.extend(converter.finish()?);
-        Ok::<_, String>(at_16k)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let at_16k = tauri::async_runtime::spawn_blocking(move || to_16k(&samples, native_rate))
+        .await
+        .map_err(|e| e.to_string())??;
     store(app, id, at_16k).await
 }
 

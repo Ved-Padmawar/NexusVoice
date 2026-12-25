@@ -72,8 +72,5 @@ fn a_retry_never_costs_text_the_first_decode_found() {
         text("a", false)
     );
     assert_eq!(kept(Err(AUDIO_FAILED), Ok(whole("a"))), text("a", true));
-    assert_eq!(
-        kept(Err(AUDIO_FAILED), Err(ENGINE_FAILED)),
-        Err(ENGINE_FAILED)
-    );
+    assert_eq!(kept(Err(AUDIO_FAILED), Err("again")), Err("again"));
 }

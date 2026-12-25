@@ -4,13 +4,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
-use crate::bridge::events::{LanguageReset, ModelDownloadCancelled};
+use crate::bridge::events::ModelDownloadCancelled;
 use crate::mirror::{self, Committed, Patch, Slice, Store};
+use crate::server::announce_language;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
@@ -22,7 +23,10 @@ use super::downloader::{download_model, DownloadError};
 /// being refused, so the user can line several up and walk away.
 pub const MAX_CONCURRENT_DOWNLOADS: usize = 3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+/// Why a model cannot be deleted while a recording holds it.
+pub const MODEL_IN_USE: &str = "That model is in use by a recording. Try again when it finishes.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum DownloadStatus {
     Queued,
@@ -31,7 +35,7 @@ pub enum DownloadStatus {
 }
 
 /// A model download as the windows see it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Download {
     pub id: String,
@@ -66,10 +70,9 @@ impl PartialEq for DownloadEntry {
 #[derive(Clone, Default, PartialEq)]
 struct Entries(HashMap<String, DownloadEntry>);
 
-impl Slice for Entries {
-    fn patch(&self) -> Patch {
-        let value = self
-            .0
+impl Entries {
+    fn list(&self) -> Vec<Download> {
+        self.0
             .iter()
             .map(|(id, e)| Download {
                 id: id.clone(),
@@ -77,8 +80,13 @@ impl Slice for Entries {
                 progress: e.progress,
                 error: e.error.clone(),
             })
-            .collect();
-        Patch::Downloads(value)
+            .collect()
+    }
+}
+
+impl Slice for Entries {
+    fn patch(&self) -> Patch {
+        Patch::Downloads(self.list())
     }
 }
 
@@ -178,7 +186,7 @@ impl Downloads {
 }
 
 /// A model on disk.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadedModel {
     pub variant: String,
@@ -186,23 +194,34 @@ pub struct DownloadedModel {
     pub size_bytes: u64,
 }
 
+impl DownloadedModel {
+    pub fn of(entry: &ModelEntry, size_bytes: u64) -> Self {
+        Self {
+            variant: entry.id.clone(),
+            display_name: entry.display_name.clone(),
+            size_bytes,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct OnDisk(Vec<DownloadedModel>);
 
 impl OnDisk {
+    /// In catalog order, so the least capable model comes first.
     fn scan(models_dir: &Path) -> Self {
         let found = catalog::all()
             .iter()
             .filter_map(|entry| {
                 let size_bytes = models_dir.join(&entry.filename).metadata().ok()?.len();
-                Some(DownloadedModel {
-                    variant: entry.id.clone(),
-                    display_name: entry.display_name.clone(),
-                    size_bytes,
-                })
+                Some(DownloadedModel::of(entry, size_bytes))
             })
             .collect();
         Self(found)
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.0.iter().map(|model| model.variant.clone()).collect()
     }
 }
 
@@ -212,16 +231,8 @@ impl Slice for OnDisk {
     }
 }
 
-/// The most capable model on disk other than `except`. The catalog is
-/// tier-ascending, so the last match is the best one.
-pub fn best_on_disk(models_dir: &Path, except: Option<&str>) -> Option<&'static ModelEntry> {
-    catalog::all()
-        .iter()
-        .rfind(|m| Some(m.id.as_str()) != except && models_dir.join(&m.filename).exists())
-}
-
 /// The model files, and the downloads that add them. Which one is active is a
-/// setting, kept by `Settings`.
+/// setting, kept by `Settings`, which hears of every change on disk.
 pub struct ModelLibrary {
     models_dir: PathBuf,
     on_disk: Store<OnDisk>,
@@ -240,10 +251,33 @@ impl ModelLibrary {
     }
 
     /// Look at the model files again. Dev and release share them and neither
-    /// hears the other, so a view that lists them asks for this as it opens.
-    pub fn rescan(&self) -> Committed {
-        self.on_disk
-            .set(|on_disk| *on_disk = OnDisk::scan(&self.models_dir))
+    /// hears the other, so this runs before anything that depends on them. If
+    /// that changes which model is active, the engine follows.
+    pub fn rescan(&self, app: &AppHandle) -> Committed {
+        let _changing = lock_recovering(&self.changing);
+        let settings = app.state::<Settings>();
+        let before = settings.active_model();
+        let committed = self.scan(&settings);
+        if settings.active_model().id != before.id {
+            Self::load_active(app);
+        }
+        committed
+    }
+
+    /// Publish what is on disk now, with the active model it leads to.
+    fn scan(&self, settings: &Settings) -> Committed {
+        mirror::atomic(|| {
+            let committed = self
+                .on_disk
+                .set(|on_disk| *on_disk = OnDisk::scan(&self.models_dir));
+            settings.set_on_disk(self.ids_on_disk());
+            committed
+        })
+    }
+
+    /// Ids of the models on disk, least capable first.
+    pub fn ids_on_disk(&self) -> Vec<String> {
+        self.on_disk.read(OnDisk::ids)
     }
 
     pub fn dir(&self) -> &Path {
@@ -258,8 +292,32 @@ impl ModelLibrary {
         self.path(entry).exists()
     }
 
-    pub fn best_on_disk(&self, except: Option<&str>) -> Option<&'static ModelEntry> {
-        best_on_disk(&self.models_dir, except)
+    /// The active model, unless none is on disk.
+    pub fn usable(&self, settings: &Settings) -> Option<&'static ModelEntry> {
+        Some(settings.active_model()).filter(|entry| self.is_downloaded(entry))
+    }
+
+    /// `usable` after a fresh look at the disk, off the runtime.
+    pub async fn find_usable(app: &AppHandle) -> Option<&'static ModelEntry> {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let library = app.state::<Self>();
+            library.rescan(&app);
+            library.usable(&app.state::<Settings>())
+        })
+        .await
+        .unwrap_or_else(|e| {
+            log::error!("could not look at the models on disk: {e}");
+            None
+        })
+    }
+
+    /// The models on disk, and the downloads.
+    pub fn status(&self) -> (Vec<DownloadedModel>, Vec<Download>) {
+        (
+            self.on_disk.read(|on_disk| on_disk.0.clone()),
+            self.downloads.entries.read(Entries::list),
+        )
     }
 
     pub fn cancel_download(&self, id: &str) {
@@ -277,20 +335,19 @@ impl ModelLibrary {
         if !self.is_downloaded(entry) {
             return Ok(None);
         }
-        let (committed, reset) = app.state::<Settings>().select_model(Some(entry))?;
-        Self::load_selected(app, reset);
+        let settings = app.state::<Settings>();
+        let (committed, reset) = mirror::atomic(|| {
+            self.scan(&settings);
+            settings.select_model(Some(entry))
+        })?;
+        announce_language(app, reset);
+        Self::load_active(app);
         Ok(Some(committed))
     }
 
-    /// Swap the engine for the model just selected. `reset`: the selection
-    /// also reset the language, which the new model doesn't offer.
-    fn load_selected(app: &AppHandle, reset: bool) {
-        let cache = app.state::<EngineCache>();
-        cache.unload();
-        if reset {
-            cache.apply_language(&app.state::<Settings>());
-            let _ = LanguageReset.emit(app);
-        }
+    /// Swap the engine for the model active now.
+    fn load_active(app: &AppHandle) {
+        app.state::<EngineCache>().unload();
         EngineCache::warm(app);
     }
 
@@ -302,8 +359,9 @@ impl ModelLibrary {
         let _changing = lock_recovering(&library.changing);
         let id = entry.id.as_str();
         let activate = downloads.activates(id);
+        let before = settings.active_model();
         let completed = mirror::atomic(|| {
-            library.rescan();
+            library.scan(&settings);
             if !library.is_downloaded(entry) {
                 return Err("The downloaded file is no longer available.".to_string());
             }
@@ -311,22 +369,21 @@ impl ModelLibrary {
                 let (_, reset) = settings
                     .select_model(Some(entry))
                     .map_err(|e| format!("Downloaded, but could not switch to it: {e}"))?;
-                Some(reset)
+                reset
             } else {
-                None
+                false
             };
             downloads.remove(id);
             Ok(reset)
         });
         match completed {
-            Ok(Some(reset)) => Self::load_selected(app, reset),
-            Ok(None) if settings.active_model().id == id => {
-                // A temporary fallback may be loaded, or still loading.
-                app.state::<EngineCache>().unload();
-                EngineCache::warm(app);
-            }
-            Ok(None) => {}
+            Ok(reset) => announce_language(app, reset),
             Err(message) => downloads.set_error(id, message),
+        }
+        // The first model on disk was already the one to download.
+        let active = settings.active_model();
+        if active.id != before.id || active.id == id {
+            Self::load_active(app);
         }
     }
 
@@ -342,21 +399,24 @@ impl ModelLibrary {
         if active && !app.state::<EngineCache>().unload_unless_recording() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::ResourceBusy,
-                "a recording is using the model",
+                MODEL_IN_USE,
             ));
         }
         std::fs::remove_file(self.path(entry))?;
-        let (committed, reset) = mirror::atomic(|| {
-            let committed = self.rescan();
-            if !active {
-                return Ok((committed, None));
-            }
-            let next = self.best_on_disk(Some(&entry.id));
-            let (_, reset) = settings.select_model(next)?;
-            Ok::<_, std::io::Error>((committed, next.map(|_| reset)))
-        })?;
-        if let Some(reset) = reset {
-            Self::load_selected(app, reset);
+        let (committed, selected) = mirror::atomic(|| {
+            // Before the scan, which would already move off the deleted model
+            // and hide the switch from the language check.
+            let selected = active.then(|| {
+                let ids = self.ids_on_disk();
+                let next = ids.iter().rfind(|id| **id != entry.id);
+                settings.select_model(next.and_then(|id| catalog::find(id)))
+            });
+            (self.scan(&settings), selected)
+        });
+        if let Some(selected) = selected {
+            let (_, reset) = selected?;
+            announce_language(app, reset);
+            Self::load_active(app);
         }
         Ok(committed)
     }

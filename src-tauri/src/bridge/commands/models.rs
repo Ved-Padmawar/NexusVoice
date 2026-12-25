@@ -10,8 +10,9 @@ use crate::models::catalog::{self, ModelEntry, Pipeline};
 use crate::models::cuda::{CudaPack, PackState};
 use crate::models::idle::ModelUnload;
 use crate::models::language::{self, Language};
-use crate::models::library::ModelLibrary;
+use crate::models::library::{ModelLibrary, MODEL_IN_USE};
 use crate::models::provider::{self, canonical_override};
+use crate::server::{ModelAction, Server};
 use crate::settings::Settings;
 
 use super::error::ApiError;
@@ -24,6 +25,20 @@ fn catalog_entry(id: &str) -> Result<&'static ModelEntry, ApiError> {
     canonical_override(id)
         .and_then(catalog::find)
         .ok_or_else(unknown_model)
+}
+
+/// While a server transcribes, its models are the ones the user changes.
+/// `None` when this PC does.
+async fn change_on_server(
+    app: &AppHandle,
+    entry: &ModelEntry,
+    action: ModelAction,
+) -> Option<Result<Committed, ApiError>> {
+    if !app.state::<Settings>().uses_server() {
+        return None;
+    }
+    let changed = app.state::<Server>().change_model(entry, action).await;
+    Some(changed.map_err(|message| ApiError::new("server_error", message)))
 }
 
 #[derive(Debug, Serialize, specta::Type)]
@@ -67,7 +82,7 @@ pub fn get_model_catalog() -> Vec<CatalogModel> {
 /// Look at the model files again, for a view that lists them as it opens.
 #[tauri::command]
 pub async fn rescan_models(app: AppHandle) -> Result<Committed, ApiError> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<ModelLibrary>().rescan())
+    tauri::async_runtime::spawn_blocking(move || app.state::<ModelLibrary>().rescan(&app))
         .await
         .map_err(|e| ApiError::new("io_error", e.to_string()))
 }
@@ -76,6 +91,9 @@ pub async fn rescan_models(app: AppHandle) -> Result<Committed, ApiError> {
 #[tauri::command]
 pub async fn delete_model(app: AppHandle, variant: String) -> Result<Committed, ApiError> {
     let entry = catalog_entry(&variant)?;
+    if let Some(changed) = change_on_server(&app, entry, ModelAction::Delete).await {
+        return changed;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let library = app.state::<ModelLibrary>();
         if !library.is_downloaded(entry) {
@@ -83,10 +101,7 @@ pub async fn delete_model(app: AppHandle, variant: String) -> Result<Committed, 
         }
         library.delete(&app, entry).map_err(|e| {
             if e.kind() == std::io::ErrorKind::ResourceBusy {
-                ApiError::new(
-                    "io_error",
-                    "That model is in use by a recording. Try again when it finishes.",
-                )
+                ApiError::new("io_error", MODEL_IN_USE)
             } else {
                 e.into()
             }
@@ -96,10 +111,13 @@ pub async fn delete_model(app: AppHandle, variant: String) -> Result<Committed, 
     .map_err(|e| ApiError::new("io_error", e.to_string()))?
 }
 
-/// Make a model on disk the active one.
+/// Make a downloaded model the active one.
 #[tauri::command]
 pub async fn set_model_override(app: AppHandle, variant: String) -> Result<Committed, ApiError> {
     let entry = catalog_entry(&variant)?;
+    if let Some(changed) = change_on_server(&app, entry, ModelAction::Select).await {
+        return changed;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<ModelLibrary>()
             .select(&app, entry)?
@@ -211,6 +229,9 @@ pub async fn start_model_download(
 ) -> Result<Committed, ApiError> {
     let entry = catalog::find(&id)
         .ok_or_else(|| ApiError::new("unknown_model", "That model isn't available."))?;
+    if let Some(changed) = change_on_server(&app, entry, ModelAction::Download { activate }).await {
+        return changed;
+    }
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<ModelLibrary>()
             .start_download(&app, entry, activate)
@@ -222,6 +243,11 @@ pub async fn start_model_download(
 /// A cancel pressed in the last moments of a transfer arrives after the file
 /// is published; the download then stands.
 #[tauri::command]
-pub fn cancel_model_download(library: State<'_, ModelLibrary>, id: String) {
-    library.cancel_download(&id);
+pub async fn cancel_model_download(app: AppHandle, id: String) -> Result<(), ApiError> {
+    let entry = catalog_entry(&id)?;
+    if let Some(changed) = change_on_server(&app, entry, ModelAction::CancelDownload).await {
+        return changed.map(|_| ());
+    }
+    app.state::<ModelLibrary>().cancel_download(&id);
+    Ok(())
 }

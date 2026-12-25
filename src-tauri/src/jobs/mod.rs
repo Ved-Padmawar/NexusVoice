@@ -1,8 +1,9 @@
 //! Background transcription of a History entry's audio: an imported file, or
-//! a re-transcription. Jobs queue and run one at a time, in chunks, on an
-//! engine of their own, which stays loaded while the queue has jobs for its
-//! model. Dictation goes first: a recording that starts cuts the job's work,
-//! which is redone once the recording is done.
+//! a re-transcription. Jobs queue and run one at a time, in chunks, on the
+//! server if one transcribes, else on an engine of their own, which stays
+//! loaded while the queue has jobs for its model. Dictation goes first: a
+//! recording that starts cuts the job's work, which is redone once the
+//! recording is done.
 
 mod chunks;
 
@@ -25,14 +26,16 @@ use crate::data::repositories::transcript::TranscriptRepository;
 use crate::data::rows::transcript::Transcript;
 use crate::data::Database;
 use crate::engine::{CancelMark, Canceller};
+use crate::host::Host;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::catalog::{self, ModelEntry};
 use crate::models::decode::contains_speech;
 use crate::models::library::ModelLibrary;
 use crate::models::preprocess::normalize_level;
-use crate::models::transcript::{join_words, strip_leading_dashes};
+use crate::models::transcript::{join_words, strip_leading_dashes, Word};
 use crate::models::{Pass, TranscriptionEngine};
 use crate::recordings::Recordings;
+use crate::server::Server;
 use crate::session::recorder::RecordingStatus;
 use crate::session::Recorder;
 use crate::settings::Settings;
@@ -41,8 +44,8 @@ use crate::text::dictionary::Dictionary;
 use crate::text::remove_fillers;
 
 const RATE: u32 = 16_000;
-/// How often a job waiting on a recording looks again.
-const RECORDING_POLL: Duration = Duration::from_millis(250);
+/// How often a waiting job looks again.
+const POLL: Duration = Duration::from_millis(250);
 /// How much of an entry's text labels its re-transcription.
 const LABEL_CHARS: usize = 80;
 /// The longest file an import takes; its decoded samples are held in memory.
@@ -106,6 +109,8 @@ struct Job {
     transcript_id: i64,
     kind: JobKind,
     label: String,
+    /// The model active when it was queued. It runs on another one if who
+    /// transcribes has changed since and that computer lacks this one.
     model: &'static ModelEntry,
     language: Option<String>,
 }
@@ -225,8 +230,9 @@ impl Jobs {
                 .any(|job| job.transcript_id == transcript_id)
     }
 
-    /// A recording started: cut the running job's model load or chunk, so it
-    /// never competes with the recording. The job redoes it afterwards.
+    /// A recording started, here or on another device: cut the running job's
+    /// model load or chunk, so it never competes with the recording. The job
+    /// redoes it afterwards.
     pub fn yield_to_dictation(&self) {
         if let Some(running) = &lock_recovering(&self.state).running {
             running.canceller.cancel();
@@ -371,8 +377,7 @@ pub fn retranscribe(app: &AppHandle, entry: &Transcript, model: &'static ModelEn
     )
 }
 
-/// Queue again the imports a quit interrupted. One whose model is gone fails
-/// like any job, which deletes its entry and tells the window.
+/// Queue again the imports a quit interrupted.
 pub async fn resume(app: &AppHandle) -> Result<(), String> {
     let repo = TranscriptRepository::new(app.state::<Database>().pool().await.map_err(|e| e.0)?);
     for import in repo.pending().await.map_err(|e| e.to_string())? {
@@ -510,37 +515,111 @@ fn run(
             return Outcome::Failed("The saved audio couldn't be read.".to_string());
         }
     };
-    let language = job.language.as_deref();
-    if engine
-        .as_ref()
-        .is_none_or(|loaded| loaded.entry.id != job.model.id)
-    {
-        // The previous model goes before the next one loads.
-        *engine = None;
-        match load_engine(app, job.model, stop, canceller) {
-            Ok(Some(loaded)) => *engine = Some(loaded),
-            Ok(None) => return Outcome::Cancelled,
-            Err(message) => return Outcome::Failed(message),
+    let settings = app.state::<Settings>();
+    let (model, transcribed) = loop {
+        let server_id = settings.server_id();
+        let model = match server_id {
+            Some(id) => {
+                // Its model is known once it has answered.
+                wait_for_server(app, id, stop);
+                settings.active_model()
+            }
+            None => match local_model(app, job.model) {
+                Some(model) => model,
+                None => return Outcome::Failed("Download a model first.".to_string()),
+            },
+        };
+        Jobs::update(app, |snapshot| {
+            snapshot.model.clone_from(&model.display_name);
+        });
+        let transcribed = if let Some(id) = server_id {
+            *engine = None;
+            transcribe_on_server(app, job, id, &samples, stop, canceller)
+        } else {
+            transcribe_here(app, job, model, &samples, stop, canceller, engine)
+        };
+        // Leaving a server ends its connection, and the job with it.
+        if transcribed.is_err() && settings.server_id() != server_id {
+            log::info!("who transcribes changed during a job; running it again");
+            continue;
         }
-    }
-    let engine = engine.as_ref().expect("loaded above");
-    let text = match transcribe(app, engine, &samples, language, stop, canceller) {
+        break (model, transcribed);
+    };
+    let text = match transcribed {
         Ok(Some(text)) => text,
         Ok(None) => return Outcome::Cancelled,
         Err(message) => return Outcome::Failed(message),
     };
-    let output = engine.output_language(language);
-    let text = remove_fillers(strip_leading_dashes(&text), output.as_deref());
     if text.is_empty() {
         return Outcome::Failed("No speech was found in that audio.".to_string());
     }
     if !stop.commit() {
         return Outcome::Cancelled;
     }
-    match tauri::async_runtime::block_on(save(app, job, &text, &engine.entry.id)) {
+    match tauri::async_runtime::block_on(save(app, job, &text, &model.id)) {
         Ok(done) => Outcome::Done(Box::new(done)),
         Err(message) => Outcome::Failed(message),
     }
+}
+
+/// `queued` while it is on disk, else the active model; `None` with none here.
+fn local_model(app: &AppHandle, queued: &'static ModelEntry) -> Option<&'static ModelEntry> {
+    if app.state::<ModelLibrary>().is_downloaded(queued) {
+        return Some(queued);
+    }
+    tauri::async_runtime::block_on(ModelLibrary::find_usable(app))
+}
+
+/// Hold here while the server just switched to is still connecting.
+fn wait_for_server(app: &AppHandle, id: u32, stop: &Stop) {
+    let server = app.state::<Server>();
+    let settings = app.state::<Settings>();
+    while server.is_connecting(id) && settings.is_using(id) && !stop.cancelled() {
+        std::thread::sleep(POLL);
+    }
+}
+
+/// Transcribe on the server with `id`, until another computer is chosen.
+fn transcribe_on_server(
+    app: &AppHandle,
+    job: &Job,
+    id: u32,
+    samples: &[f32],
+    stop: &Stop,
+    canceller: &Canceller,
+) -> Result<Option<String>, String> {
+    let server = app.state::<Server>();
+    let settings = app.state::<Settings>();
+    let language = job.language.as_deref();
+    transcribe(app, samples, stop, canceller, |mark, pcm| {
+        decode_on_server(&server, pcm, language, || {
+            canceller.mark() != mark || !settings.is_using(id)
+        })
+    })
+}
+
+/// Transcribe on `model`, loading it into `engine` unless it is there already.
+fn transcribe_here(
+    app: &AppHandle,
+    job: &Job,
+    model: &'static ModelEntry,
+    samples: &[f32],
+    stop: &Stop,
+    canceller: &Canceller,
+    engine: &mut Option<TranscriptionEngine>,
+) -> Result<Option<String>, String> {
+    // The previous model goes before the next one loads.
+    let engine = match engine.take().filter(|loaded| loaded.entry.id == model.id) {
+        Some(loaded) => engine.insert(loaded),
+        None => match load_engine(app, model, stop, canceller)? {
+            Some(loaded) => engine.insert(loaded),
+            None => return Ok(None),
+        },
+    };
+    let language = job.language.as_deref();
+    transcribe(app, samples, stop, canceller, |mark, pcm| {
+        decode(engine, mark, pcm, language)
+    })
 }
 
 /// Write the job's text, dictionary-corrected, into its entry.
@@ -591,36 +670,74 @@ fn load_engine(
     loaded.transpose()
 }
 
-/// Decode chunk by chunk. `None` when cancelled.
+struct DecodedChunk {
+    words: Vec<Word>,
+    /// `false` when words may be missing.
+    complete: bool,
+    /// The text's language, if known.
+    language: Option<String>,
+}
+
+fn decode(
+    engine: &TranscriptionEngine,
+    mark: CancelMark,
+    pcm: &[f32],
+    language: Option<&str>,
+) -> Result<DecodedChunk, String> {
+    let decoded =
+        engine.transcribe_segments(mark, &normalize_level(pcm), "", Pass::Final, language)?;
+    Ok(DecodedChunk {
+        words: decoded.segments.into_iter().flat_map(|s| s.words).collect(),
+        complete: !decoded.truncated,
+        language: engine.output_language(language),
+    })
+}
+
+fn decode_on_server(
+    server: &Server,
+    pcm: &[f32],
+    language: Option<&str>,
+    cancelled: impl Fn() -> bool,
+) -> Result<DecodedChunk, String> {
+    let transcript = server.transcribe(pcm, language, cancelled)?;
+    Ok(DecodedChunk {
+        words: vec![Word {
+            text: transcript.text,
+            end_cs: None,
+        }],
+        complete: transcript.complete,
+        language: transcript.language,
+    })
+}
+
+/// Decode chunk by chunk, and clean up the text. `None` when cancelled.
 fn transcribe(
     app: &AppHandle,
-    engine: &TranscriptionEngine,
     samples: &[f32],
-    language: Option<&str>,
     stop: &Stop,
     canceller: &Canceller,
+    decode: impl Fn(CancelMark, &[f32]) -> Result<DecodedChunk, String>,
 ) -> Result<Option<String>, String> {
     let mut words = Vec::new();
+    let mut language = None;
     let mut start = 0;
     for end in chunks::ends(samples) {
         let chunk = &samples[start..end];
         start = end;
         if contains_speech(chunk, RATE) {
-            let pcm = normalize_level(chunk);
-            let decoded = yielding(app, stop, canceller, |mark| {
-                engine.transcribe_segments(mark, &pcm, "", Pass::Final, language)
-            });
+            let decoded = yielding(app, stop, canceller, |mark| decode(mark, chunk));
             let Some(decoded) = decoded.transpose()? else {
                 return Ok(None);
             };
             // A cut-short chunk would lose words without saying so.
-            if decoded.truncated {
+            if !decoded.complete {
                 return Err(
                     "Part of the audio couldn't be transcribed, so nothing was changed."
                         .to_string(),
                 );
             }
-            words.extend(decoded.segments.into_iter().flat_map(|s| s.words));
+            words.extend(decoded.words);
+            language = decoded.language;
         } else if stop.cancelled() {
             return Ok(None);
         }
@@ -628,7 +745,11 @@ fn transcribe(
         let progress = end as f64 / samples.len() as f64;
         Jobs::update(app, |snapshot| snapshot.progress = progress);
     }
-    Ok(Some(join_words(&words)))
+    let text = join_words(&words);
+    Ok(Some(remove_fillers(
+        strip_leading_dashes(&text),
+        language.as_deref(),
+    )))
 }
 
 /// Run `work` while no recording is: one that starts cuts it
@@ -660,15 +781,19 @@ fn yielding<T>(
     }
 }
 
-/// Hold here while a recording is in progress or being finished.
+/// Hold here while a recording, this PC's or another device's, is in progress
+/// or being finished.
 fn wait_for_recording(app: &AppHandle, stop: &Stop) {
-    let busy = || app.state::<Recorder>().status() != RecordingStatus::Idle;
+    let busy = || {
+        app.state::<Recorder>().status() != RecordingStatus::Idle
+            || app.state::<Host>().transcribing()
+    };
     if !busy() {
         return;
     }
     Jobs::update(app, |snapshot| snapshot.paused = true);
     while busy() && !stop.cancelled() {
-        std::thread::sleep(RECORDING_POLL);
+        std::thread::sleep(POLL);
     }
     Jobs::update(app, |snapshot| snapshot.paused = false);
 }

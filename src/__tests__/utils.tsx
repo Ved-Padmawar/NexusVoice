@@ -20,6 +20,8 @@ export function renderWithQuery(ui: ReactElement) {
 
 const DEFAULT_SETTINGS: SettingsView = {
   activeModel: 'whisper-tiny',
+  server: { using: null, saved: [] },
+  host: { enabled: false, requireKey: true },
   ranking: {
     language: 'en',
     picks: { best: 'whisper-tiny', fast: 'whisper-tiny', accurate: 'whisper-tiny' },
@@ -57,6 +59,8 @@ const FRESH: PatchAt[] = [
   { slice: 'models', rev: 0, value: [] },
   { slice: 'downloads', rev: 0, value: [] },
   { slice: 'cuda', rev: 0, value: null },
+  { slice: 'server', rev: 0, value: { id: null, link: { kind: 'off' }, selected: null, models: [], downloads: [] } },
+  { slice: 'host', rev: 0, value: { kind: 'off' } },
   { slice: 'recording', rev: 0, value: { status: 'idle', deferred: [] } },
   { slice: 'jobs', rev: 0, value: [] },
   { slice: 'dictionary', rev: 0, value: [] },

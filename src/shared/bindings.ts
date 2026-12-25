@@ -58,8 +58,8 @@ export const commands = {
 	 * A cancel pressed in the last moments of a transfer arrives after the file
 	 * is published; the download then stands.
 	 */
-	cancelModelDownload: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_model_download", { id }, options),
-	/** Make a model on disk the active one. */
+	cancelModelDownload: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_model_download", { id }, options),
+	/** Make a downloaded model the active one. */
 	setModelOverride: (variant: string, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_model_override", { variant }, options),
 	setLanguage: (code: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_language", { code }, options),
 	/**
@@ -82,6 +82,24 @@ export const commands = {
 	cancelCudaDownload: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_cuda_download", undefined, options),
 	/** Remove the pack; one in use is deleted at the next start. */
 	removeCudaPack: (options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_cuda_pack", undefined, options),
+	/**
+	 * Save a server; a new one also transcribes from then on. It must answer
+	 * first, unless only its name changed.
+	 */
+	saveServer: (draft: ServerDraft_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("save_server", { draft }, options),
+	/** Forget a saved server. This PC transcribes again if that one did. */
+	removeServer: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("remove_server", { id }, options),
+	/** Transcribe on a saved server, or on this PC. */
+	useServer: (id: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("use_server", { id }, options),
+	/**
+	 * Transcribe for other devices, or stop. Starting takes transcribing back to
+	 * this PC.
+	 */
+	setSharing: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_sharing", { enabled }, options),
+	/** Whether other devices need the API key. */
+	setKeyRequired: (required: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_key_required", { required }, options),
+	/** Replace the API key, which every other device then has to enter. */
+	renewHostKey: (options?: InvokeOptions) => __TAURI_INVOKE<null>("renew_host_key", undefined, options),
 	setFormatEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_format_enabled", { enabled }, options),
 	/** Save the provider modal's endpoint as the active one, and turn formatting on. */
 	saveFormatEndpoint: (draft: FormatterDraft_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("save_format_endpoint", { draft }, options),
@@ -109,6 +127,11 @@ export const commands = {
 	 * before the webview attaches its listener would be missed, wedging startup.
 	 */
 	waitForAppReady: (options?: InvokeOptions) => __TAURI_INVOKE<null>("wait_for_app_ready", undefined, options),
+	/**
+	 * Show the main window, now that its page has painted, unless the app was
+	 * started only to serve. The tray opens it then.
+	 */
+	revealMainWindow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reveal_main_window", undefined, options),
 	/**
 	 * Refuse new recordings before installing an update, until `cancel_restart`.
 	 * Fails while a dictation is still being recorded or transcribed.
@@ -445,6 +468,37 @@ export type HardwareProfileResponse = {
 	ramGb: number | null,
 };
 
+/**  This PC as a server for other devices. */
+export type HostSettings = HostSettings_Serialize | HostSettings_Deserialize;
+
+/**  This PC as a server for other devices. */
+export type HostSettings_Deserialize = {
+	/**  Has no effect while a server transcribes. */
+	enabled?: boolean,
+	requireKey?: boolean,
+};
+
+/**  This PC as a server for other devices. */
+export type HostSettings_Serialize = {
+	/**  Has no effect while a server transcribes. */
+	enabled: boolean,
+	requireKey: boolean,
+};
+
+export type HostStatus = HostStatus_Serialize | HostStatus_Deserialize;
+
+export type HostStatus_Deserialize = { kind: "off" } |
+/**  Other devices connect with these. */
+{ kind: "on"; address: string;
+/**  `None` if they need none. */
+apiKey?: string | null } | { kind: "failed"; message: string };
+
+export type HostStatus_Serialize = { kind: "off" } |
+/**  Other devices connect with these. */
+{ kind: "on"; address: string;
+/**  `None` if they need none. */
+apiKey: string | null } | { kind: "failed"; message: string };
+
 /**  The global shortcuts, by role. `None` leaves a role unbound. */
 export type HotkeyBindings = HotkeyBindings_Serialize | HotkeyBindings_Deserialize;
 
@@ -601,6 +655,12 @@ export type LanguageSettings = {
 	options: LanguageOption[],
 };
 
+export type Link =
+/**  This PC transcribes. */
+{ kind: "off" } | { kind: "connecting" } | { kind: "online" } |
+/**  Tried again and again. */
+{ kind: "offline"; message: string };
+
 /**  A model download was cancelled, from any window. */
 export type ModelDownloadCancelled = {
 	id: string,
@@ -702,6 +762,10 @@ export type Patch_Deserialize = { slice: "settings"; value: SettingsView_Deseria
 { slice: "downloads"; value: Download_Deserialize[] } |
 /**  The CUDA pack; `None` until the GPU has been probed. */
 { slice: "cuda"; value?: CudaStatus_Deserialize | null } |
+/**  The self-hosted server, when one transcribes. */
+{ slice: "server"; value: ServerStatus_Deserialize } |
+/**  This PC as a server for other devices. */
+{ slice: "host"; value: HostStatus_Deserialize } |
 /**  The recording, and the saved changes it does not use. */
 { slice: "recording"; value: RecordingSnapshot } |
 /**  The running transcription job, then the queued ones. */
@@ -725,6 +789,10 @@ export type Patch_Serialize = { slice: "settings"; value: SettingsView_Serialize
 { slice: "downloads"; value: Download_Serialize[] } |
 /**  The CUDA pack; `None` until the GPU has been probed. */
 { slice: "cuda"; value: CudaStatus_Serialize | null } |
+/**  The self-hosted server, when one transcribes. */
+{ slice: "server"; value: ServerStatus_Serialize } |
+/**  This PC as a server for other devices. */
+{ slice: "host"; value: HostStatus_Serialize } |
 /**  The recording, and the saved changes it does not use. */
 { slice: "recording"; value: RecordingSnapshot } |
 /**  The running transcription job, then the queued ones. */
@@ -917,16 +985,119 @@ export type SavedAudio_Serialize = {
 	keep: number,
 };
 
+export type SavedServer = SavedServer_Serialize | SavedServer_Deserialize;
+
+export type SavedServer_Deserialize = {
+	id: number,
+	name: string,
+	address: string,
+	/**  Whether a key is saved for it. */
+	hasKey: boolean,
+	/**
+	 *  Catalog id of the model it last had, so its languages are known before
+	 *  it answers.
+	 */
+	model?: string | null,
+};
+
+export type SavedServer_Serialize = {
+	id: number,
+	name: string,
+	address: string,
+	/**  Whether a key is saved for it. */
+	hasKey: boolean,
+	/**
+	 *  Catalog id of the model it last had, so its languages are known before
+	 *  it answers.
+	 */
+	model: string | null,
+};
+
+/**  A server as the user entered it. */
+export type ServerDraft = ServerDraft_Serialize | ServerDraft_Deserialize;
+
+/**  A server as the user entered it. */
+export type ServerDraft_Deserialize = {
+	/**  The saved server it changes; `None` adds one. */
+	id?: number | null,
+	/**  Empty takes the name of that computer. */
+	name: string,
+	address: string,
+	/**  `None` keeps the one saved for that address. */
+	apiKey?: string | null,
+};
+
+/**  A server as the user entered it. */
+export type ServerDraft_Serialize = {
+	/**  The saved server it changes; `None` adds one. */
+	id: number | null,
+	/**  Empty takes the name of that computer. */
+	name: string,
+	address: string,
+	/**  `None` keeps the one saved for that address. */
+	apiKey: string | null,
+};
+
+export type ServerSettings = ServerSettings_Serialize | ServerSettings_Deserialize;
+
+export type ServerSettings_Deserialize = {
+	/**  The one that transcribes; `None` while this PC does. */
+	using?: number | null,
+	saved?: SavedServer_Deserialize[],
+};
+
+export type ServerSettings_Serialize = {
+	/**  The one that transcribes; `None` while this PC does. */
+	using: number | null,
+	saved: SavedServer_Serialize[],
+};
+
+/**
+ *  The server as the windows see it, in the shapes of this PC's models, so one
+ *  screen shows either.
+ */
+export type ServerStatus = ServerStatus_Serialize | ServerStatus_Deserialize;
+
+/**
+ *  The server as the windows see it, in the shapes of this PC's models, so one
+ *  screen shows either.
+ */
+export type ServerStatus_Deserialize = {
+	/**  The saved server this is about; `None` while this PC transcribes. */
+	id?: number | null,
+	link: Link,
+	/**  Catalog id of the model it transcribes with. */
+	selected?: string | null,
+	models: DownloadedModel[],
+	downloads: Download_Deserialize[],
+};
+
+/**
+ *  The server as the windows see it, in the shapes of this PC's models, so one
+ *  screen shows either.
+ */
+export type ServerStatus_Serialize = {
+	/**  The saved server this is about; `None` while this PC transcribes. */
+	id: number | null,
+	link: Link,
+	/**  Catalog id of the model it transcribes with. */
+	selected: string | null,
+	models: DownloadedModel[],
+	downloads: Download_Serialize[],
+};
+
 /**  What the windows mirror of the saved preferences. Keys never belong here. */
 export type SettingsView = SettingsView_Serialize | SettingsView_Deserialize;
 
 /**  What the windows mirror of the saved preferences. Keys never belong here. */
 export type SettingsView_Deserialize = {
 	/**
-	 *  Catalog id of the model recordings use: the saved choice, else the
-	 *  recommended pick.
+	 *  Catalog id of the model recordings use: the server's while it
+	 *  transcribes, else this PC's. With none on disk, the one to download.
 	 */
 	activeModel: string,
+	server: ServerSettings_Deserialize,
+	host: HostSettings_Deserialize,
 	/**  The models for the saved language on this machine, best first. */
 	ranking: ModelRanking_Deserialize,
 	/**  The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`). */
@@ -946,10 +1117,12 @@ export type SettingsView_Deserialize = {
 /**  What the windows mirror of the saved preferences. Keys never belong here. */
 export type SettingsView_Serialize = {
 	/**
-	 *  Catalog id of the model recordings use: the saved choice, else the
-	 *  recommended pick.
+	 *  Catalog id of the model recordings use: the server's while it
+	 *  transcribes, else this PC's. With none on disk, the one to download.
 	 */
 	activeModel: string,
+	server: ServerSettings_Serialize,
+	host: HostSettings_Serialize,
 	/**  The models for the saved language on this machine, best first. */
 	ranking: ModelRanking_Serialize,
 	/**  The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`). */
@@ -967,7 +1140,7 @@ export type SettingsView_Serialize = {
 };
 
 /**  The name of a slice, for a window to say which ones it mirrors. */
-export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals";
+export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "server" | "host" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals";
 
 /**  Where the capsule shows the live transcript. Other shapes have one place. */
 export type TranscriptPlacement =

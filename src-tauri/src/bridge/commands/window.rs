@@ -4,6 +4,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::data::Database;
 use crate::platform::pill::{self, clickthrough::PillHitbox};
+use crate::platform::remote;
 use crate::session::Recorder;
 
 use super::error::ApiError;
@@ -14,6 +15,18 @@ use super::error::ApiError;
 pub async fn wait_for_app_ready(db: State<'_, Database>) -> Result<(), ApiError> {
     db.pool().await?;
     Ok(())
+}
+
+/// Show the main window, now that its page has painted, unless the app was
+/// started only to serve. The tray opens it then.
+#[tauri::command]
+pub fn reveal_main_window(window: tauri::WebviewWindow) -> Result<(), ApiError> {
+    if remote::started_to_serve() {
+        return Ok(());
+    }
+    window
+        .show()
+        .map_err(|e| ApiError::new("window_error", e.to_string()))
 }
 
 /// Refuse new recordings before installing an update, until `cancel_restart`.

@@ -5,6 +5,7 @@
 pub mod formatter;
 mod migrate;
 mod secrets;
+pub mod server;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,9 @@ use crate::sync::lock_recovering;
 use crate::text::llm::FormatConfig;
 
 use formatter::{FormatterDraft, FormatterSettings, FormatterView};
+use secrets::ApiKey;
 pub use secrets::Secrets;
+use server::{HostSettings, SavedServer, ServerSettings};
 
 const FILE_NAME: &str = "settings.json";
 const VERSION: u32 = 1;
@@ -254,6 +257,8 @@ struct SettingsFile {
     hotkeys: HotkeyBindings,
     /// Catalog id of the chosen model; `None` follows the recommendation.
     model: Option<String>,
+    server: ServerSettings,
+    host: HostSettings,
     model_unload: ModelUnload,
     /// ISO code or `auto`; `None` when never chosen.
     language: Option<String>,
@@ -266,25 +271,53 @@ struct SettingsFile {
     pill: PillSettings,
 }
 
-/// What a write can change: the file, and which providers have a key in the
-/// credential store, so building the view never asks the store.
+/// What a write can change: the file, and what the view needs from elsewhere,
+/// so building it never asks the credential store or the disk.
 #[derive(Debug, Clone, PartialEq)]
 struct Saved {
     file: SettingsFile,
+    /// The providers with a key in the credential store.
     keyed: BTreeSet<String>,
+    /// Ids of the models on disk, least capable first.
+    on_disk: Vec<String>,
     /// Whether models run on a GPU, which the recommendation weighs.
     on_gpu: bool,
 }
 
 impl Saved {
+    /// The model recordings use: the server's while it transcribes, else this
+    /// PC's choice, or while that isn't on disk the most capable one that is.
+    /// The saved choice stays, for when its file is back.
     fn active_model(&self) -> &'static ModelEntry {
-        let id = self
-            .file
-            .model
+        let server = self.file.server.in_use();
+        let chosen = server.map_or(&self.file.model, |server| &server.model);
+        let mut id = chosen
             .as_deref()
             .and_then(canonical_override)
             .unwrap_or_else(|| self.picks().best.id.as_str());
+        if server.is_none() && !self.on_disk.iter().any(|on_disk| on_disk == id) {
+            id = self.on_disk.last().map_or(id, String::as_str);
+        }
         catalog::find(id).expect("selected model is in the catalog")
+    }
+
+    /// Apply a `change` that can switch the active model, and reset a language
+    /// the new one doesn't speak. Returns whether it did. Both share one write,
+    /// so no other change can land in between.
+    fn switch_model(&mut self, change: impl FnOnce(&mut SettingsFile)) -> bool {
+        let before = self.active_model();
+        change(&mut self.file);
+        let model = self.active_model();
+        let reset = model.id != before.id
+            && self
+                .file
+                .language
+                .as_deref()
+                .is_some_and(|code| !language::model_covers(model, code));
+        if reset {
+            self.file.language = Some(language::DEFAULT.to_owned());
+        }
+        reset
     }
 
     fn picks(&self) -> provider::Picks {
@@ -304,9 +337,11 @@ impl Saved {
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
-    /// Catalog id of the model recordings use: the saved choice, else the
-    /// recommended pick.
+    /// Catalog id of the model recordings use: the server's while it
+    /// transcribes, else this PC's. With none on disk, the one to download.
     pub active_model: String,
+    pub server: ServerSettings,
+    pub host: HostSettings,
     /// The models for the saved language on this machine, best first.
     pub ranking: ModelRanking,
     /// The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`).
@@ -329,6 +364,8 @@ impl Slice for Saved {
         let model = self.active_model();
         Patch::Settings(Box::new(SettingsView {
             active_model: model.id.clone(),
+            server: file.server.clone(),
+            host: file.host,
             ranking: provider::rank(file.language.as_deref(), self.on_gpu),
             hotkeys: file.hotkeys.clone(),
             language: language::options(model, file.language.as_deref()),
@@ -347,13 +384,14 @@ pub struct Settings {
     path: PathBuf,
     saved: Store<Saved>,
     secrets: Secrets,
-    changing_formatter: Mutex<()>,
+    /// Held while a key and what the file says of it change together.
+    changing_keys: Mutex<()>,
 }
 
 impl Settings {
     /// Read `settings.json`, importing the per-setting files of older
-    /// versions when it does not exist yet.
-    pub fn load(app_data_dir: &Path, secrets: Secrets) -> Self {
+    /// versions when it does not exist yet. `on_disk`: see `set_on_disk`.
+    pub fn load(app_data_dir: &Path, secrets: Secrets, on_disk: Vec<String>) -> Self {
         let path = app_data_dir.join(FILE_NAME);
         let file = if let Ok(json) = std::fs::read_to_string(&path) {
             serde_json::from_str(&json).unwrap_or_else(|e| {
@@ -372,7 +410,7 @@ impl Settings {
             .formatter
             .endpoints
             .keys()
-            .filter(|provider| secrets.api_key(provider).is_some())
+            .filter(|provider| secrets.api_key(ApiKey::Formatter(provider)).is_some())
             .cloned()
             .collect();
         Self {
@@ -380,10 +418,11 @@ impl Settings {
             saved: Store::new(Saved {
                 file,
                 keyed,
+                on_disk,
                 on_gpu: provider::on_gpu(),
             }),
             secrets,
-            changing_formatter: Mutex::default(),
+            changing_keys: Mutex::default(),
         }
     }
 
@@ -415,25 +454,184 @@ impl Settings {
         self.saved.read(Saved::active_model)
     }
 
-    /// The language reset shares the model write, so a newer selection or
-    /// language change cannot land between the decision and its commit.
-    pub fn select_model(&self, entry: Option<&ModelEntry>) -> std::io::Result<(Committed, bool)> {
+    /// Note the ids of the models on disk, least capable first.
+    pub fn set_on_disk(&self, on_disk: Vec<String>) {
+        self.saved.set(|saved| saved.on_disk = on_disk);
+    }
+
+    /// Save a `change` to which model is active. Also returns whether it reset
+    /// the language.
+    fn switch_model(
+        &self,
+        change: impl FnOnce(&mut SettingsFile),
+    ) -> std::io::Result<(Committed, bool)> {
         let mut reset = false;
-        let committed = self.update(|saved| {
-            let changed = entry.is_some_and(|entry| saved.active_model().id != entry.id);
-            saved.file.model = entry.map(|entry| entry.id.clone());
-            if changed
-                && saved
-                    .file
-                    .language
-                    .as_deref()
-                    .is_some_and(|code| !language::model_covers(saved.active_model(), code))
-            {
-                saved.file.language = Some(language::DEFAULT.to_owned());
-                reset = true;
-            }
-        })?;
+        let committed = self.update(|saved| reset = saved.switch_model(change))?;
         Ok((committed, reset))
+    }
+
+    /// Choose this PC's model. Also returns whether that reset the language.
+    pub fn select_model(&self, entry: Option<&ModelEntry>) -> std::io::Result<(Committed, bool)> {
+        self.switch_model(|file| file.model = entry.map(|entry| entry.id.clone()))
+    }
+
+    /// Whether a server transcribes instead of this PC.
+    pub fn uses_server(&self) -> bool {
+        self.server_id().is_some()
+    }
+
+    /// The server that transcribes; `None` when this PC does.
+    pub fn server_id(&self) -> Option<u32> {
+        self.read(|f| f.server.in_use().map(|server| server.id))
+    }
+
+    /// Whether this PC transcribes for other devices. Not while a server does
+    /// its own: audio is never passed on.
+    pub fn shares(&self) -> bool {
+        self.read(|f| f.host.enabled && f.server.in_use().is_none())
+    }
+
+    /// Transcribe for other devices, which takes transcribing here. Also
+    /// returns whether that reset the language.
+    pub fn set_sharing(&self, enabled: bool) -> std::io::Result<(Committed, bool)> {
+        self.switch_model(|file| {
+            file.host.enabled = enabled;
+            if enabled {
+                file.server.using = None;
+            }
+        })
+    }
+
+    pub fn set_key_required(&self, required: bool) -> std::io::Result<Committed> {
+        self.update(|saved| saved.file.host.require_key = required)
+    }
+
+    /// The key other devices connect with, saved from `new` the first time;
+    /// `None` if they need none.
+    pub fn host_key(
+        &self,
+        new: impl FnOnce() -> Result<String, String>,
+    ) -> Result<Option<String>, String> {
+        let _changing = lock_recovering(&self.changing_keys);
+        if !self.read(|f| f.host.require_key) {
+            return Ok(None);
+        }
+        if let Some(key) = self.secrets.read_api_key(ApiKey::Host)? {
+            return Ok(Some(key));
+        }
+        let key = new()?;
+        self.secrets.set_api_key(ApiKey::Host, &key)?;
+        Ok(Some(key))
+    }
+
+    pub fn replace_host_key(&self, key: &str) -> Result<(), String> {
+        let _changing = lock_recovering(&self.changing_keys);
+        self.secrets.set_api_key(ApiKey::Host, key)
+    }
+
+    pub fn saved_server(&self, id: u32) -> Option<SavedServer> {
+        self.read(|f| f.server.get(id).cloned())
+    }
+
+    pub fn is_using(&self, id: u32) -> bool {
+        self.read(|f| f.server.using == Some(id))
+    }
+
+    pub fn rename_server(&self, id: u32, name: String) -> std::io::Result<Committed> {
+        self.update(|saved| {
+            if let Some(server) = saved.file.server.get_mut(id) {
+                server.name = name;
+            }
+        })
+    }
+
+    /// The server that transcribes, and its key.
+    pub fn server_access(&self) -> Option<(SavedServer, Option<String>)> {
+        let server = self.read(|f| f.server.in_use().cloned())?;
+        let api_key = self.server_key(&server);
+        Some((server, api_key))
+    }
+
+    pub fn server_key(&self, server: &SavedServer) -> Option<String> {
+        server
+            .has_key
+            .then(|| self.secrets.api_key(ApiKey::Server(server.id)))
+            .flatten()
+    }
+
+    /// Save a server over the one with `id`, or as a new one and transcribe
+    /// there. Also returns whether that reset the language.
+    pub fn save_server(
+        &self,
+        id: Option<u32>,
+        name: &str,
+        address: &str,
+        api_key: Option<&str>,
+    ) -> Result<(Committed, bool), String> {
+        let _changing = lock_recovering(&self.changing_keys);
+        let new_id = self.read(|f| f.server.next_id());
+        let account = ApiKey::Server(id.unwrap_or(new_id));
+        let before = self.secrets.read_api_key(account)?;
+        self.secrets.replace_api_key(account, api_key)?;
+        self.switch_model(|file| {
+            let saved = &mut file.server.saved;
+            let place = saved.iter().position(|server| Some(server.id) == id);
+            let model = place
+                .filter(|&at| saved[at].address == address)
+                .and_then(|at| saved[at].model.clone());
+            let server = SavedServer {
+                id: id.unwrap_or(new_id),
+                name: name.to_string(),
+                address: address.to_string(),
+                has_key: api_key.is_some(),
+                model,
+            };
+            if let Some(at) = place {
+                saved[at] = server;
+            } else {
+                file.server.using = Some(server.id);
+                saved.push(server);
+            }
+        })
+        .map_err(|e| {
+            // The old address needs its own key back.
+            if let Err(restore) = self.secrets.replace_api_key(account, before.as_deref()) {
+                log::error!("could not restore the server's API key: {restore}");
+            }
+            e.to_string()
+        })
+    }
+
+    /// Forget a server. Also returns whether that reset the language.
+    pub fn remove_server(&self, id: u32) -> Result<(Committed, bool), String> {
+        let _changing = lock_recovering(&self.changing_keys);
+        let removed = self
+            .switch_model(|file| {
+                file.server.saved.retain(|server| server.id != id);
+                file.server.using = file.server.using.filter(|&using| using != id);
+            })
+            .map_err(|e| e.to_string())?;
+        self.secrets.replace_api_key(ApiKey::Server(id), None)?;
+        Ok(removed)
+    }
+
+    /// Transcribe on the server with `id`, or on this PC. Also returns whether
+    /// that reset the language.
+    pub fn use_server(&self, id: Option<u32>) -> std::io::Result<(Committed, bool)> {
+        self.switch_model(|file| {
+            file.server.using = id.filter(|&id| file.server.get(id).is_some());
+        })
+    }
+
+    /// Note the model the server with `id` has now. Returns whether that reset
+    /// the language.
+    pub fn follow_server_model(&self, id: u32, model: Option<String>) -> std::io::Result<bool> {
+        self.switch_model(|file| {
+            if let Some(server) = file.server.get_mut(id) {
+                server.model = model;
+            }
+        })
+        .map(|(_, reset)| reset)
     }
 
     pub fn model_unload(&self) -> ModelUnload {
@@ -540,25 +738,26 @@ impl Settings {
 
     /// The endpoint goes to the file, its key to the credential store.
     pub fn save_formatter_endpoint(&self, draft: &FormatterDraft) -> Result<Committed, String> {
-        let _changing = lock_recovering(&self.changing_formatter);
+        let _changing = lock_recovering(&self.changing_keys);
         let Some(key) = draft.profile.api_key.as_deref().map(str::trim) else {
             return self
                 .update(|s| draft.apply(&mut s.file.formatter))
                 .map_err(|e| e.to_string());
         };
         let provider = &draft.provider;
-        let before = self.secrets.read_api_key(provider)?;
+        let account = ApiKey::Formatter(provider);
+        let before = self.secrets.read_api_key(account)?;
         let next = (!key.is_empty()).then_some(key);
-        self.secrets.replace_api_key(provider, next)?;
+        self.secrets.replace_api_key(account, next)?;
         match self.update(|s| {
             draft.apply(&mut s.file.formatter);
             s.set_key_status(provider, next.is_some());
         }) {
             Ok(committed) => Ok(committed),
             Err(e) => {
-                if let Err(restore) = self.secrets.replace_api_key(provider, before.as_deref()) {
+                if let Err(restore) = self.secrets.replace_api_key(account, before.as_deref()) {
                     log::error!("saving the formatter endpoint failed: {e}; restoring its API key failed: {restore}");
-                    let has_key = self.secrets.read_api_key(provider).map_or_else(
+                    let has_key = self.secrets.read_api_key(account).map_or_else(
                         |e| {
                             log::warn!("{e}");
                             next.is_some()
@@ -575,14 +774,14 @@ impl Settings {
 
     /// The formatter as the finalize step calls it, with its key.
     pub fn format_config(&self) -> FormatConfig {
-        let _changing = lock_recovering(&self.changing_formatter);
+        let _changing = lock_recovering(&self.changing_keys);
         self.read(|f| f.formatter.clone()).resolve(&self.secrets)
     }
 
     /// An unsaved draft from the settings screen, completed with the saved
     /// key where the draft leaves it unchanged.
     pub fn format_config_for(&self, draft: &FormatterDraft) -> FormatConfig {
-        let _changing = lock_recovering(&self.changing_formatter);
+        let _changing = lock_recovering(&self.changing_keys);
         draft.resolve(&self.secrets)
     }
 }

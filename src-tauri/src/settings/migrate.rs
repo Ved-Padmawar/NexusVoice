@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::formatter::{Endpoint, FormatterSettings, DEFAULT_PROVIDER};
-use super::{HotkeyBindings, Secrets, SettingsFile};
+use super::secrets::{ApiKey, Secrets};
+use super::{HotkeyBindings, SettingsFile};
 
 const HOTKEYS: &str = "hotkeys.json";
 const MODEL: &str = "model_override";
@@ -115,7 +116,7 @@ fn formatter_from(config: LegacyFormatConfig, secrets: &Secrets) -> FormatterSet
         .map(|(provider, profile)| {
             let key = profile.api_key.trim();
             if !key.is_empty() {
-                if let Err(e) = secrets.set_api_key(&provider, key) {
+                if let Err(e) = secrets.set_api_key(ApiKey::Formatter(&provider), key) {
                     log::error!("{e}");
                 }
             }

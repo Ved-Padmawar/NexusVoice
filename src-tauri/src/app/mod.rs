@@ -5,10 +5,12 @@ mod bindings;
 use tauri::Manager;
 
 use crate::data::Database;
+use crate::host::Host;
 use crate::jobs::Jobs;
 use crate::models::{cache::EngineCache, cuda::CudaPack, library::ModelLibrary};
 use crate::platform::{hardware, hotkeys::Hotkeys, pill, remote, tray};
 use crate::recordings::Recordings;
+use crate::server::Server;
 use crate::session::Recorder;
 use crate::settings::{Secrets, Settings};
 use crate::text::dictionary::Dictionary;
@@ -97,7 +99,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder.on_window_event(pill::window::on_window_event);
     builder
-        // A second launch is either a dictation flag (the Wayland path, where
+        // A second launch is either a flag (a dictation one on Wayland, where
         // the desktop owns the shortcut) or the user reopening the window.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if !remote::handle_args(app, &args) {
@@ -141,14 +143,21 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     // The database opens in the background; only the settings file is read here.
     let secrets = Secrets::new(app.config().identifier.clone());
-    app.manage(Settings::load(&app_data_dir, secrets));
+    let library = ModelLibrary::new(models_dir.clone());
+    app.manage(Settings::load(
+        &app_data_dir,
+        secrets,
+        library.ids_on_disk(),
+    ));
+    app.manage(library);
     reset_input_device_saved_by_name(&app.state::<Settings>());
     app.manage(Database::default());
     app.manage(Dictionary::new());
-    app.manage(EngineCache::new(models_dir.clone(), app_data_dir.clone()));
-    app.manage(ModelLibrary::new(models_dir));
+    app.manage(EngineCache::new(models_dir, app_data_dir.clone()));
     app.manage(CudaPack::new(app_data_dir.clone(), cuda_damaged));
     CudaPack::check_at_start(app.handle());
+    app.manage(Server::new());
+    app.manage(Host::new());
     app.manage(Recorder::new());
     app.state::<Recorder>()
         .set_keep_mic_open(app.state::<Settings>().keep_mic_open());
@@ -172,8 +181,12 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     remote::listen_for_signals(app.handle().clone());
 
-    // Preload so the first transcription is instant; recording start retries.
-    EngineCache::warm(app.handle());
+    // Now, so the first transcription is instant; recording start retries.
+    Server::follow_settings(app.handle());
+    Host::follow_settings(app.handle());
+    if remote::started_to_serve() {
+        remote::serve(app.handle());
+    }
     crate::models::idle::spawn_watcher(app.handle().clone());
     Ok(())
 }

@@ -1,9 +1,30 @@
-//! Formatter API keys in the OS credential store: Credential Manager on
+//! API keys in the OS credential store: Credential Manager on
 //! Windows, the Secret Service on Linux, the Keychain on macOS.
 
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry, Error};
+
+/// Whose key it is.
+#[derive(Debug, Clone, Copy)]
+pub enum ApiKey<'a> {
+    /// A formatter provider, by preset id.
+    Formatter(&'a str),
+    /// A server this PC can transcribe on, by id.
+    Server(u32),
+    /// This PC as a server.
+    Host,
+}
+
+impl ApiKey<'_> {
+    fn account(self) -> String {
+        match self {
+            Self::Formatter(provider) => format!("formatter-api-key:{provider}"),
+            Self::Server(id) => format!("server-api-key:{id}"),
+            Self::Host => "host-api-key".to_string(),
+        }
+    }
+}
 
 pub struct Secrets {
     /// The app identifier, so dev and release builds keep separate keys.
@@ -32,44 +53,43 @@ impl Secrets {
         }
     }
 
-    fn entry(&self, provider: &str) -> Result<Entry, Error> {
-        self.store.as_ref().ok_or(Error::NoDefaultStore)?.build(
-            &self.service,
-            &format!("formatter-api-key:{provider}"),
-            None,
-        )
+    fn entry(&self, of: ApiKey) -> Result<Entry, Error> {
+        self.store
+            .as_ref()
+            .ok_or(Error::NoDefaultStore)?
+            .build(&self.service, &of.account(), None)
     }
 
     /// `None` when no key is saved or the store cannot be read.
-    pub fn api_key(&self, provider: &str) -> Option<String> {
-        self.read_api_key(provider)
+    pub fn api_key(&self, of: ApiKey) -> Option<String> {
+        self.read_api_key(of)
             .map_err(|e| log::warn!("{e}"))
             .ok()
             .flatten()
     }
 
-    pub fn read_api_key(&self, provider: &str) -> Result<Option<String>, String> {
-        match off_runtime(|| self.entry(provider)?.get_password()) {
+    pub fn read_api_key(&self, of: ApiKey) -> Result<Option<String>, String> {
+        match off_runtime(|| self.entry(of)?.get_password()) {
             Ok(key) => Ok(Some(key)),
             Err(Error::NoEntry) => Ok(None),
-            Err(e) => Err(format!("could not read the {provider} API key: {e}")),
+            Err(e) => Err(format!("could not read {}: {e}", of.account())),
         }
     }
 
-    pub fn replace_api_key(&self, provider: &str, key: Option<&str>) -> Result<(), String> {
+    pub fn replace_api_key(&self, of: ApiKey, key: Option<&str>) -> Result<(), String> {
         match key {
-            Some(key) => self.set_api_key(provider, key),
-            None => self.delete_api_key(provider),
+            Some(key) => self.set_api_key(of, key),
+            None => self.delete_api_key(of),
         }
     }
 
-    pub fn set_api_key(&self, provider: &str, key: &str) -> Result<(), String> {
-        off_runtime(|| self.entry(provider)?.set_password(key))
+    pub fn set_api_key(&self, of: ApiKey, key: &str) -> Result<(), String> {
+        off_runtime(|| self.entry(of)?.set_password(key))
             .map_err(|e| format!("could not save the API key: {e}"))
     }
 
-    fn delete_api_key(&self, provider: &str) -> Result<(), String> {
-        match off_runtime(|| self.entry(provider)?.delete_credential()) {
+    fn delete_api_key(&self, of: ApiKey) -> Result<(), String> {
+        match off_runtime(|| self.entry(of)?.delete_credential()) {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
             Err(e) => Err(format!("could not remove the API key: {e}")),
         }
