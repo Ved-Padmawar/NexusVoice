@@ -10,11 +10,12 @@ import { VendorMark } from '../../shared/ui/VendorMark'
 import { useChoice } from '../../app/useChoice'
 import { formatModelSize, isStreaming, PICK_LABEL, type CatalogModel, type ModelId, type PickRole } from './models'
 import {
-  NO_MODELS, startDownload, useActiveModelDownloaded, useActiveModelId, useCatalog, useDownload, useHardwareProfile,
-  useLanguages, useRanking, useRankedLanguageName,
+  NO_MODELS, startDownload, useCatalog, useDownload, useHardwareProfile, useLanguages, useModelInUse, useOnServer,
+  useRanking, useRankedLanguageName,
 } from './queries'
 import { AUTO, LanguageSelect } from './LanguageSelect'
 import { AccuracyMeter, SpeedMeter } from './Meter'
+import { ServerModal } from './ServerModal'
 import { useAppStore } from '../../app/store/useAppStore'
 import { Button } from '../../shared/ui/Button'
 import { Modal } from '../../shared/ui/Modal'
@@ -87,13 +88,18 @@ export function ModelPickerModal() {
 
   // Returning user whose modelChosen got reset but model is on disk: skip the
   // modal. Judged as it opens only; later changes follow the user's pick.
-  const activeId = useActiveModelId()
-  const activeDownloaded = useActiveModelDownloaded()
-  const [onDiskAtOpen] = useState(activeDownloaded)
+  const inUse = useModelInUse()
+  const [onDiskAtOpen] = useState(inUse !== null)
   useEffect(() => {
     if (onDiskAtOpen) setModelChosen(true)
   }, [onDiskAtOpen, setModelChosen])
 
+  // A server that already has a model leaves nothing to choose.
+  const [serverOpen, setServerOpen] = useState(false)
+  const onServer = useOnServer()
+  useEffect(() => {
+    if (onServer && inUse) setModelChosen(true)
+  }, [onServer, inUse, setModelChosen])
 
   // The pick whose download is awaited, from the click on, so a cancel that
   // lands while the download is still starting is not missed.
@@ -128,7 +134,7 @@ export function ModelPickerModal() {
 
   const download = useDownload(selected)
   // Close once Rust reports the pick active and on disk.
-  const switched = activeId === selected && activeDownloaded
+  const switched = inUse === selected
   useEffect(() => {
     if (confirmed && switched) setModelChosen(true)
   }, [confirmed, switched, setModelChosen])
@@ -324,28 +330,37 @@ export function ModelPickerModal() {
                 Try again
               </Button>
             ) : (
-            <Button
-              variant="tinted"
-              className="shrink-0 min-w-44"
-              onClick={handleConfirm}
-              disabled={confirming || !selected}
-            >
-              {confirming ? (
-                <>
-                  <CircleNotchIcon size={12} className="animate-spin" weight="bold" />
-                  Starting download…
-                </>
-              ) : (
-                <>
-                  <DownloadSimpleIcon size={12} weight="bold" />
-                  Download &amp; continue
-                </>
-              )}
-            </Button>
+              <span className="flex shrink-0 gap-2">
+                {!onServer && (
+                  <Button variant="ghost" onClick={() => setServerOpen(true)} disabled={confirming}>
+                    Use a server instead
+                  </Button>
+                )}
+                <Button
+                  variant="tinted"
+                  className="shrink-0 min-w-44"
+                  onClick={handleConfirm}
+                  disabled={confirming || !selected}
+                >
+                  {confirming ? (
+                    <>
+                      <CircleNotchIcon size={12} className="animate-spin" weight="bold" />
+                      Starting download…
+                    </>
+                  ) : (
+                    <>
+                      <DownloadSimpleIcon size={12} weight="bold" />
+                      Download &amp; continue
+                    </>
+                  )}
+                </Button>
+              </span>
             )}
           </div>
         )}
       </div>
+
+      <ServerModal open={serverOpen} onClose={() => setServerOpen(false)} />
     </Modal>
   )
 }

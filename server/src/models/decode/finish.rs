@@ -1,0 +1,96 @@
+//! The end of a recording: its transcript from whichever decode path ran, with
+//! one more try over the whole audio when that path failed.
+
+use crate::models::transcript::strip_leading_dashes;
+use crate::models::TranscriptionEngine;
+
+use super::local_agreement::{self, contains_speech, FinalText, LocalAgreementSession};
+use super::streaming::Streamed;
+
+const AUDIO_FAILED: &str = "Couldn't process the recorded audio. Please try again.";
+
+/// A finished recording's transcript.
+pub struct Outcome {
+    pub text: String,
+    /// `false` when the end of the recording may be missing.
+    pub complete: bool,
+    /// Voice detection found speech that no words came from.
+    pub heard_speech: bool,
+    /// See [`TranscriptionEngine::output_language`].
+    pub language: Option<String>,
+}
+
+/// Turn a recording into its transcript: `streamed` if the native stream made
+/// one, else what `session` committed plus the audio it had not reached. No
+/// session decodes all of `samples`. Errors are fit to show.
+pub fn finish(
+    engine: &TranscriptionEngine,
+    session: Option<LocalAgreementSession>,
+    streamed: Option<Streamed>,
+    samples: &[f32],
+    sample_rate: u32,
+    language: Option<&str>,
+) -> Result<Outcome, &'static str> {
+    let run_buffer = |session| decode_buffer(engine, session, samples, sample_rate, language);
+    let first = match streamed {
+        Some(Streamed { text, truncated }) => Ok(FinalText {
+            text,
+            complete: !truncated,
+        }),
+        None => run_buffer(session),
+    };
+    let speech = || contains_speech(samples, sample_rate);
+    let FinalText { text, complete } = or_retry(first, speech, || run_buffer(None))?;
+    Ok(Outcome {
+        heard_speech: !has_words(&text) && speech(),
+        // Whisper emits "- " at the start of short utterances.
+        text: strip_leading_dashes(&text).to_string(),
+        complete,
+        language: engine.output_language(language),
+    })
+}
+
+/// `first`, unless it failed: then the whole recording is decoded `again`,
+/// once, from memory. It failed when it lost audio, or found no words in
+/// `speech`. A retry that does no better never costs the text already there.
+fn or_retry(
+    first: Result<FinalText, &'static str>,
+    speech: impl Fn() -> bool,
+    again: impl FnOnce() -> Result<FinalText, &'static str>,
+) -> Result<FinalText, &'static str> {
+    let failed = first
+        .as_ref()
+        .map_or(true, |f| !f.complete || (!has_words(&f.text) && speech()));
+    if !failed {
+        return first;
+    }
+    log::warn!("the transcription failed; decoding the whole recording once more");
+    match (first, again()) {
+        (Ok(first), Ok(retry)) if has_words(&retry.text) => {
+            Ok(if retry.complete || !has_words(&first.text) {
+                retry
+            } else {
+                first
+            })
+        }
+        (Ok(first), _) => Ok(first),
+        (Err(_), retry) => retry,
+    }
+}
+
+fn has_words(text: &str) -> bool {
+    text.chars().any(char::is_alphanumeric)
+}
+
+fn decode_buffer(
+    engine: &TranscriptionEngine,
+    session: Option<LocalAgreementSession>,
+    samples: &[f32],
+    sample_rate: u32,
+    language: Option<&str>,
+) -> Result<FinalText, &'static str> {
+    local_agreement::finalize(session, samples, sample_rate, engine, language).map_err(|e| {
+        log::error!("finalize failed: {e}");
+        AUDIO_FAILED
+    })
+}

@@ -16,6 +16,8 @@ use crate::models::cache::EngineCache;
 use crate::models::decode::{LocalAgreementSession, Streamed};
 use crate::models::preprocess::To16k;
 use crate::models::vad::SilenceGate;
+use crate::server::dictation::Answer;
+use crate::server::Server;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
@@ -73,16 +75,25 @@ pub struct Capture {
     /// Transcript the native stream produced. `None` means finalize
     /// decodes the buffer itself.
     pub streamed: Arc<Mutex<Option<Streamed>>>,
-    /// Signalled when the native-stream worker is done, so finalize does
-    /// not read `streamed` before its tail is in.
+    /// What the server made of the recording, when it decodes.
+    pub answer: Arc<Mutex<Option<Answer>>>,
+    /// The recording was thrown away, so nobody waits for its text.
+    pub discarded: Arc<AtomicBool>,
+    /// Signalled when the worker that streams the audio is done, so finalize
+    /// does not read `streamed` or `answer` before its tail is in.
     pub stream_done: Arc<(Mutex<bool>, Condvar)>,
 }
 
-pub fn spawn_all(app: &AppHandle, capture: &Capture, ticket: &Ticket) {
+/// Start the workers of a recording that is decoded here, or `on_server`.
+pub fn spawn_all(app: &AppHandle, capture: &Capture, ticket: &Ticket, on_server: bool) {
     *lock_recovering(&capture.stream_done.0) = false;
     spawn_waveform(app, capture.clone(), ticket.clone());
-    spawn_local_agreement(app, capture.clone(), ticket.clone());
-    spawn_native_stream(app, capture.clone(), ticket.clone());
+    if on_server {
+        spawn_server_stream(app, capture.clone(), ticket.clone());
+    } else {
+        spawn_local_agreement(app, capture.clone(), ticket.clone());
+        spawn_native_stream(app, capture.clone(), ticket.clone());
+    }
 }
 
 /// The live preview a decode worker sends the pill, built only while shown.
@@ -139,6 +150,99 @@ impl Drop for StreamDone {
     }
 }
 
+/// Hand `feed` the recording as 16 kHz audio while it grows, until capture has
+/// ended and all of it was fed. The flag marks the last call.
+fn follow_recording(
+    capture: &Capture,
+    ticket: &Ticket,
+    mut feed: impl FnMut(Result<Vec<f32>, String>, bool),
+) {
+    // Built on the first audio: the mic sets its rate when it opens.
+    let mut converter: Option<To16k> = None;
+    let mut taken = 0usize;
+    loop {
+        // Capture outlives `capturing` by the post-roll. Flags are read before
+        // the buffer, so the pass that sees both off has everything.
+        let last = !(capture.capturing.load(Ordering::SeqCst) || capture.mic.is_armed());
+        let chunk = {
+            let buf = lock_recovering(&capture.audio);
+            // Under the lock `prepare` clears with, so `taken` stays in range.
+            if !ticket.is_current() {
+                return;
+            }
+            let chunk = buf.copy_from(taken);
+            taken = buf.len();
+            chunk
+        };
+        feed(convert(&mut converter, capture, &chunk, last), last);
+        if last {
+            return;
+        }
+        // Woken by the disarm, so the tail is fed without waiting out a poll.
+        capture.mic.wait_while_armed(STREAM_POLL);
+    }
+}
+
+fn convert(
+    converter: &mut Option<To16k>,
+    capture: &Capture,
+    chunk: &[f32],
+    last: bool,
+) -> Result<Vec<f32>, String> {
+    let converter = match converter {
+        Some(converter) => converter,
+        None if chunk.is_empty() => return Ok(Vec::new()),
+        None => converter.insert(To16k::new(*lock_recovering(&capture.sample_rate))?),
+    };
+    let mut pcm = converter.push(chunk)?;
+    if last {
+        pcm.extend(converter.finish()?);
+    }
+    Ok(pcm)
+}
+
+/// Stream the recording to the server, which decodes it as it comes, and stash
+/// its answer for finalize to collect.
+fn spawn_server_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _done = StreamDone {
+            flag: Arc::clone(&capture.stream_done),
+            ticket: ticket.clone(),
+        };
+        let answer = stream_to_server(&app, &capture, &ticket);
+        let mut stashed = lock_recovering(&capture.answer);
+        if ticket.is_current() {
+            *stashed = Some(answer);
+        }
+    });
+}
+
+fn stream_to_server(app: &AppHandle, capture: &Capture, ticket: &Ticket) -> Answer {
+    let server = app.state::<Server>();
+    let language = lock_recovering(&capture.language).clone();
+    let mut dictation = server.start(language.as_deref())?;
+    let mut sent = Ok(());
+    let mut text = (String::new(), String::new());
+    let mut preview = Preview::default();
+    follow_recording(capture, ticket, |pcm, _| {
+        if sent.is_ok() {
+            sent = pcm.and_then(|pcm| dictation.push(&pcm));
+        }
+        let newer = dictation.partial();
+        let changed = newer.is_some();
+        if let Some(newer) = newer {
+            text = newer;
+        }
+        preview.send(app, ticket, changed, || text.clone());
+    });
+    if ticket.is_current() {
+        let _ = TranscriptionPartialEnd.emit(app);
+    }
+    sent?;
+    dictation.finish(|| capture.discarded.load(Ordering::SeqCst) || !ticket.is_current())
+}
+
 /// Feed captured audio into a streaming model's own session, stashing the
 /// finished transcript for finalize to collect. The engine may still be
 /// loading, so this worker and the local-agreement one both start, and each
@@ -181,57 +285,25 @@ fn spawn_native_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
         };
         log::info!("decoding via streaming");
 
-        // Built on the first audio: the mic sets its rate when it opens.
-        let mut converter: Option<To16k> = None;
         // Long silence makes streaming models invent or drop words too.
         let mut gate = SilenceGate::default();
         let mut preview = Preview::default();
-
-        // Capture outlives `capturing` by the post-roll. Flags are read before
-        // the buffer, so the pass that sees both off has everything.
-        let mut fed = 0usize;
-        loop {
-            let capturing = capture.capturing.load(Ordering::SeqCst) || capture.mic.is_armed();
-            let chunk = {
-                let buf = lock_recovering(&capture.audio);
-                // Under the lock `prepare` clears with, so `fed` stays in range.
-                if !ticket.is_current() {
-                    break;
+        follow_recording(&capture, &ticket, |pcm, last| {
+            let changed = match pcm {
+                Ok(pcm) => {
+                    let mut speech = gate.push(&pcm);
+                    if last {
+                        speech.extend(gate.finish());
+                    }
+                    !speech.is_empty() && stream.feed(&speech)
                 }
-                let chunk = buf.copy_from(fed);
-                fed = buf.len();
-                chunk
+                Err(e) => {
+                    stream.drop_chunk(&e);
+                    false
+                }
             };
-            if converter.is_none() && !chunk.is_empty() {
-                match To16k::new(*lock_recovering(&capture.sample_rate)) {
-                    Ok(built) => converter = Some(built),
-                    Err(e) => stream.drop_chunk(&e),
-                }
-            }
-            let mut changed = false;
-            if let Some(converter) = converter.as_mut() {
-                let prepared = if capturing {
-                    converter.push(&chunk).map(|pcm| gate.push(&pcm))
-                } else {
-                    converter.push(&chunk).and_then(|mut head| {
-                        head.extend(converter.finish()?);
-                        let mut kept = gate.push(&head);
-                        kept.extend(gate.finish());
-                        Ok(kept)
-                    })
-                };
-                match prepared {
-                    Ok(prepared) => changed = !prepared.is_empty() && stream.feed(&prepared),
-                    Err(e) => stream.drop_chunk(&e),
-                }
-            }
             preview.send(&app, &ticket, changed, || stream.partial());
-            if !capturing {
-                break;
-            }
-            // Woken by the disarm, so the tail is fed without waiting out a poll.
-            capture.mic.wait_while_armed(STREAM_POLL);
-        }
+        });
 
         if ticket.is_current() {
             let _ = TranscriptionPartialEnd.emit(&app);

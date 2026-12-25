@@ -9,8 +9,9 @@ use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
-use crate::bridge::events::{LanguageReset, ModelDownloadCancelled};
+use crate::bridge::events::ModelDownloadCancelled;
 use crate::mirror::{self, Committed, Patch, Slice, Store};
+use crate::server::announce_language;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
@@ -186,6 +187,16 @@ pub struct DownloadedModel {
     pub size_bytes: u64,
 }
 
+impl DownloadedModel {
+    pub fn of(entry: &ModelEntry, size_bytes: u64) -> Self {
+        Self {
+            variant: entry.id.clone(),
+            display_name: entry.display_name.clone(),
+            size_bytes,
+        }
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct OnDisk(Vec<DownloadedModel>);
 
@@ -195,11 +206,7 @@ impl OnDisk {
             .iter()
             .filter_map(|entry| {
                 let size_bytes = models_dir.join(&entry.filename).metadata().ok()?.len();
-                Some(DownloadedModel {
-                    variant: entry.id.clone(),
-                    display_name: entry.display_name.clone(),
-                    size_bytes,
-                })
+                Some(DownloadedModel::of(entry, size_bytes))
             })
             .collect();
         Self(found)
@@ -285,12 +292,8 @@ impl ModelLibrary {
     /// Swap the engine for the model just selected. `reset`: the selection
     /// also reset the language, which the new model doesn't offer.
     fn load_selected(app: &AppHandle, reset: bool) {
-        let cache = app.state::<EngineCache>();
-        cache.unload();
-        if reset {
-            cache.apply_language(&app.state::<Settings>());
-            let _ = LanguageReset.emit(app);
-        }
+        app.state::<EngineCache>().unload();
+        announce_language(app, reset);
         EngineCache::warm(app);
     }
 

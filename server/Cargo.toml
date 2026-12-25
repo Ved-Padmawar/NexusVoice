@@ -1,0 +1,49 @@
+[package]
+name = "nexusvoice-server"
+description = "Self-hosted transcription server for NexusVoice"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# Build the Vulkan compute backend, for AMD and Intel GPUs. Requires the Vulkan
+# SDK at build time.
+vulkan = ["transcribe-cpp/vulkan"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+earshot = "2"
+env_logger = "0.11"
+futures-util = "0.3"
+getrandom = "0.4"
+libc = "0.2"
+log = "0.4"
+opusic-c = "1.6"
+reqwest = { version = "0.13", features = ["stream"] }
+rubato = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+sysinfo = { version = "0.40", default-features = false, features = ["disk"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+# Exact: the CUDA pack is built for one version (RELEASE_TAG in models/cuda).
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["dynamic-backends", "serde"] }
+# The CUDA pack: unpack, verify and preload its libraries.
+base64 = "0.23"
+flate2 = "1"
+libloading = "0.9"
+minisign-verify = "0.3"
+sha2 = "0.11"
+
+[dev-dependencies]
+tempfile = "3"
+tokio-tungstenite = "0.29"
+
+[profile.release]
+# Must stay "unwind": a dictation that panics must not take the server down.
+panic = "unwind"
+codegen-units = 1
+lto = true
+strip = true

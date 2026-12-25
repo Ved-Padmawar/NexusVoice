@@ -47,6 +47,14 @@ impl To16k {
     }
 }
 
+/// A whole recording converted to 16 kHz.
+pub fn to_16k(samples: &[f32], native_rate: u32) -> Result<Vec<f32>, String> {
+    let mut converter = To16k::new(native_rate)?;
+    let mut at_16k = converter.push(samples)?;
+    at_16k.extend(converter.finish()?);
+    Ok(at_16k)
+}
+
 /// Peak normalization to –3 dBFS (peak ≈ 0.707), timeline intact.
 ///
 /// Whisper's mel extraction is level-sensitive and quiet mics transcribe poorly

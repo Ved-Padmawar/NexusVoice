@@ -7,7 +7,7 @@ import { plural } from '../../shared/utils'
 import { formatModelSize } from './models'
 import { VENDORS, vendorForFamily, isRaster } from '../../shared/vendors'
 import { mirrored } from '../../app/mirror'
-import { NO_MODELS, rescanModels, useActiveModelId, useCatalog, useModelsOnDisk } from './queries'
+import { NO_MODELS, rescanModels, useCatalog, useDownloadedModels, useModelInUse, useOnServer } from './queries'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { VendorMark } from '../../shared/ui/VendorMark'
 
@@ -16,10 +16,11 @@ type Props = {
   onClose: () => void
 }
 
-/** Models on this PC: where deleting lives. The total leads; the list, largest first, is the breakdown. */
+/** The downloaded models: where deleting lives. The total leads; the list, largest first, is the breakdown. */
 export function ModelManagerModal({ open, onClose }: Props) {
-  const models = useModelsOnDisk()
-  const activeId = useActiveModelId()
+  const models = useDownloadedModels()
+  const inUse = useModelInUse()
+  const onServer = useOnServer()
   useEffect(() => { if (open) rescanModels() }, [open])
   // A Set: deleting A then B must not re-enable A while it is still going.
   const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set())
@@ -48,7 +49,7 @@ export function ModelManagerModal({ open, onClose }: Props) {
     <Modal open={open} onClose={onClose} aria-labelledby="manager-title" className="max-h-160 w-115">
       <div className="flex shrink-0 items-start gap-3 px-6 pt-5 pb-3">
         <div className="flex-1">
-          <h2 id="manager-title" className="text-sm font-semibold text-fg-2">Models on this PC</h2>
+          <h2 id="manager-title" className="text-sm font-semibold text-fg-2">Models on {onServer ? 'your server' : 'this PC'}</h2>
           <p className="mt-1 flex items-baseline gap-1.5 tabular-nums">
             <span className="text-[30px] leading-none font-bold tracking-[-0.03em] text-fg">{total}</span>
             <span className="text-md font-semibold text-muted">{unit}</span>
@@ -77,7 +78,7 @@ export function ModelManagerModal({ open, onClose }: Props) {
                 </span>
                 <span className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold text-fg">
                   <span className="truncate">{model.displayName}</span>
-                  {model.variant === activeId && (
+                  {model.variant === inUse && (
                     <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-px text-[10px] font-semibold text-accent-ink">In use</span>
                   )}
                 </span>
@@ -115,7 +116,7 @@ export function ModelManagerModal({ open, onClose }: Props) {
       </ul>
 
       <p className="shrink-0 border-t border-line-soft px-6 pt-3 pb-4 text-2xs text-pretty text-muted">
-        Every NexusVoice build on this PC shares these files. Deleting the active model frees its memory; transcription will prompt you to pick a model again.
+        {onServer ? 'Everyone who uses your server shares these files.' : 'Every NexusVoice build on this PC shares these files.'} Deleting the active model frees its memory; transcription will prompt you to pick a model again.
       </p>
     </Modal>
   )

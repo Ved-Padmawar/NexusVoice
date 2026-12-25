@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { commands, events, type Download_Serialize as Download } from '../../shared/bindings'
+import {
+  commands, events, type Download_Serialize as Download, type DownloadedModel,
+} from '../../shared/bindings'
 import { mirrored, useSlice } from '../../app/mirror'
 import { queryClient } from '../../app/queryClient'
 import { queryKeys } from '../../shared/queryKeys'
@@ -28,19 +30,41 @@ export function useHardwareProfile() {
   })
 }
 
-/** The models on disk, as Rust last saw them. */
-export function useModelsOnDisk() {
-  return useSlice('models', models => models)
+/** Whether a self-hosted server transcribes instead of this PC. */
+export function useOnServer() {
+  return useSlice('settings', settings => settings.server.enabled)
+}
+
+/** The downloaded models of whichever transcribes, this PC or the server. */
+function useModels<R>(select: (models: DownloadedModel[]) => R): R {
+  const onServer = useOnServer()
+  const here = useSlice('models', select)
+  const there = useSlice('server', server => select(server.models))
+  return onServer ? there : here
+}
+
+/** Like {@link useModels}, for downloads. */
+function useDownloads<R>(select: (downloads: Download[]) => R): R {
+  const onServer = useOnServer()
+  const here = useSlice('downloads', select)
+  const there = useSlice('server', server => select(server.downloads))
+  return onServer ? there : here
+}
+
+const all = <T>(list: T) => list
+
+export function useDownloadedModels() {
+  return useModels(all)
 }
 
 /** Dev and release share the model files and neither hears the other, so a
  *  list of them asks Rust to look again as it opens. */
 export const rescanModels = () => { commands.rescanModels().catch(() => {}) }
 
-/** The models on disk, looked at again as the view opens. */
-export function useDownloadedModels() {
+/** The models on this PC's disk, looked at again as the view opens. */
+export function useModelsOnDisk() {
   useEffect(rescanModels, [])
-  return useModelsOnDisk()
+  return useSlice('models', all)
 }
 
 /** The models for the saved language on this machine, best first. */
@@ -70,24 +94,24 @@ export const prefetchCatalog = () => queryClient.query(catalogOptions).catch(() 
 
 export const prefetchLanguages = () => queryClient.query(languagesOptions).catch(() => {})
 
-/** Catalog id of the model recordings use. */
-export function useActiveModelId() {
-  return useSlice('settings', settings => settings.activeModel)
+/** Catalog id of the model recordings use; null while none is ready to. */
+export function useModelInUse(): ModelId | null {
+  // Set even with nothing downloaded, so it needs the file too.
+  const active = useSlice('settings', settings => settings.activeModel)
+  const onDisk = useSlice('models', models => models.some(model => model.variant === active))
+  const onServer = useOnServer()
+  const selected = useSlice('server', server => server.selected)
+  if (onServer) return selected
+  return onDisk ? active : null
 }
 
-/** The active model's name; `undefined` while it isn't on disk. */
-export function useActiveModelName() {
-  const id = useActiveModelId()
-  return useSlice('models', models => models.find(model => model.variant === id)?.displayName)
-}
-
-export function useActiveModelDownloaded() {
-  const id = useActiveModelId()
-  return useSlice('models', models => models.some(model => model.variant === id))
+export function useModelInUseName() {
+  const id = useModelInUse()
+  return useModels(models => models.find(model => model.variant === id)?.displayName)
 }
 
 export function useDownload(id: ModelId | null): Download | undefined {
-  return useSlice('downloads', downloads => downloads.find(download => download.id === id))
+  return useDownloads(downloads => downloads.find(download => download.id === id))
 }
 
 /** The furthest-behind pending download's progress, or null when none is.
@@ -100,10 +124,10 @@ function summarizeDownloads(downloads: Download[]): number | null {
 
 /** One figure for every download in flight, so concurrent ones don't take turns. */
 export function useDownloadSummary() {
-  return useSlice('downloads', summarizeDownloads)
+  return useDownloads(summarizeDownloads)
 }
 
-/** Make `id`, a model on disk, the one Rust loads. Settles once the screen shows it. */
+/** Make `id`, a downloaded model, the one recordings use. Settles once the screen shows it. */
 export async function switchModel(id: ModelId) {
   const { rev } = await commands.setModelOverride(id)
   await mirrored(rev)

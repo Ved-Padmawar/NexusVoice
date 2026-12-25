@@ -241,7 +241,7 @@ impl EngineCache {
     }
 
     /// Get the engine, loading the selected model if none is. Fails when no
-    /// model is on disk.
+    /// model is on disk, and while a server transcribes instead.
     ///
     /// Load, GPU init and warmup take seconds, so they run on a blocking
     /// thread with no lock held; blocking the runtime would stall every
@@ -254,6 +254,9 @@ impl EngineCache {
         }
         let _loading = self.loading.lock().await;
         loop {
+            if settings.uses_server() {
+                return Err("The server transcribes, so no model is loaded here.".to_string());
+            }
             let generation = match self.loaded_or_generation() {
                 Ok(engine) => return Ok(engine),
                 Err(generation) => generation,

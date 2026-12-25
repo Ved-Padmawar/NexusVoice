@@ -1,7 +1,7 @@
 //! Background transcription of a History entry's audio: an imported file, or
-//! a re-transcription. Jobs queue and run one at a time, in chunks, on an
-//! engine of their own, which stays loaded while the queue has jobs for its
-//! model. Dictation goes first: a recording that starts cuts the job's work,
+//! a re-transcription. Jobs queue and run one at a time, in chunks, on the
+//! server if one transcribes, else on an engine of their own, which stays
+//! loaded while the queue has jobs for its model. Dictation goes first: a recording that starts cuts the job's work,
 //! which is redone once the recording is done.
 
 mod chunks;
@@ -30,9 +30,10 @@ use crate::models::catalog::{self, ModelEntry};
 use crate::models::decode::contains_speech;
 use crate::models::library::ModelLibrary;
 use crate::models::preprocess::normalize_level;
-use crate::models::transcript::{join_words, strip_leading_dashes};
+use crate::models::transcript::{join_words, strip_leading_dashes, Word};
 use crate::models::{Pass, TranscriptionEngine};
 use crate::recordings::Recordings;
+use crate::server::Server;
 use crate::session::recorder::RecordingStatus;
 use crate::session::Recorder;
 use crate::settings::Settings;
@@ -511,33 +512,42 @@ fn run(
         }
     };
     let language = job.language.as_deref();
-    if engine
-        .as_ref()
-        .is_none_or(|loaded| loaded.entry.id != job.model.id)
-    {
-        // The previous model goes before the next one loads.
+    let transcribed = if app.state::<Settings>().uses_server() {
         *engine = None;
-        match load_engine(app, job.model, stop, canceller) {
-            Ok(Some(loaded)) => *engine = Some(loaded),
-            Ok(None) => return Outcome::Cancelled,
-            Err(message) => return Outcome::Failed(message),
+        let server = app.state::<Server>();
+        transcribe(app, &samples, stop, canceller, |mark, pcm| {
+            decode_on_server(&server, pcm, language, || canceller.mark() != mark)
+        })
+    } else {
+        if engine
+            .as_ref()
+            .is_none_or(|loaded| loaded.entry.id != job.model.id)
+        {
+            // The previous model goes before the next one loads.
+            *engine = None;
+            match load_engine(app, job.model, stop, canceller) {
+                Ok(Some(loaded)) => *engine = Some(loaded),
+                Ok(None) => return Outcome::Cancelled,
+                Err(message) => return Outcome::Failed(message),
+            }
         }
-    }
-    let engine = engine.as_ref().expect("loaded above");
-    let text = match transcribe(app, engine, &samples, language, stop, canceller) {
+        let engine = engine.as_ref().expect("loaded above");
+        transcribe(app, &samples, stop, canceller, |mark, pcm| {
+            decode(engine, mark, pcm, language)
+        })
+    };
+    let text = match transcribed {
         Ok(Some(text)) => text,
         Ok(None) => return Outcome::Cancelled,
         Err(message) => return Outcome::Failed(message),
     };
-    let output = engine.output_language(language);
-    let text = remove_fillers(strip_leading_dashes(&text), output.as_deref());
     if text.is_empty() {
         return Outcome::Failed("No speech was found in that audio.".to_string());
     }
     if !stop.commit() {
         return Outcome::Cancelled;
     }
-    match tauri::async_runtime::block_on(save(app, job, &text, &engine.entry.id)) {
+    match tauri::async_runtime::block_on(save(app, job, &text, &job.model.id)) {
         Ok(done) => Outcome::Done(Box::new(done)),
         Err(message) => Outcome::Failed(message),
     }
@@ -591,36 +601,74 @@ fn load_engine(
     loaded.transpose()
 }
 
-/// Decode chunk by chunk. `None` when cancelled.
+struct DecodedChunk {
+    words: Vec<Word>,
+    /// `false` when words may be missing.
+    complete: bool,
+    /// The text's language, if known.
+    language: Option<String>,
+}
+
+fn decode(
+    engine: &TranscriptionEngine,
+    mark: CancelMark,
+    pcm: &[f32],
+    language: Option<&str>,
+) -> Result<DecodedChunk, String> {
+    let decoded =
+        engine.transcribe_segments(mark, &normalize_level(pcm), "", Pass::Final, language)?;
+    Ok(DecodedChunk {
+        words: decoded.segments.into_iter().flat_map(|s| s.words).collect(),
+        complete: !decoded.truncated,
+        language: engine.output_language(language),
+    })
+}
+
+fn decode_on_server(
+    server: &Server,
+    pcm: &[f32],
+    language: Option<&str>,
+    cancelled: impl Fn() -> bool,
+) -> Result<DecodedChunk, String> {
+    let transcript = server.transcribe(pcm, language, cancelled)?;
+    Ok(DecodedChunk {
+        words: vec![Word {
+            text: transcript.text,
+            end_cs: None,
+        }],
+        complete: transcript.complete,
+        language: transcript.language,
+    })
+}
+
+/// Decode chunk by chunk, and clean up the text. `None` when cancelled.
 fn transcribe(
     app: &AppHandle,
-    engine: &TranscriptionEngine,
     samples: &[f32],
-    language: Option<&str>,
     stop: &Stop,
     canceller: &Canceller,
+    decode: impl Fn(CancelMark, &[f32]) -> Result<DecodedChunk, String>,
 ) -> Result<Option<String>, String> {
     let mut words = Vec::new();
+    let mut language = None;
     let mut start = 0;
     for end in chunks::ends(samples) {
         let chunk = &samples[start..end];
         start = end;
         if contains_speech(chunk, RATE) {
-            let pcm = normalize_level(chunk);
-            let decoded = yielding(app, stop, canceller, |mark| {
-                engine.transcribe_segments(mark, &pcm, "", Pass::Final, language)
-            });
+            let decoded = yielding(app, stop, canceller, |mark| decode(mark, chunk));
             let Some(decoded) = decoded.transpose()? else {
                 return Ok(None);
             };
             // A cut-short chunk would lose words without saying so.
-            if decoded.truncated {
+            if !decoded.complete {
                 return Err(
                     "Part of the audio couldn't be transcribed, so nothing was changed."
                         .to_string(),
                 );
             }
-            words.extend(decoded.segments.into_iter().flat_map(|s| s.words));
+            words.extend(decoded.words);
+            language = decoded.language;
         } else if stop.cancelled() {
             return Ok(None);
         }
@@ -628,7 +676,11 @@ fn transcribe(
         let progress = end as f64 / samples.len() as f64;
         Jobs::update(app, |snapshot| snapshot.progress = progress);
     }
-    Ok(Some(join_words(&words)))
+    let text = join_words(&words);
+    Ok(Some(remove_fillers(
+        strip_leading_dashes(&text),
+        language.as_deref(),
+    )))
 }
 
 /// Run `work` while no recording is: one that starts cuts it

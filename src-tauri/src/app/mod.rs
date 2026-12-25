@@ -9,6 +9,7 @@ use crate::jobs::Jobs;
 use crate::models::{cache::EngineCache, cuda::CudaPack, library::ModelLibrary};
 use crate::platform::{hardware, hotkeys::Hotkeys, pill, remote, tray};
 use crate::recordings::Recordings;
+use crate::server::Server;
 use crate::session::Recorder;
 use crate::settings::{Secrets, Settings};
 use crate::text::dictionary::Dictionary;
@@ -149,6 +150,7 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(ModelLibrary::new(models_dir));
     app.manage(CudaPack::new(app_data_dir.clone(), cuda_damaged));
     CudaPack::check_at_start(app.handle());
+    app.manage(Server::new());
     app.manage(Recorder::new());
     app.state::<Recorder>()
         .set_keep_mic_open(app.state::<Settings>().keep_mic_open());
@@ -172,8 +174,8 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     remote::listen_for_signals(app.handle().clone());
 
-    // Preload so the first transcription is instant; recording start retries.
-    EngineCache::warm(app.handle());
+    // Now, so the first transcription is instant; recording start retries.
+    Server::follow_settings(app.handle());
     crate::models::idle::spawn_watcher(app.handle().clone());
     Ok(())
 }

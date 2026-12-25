@@ -10,7 +10,7 @@ import { fmtClock, formatBytes } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { Select } from '../../shared/ui/Select'
-import { useActiveModelName } from '../models/queries'
+import { useModelInUseName } from '../models/queries'
 import { ToolbarButton } from './HistoryFilters'
 
 const EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
@@ -124,7 +124,7 @@ type ImportModalProps = {
 }
 
 function ImportModal({ file, reading, onReading, onClose }: ImportModalProps) {
-  const modelName = useActiveModelName()
+  const modelName = useModelInUseName()
   const languages = useSlice('settings', settings => settings.language)
   const [picked, setPicked] = useState<string | null>(null)
   const codes = languages.supported ? languages.options : []

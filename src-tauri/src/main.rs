@@ -10,6 +10,7 @@ mod mirror;
 mod models;
 mod platform;
 mod recordings;
+mod server;
 mod session;
 mod settings;
 mod sync;

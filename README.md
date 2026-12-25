@@ -6,7 +6,7 @@
 
 **Hold a hotkey. Speak. Text appears wherever your cursor is.**
 
-A lightweight, privacy-first voice-to-text desktop app. Transcription runs entirely on your machine — no cloud, no subscriptions, no data leaving your device.
+A lightweight, privacy-first voice-to-text desktop app. Transcription runs entirely on your machine, or on a server you host yourself — no cloud, no subscriptions.
 
 <br/>
 
@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.24.2-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.25.0-violet?style=flat-square)
 
 </div>
 
@@ -41,6 +41,7 @@ NexusVoice is a push-to-talk voice transcription tool that lives in your system 
 - **Dictation Mode** — a hands-free alternative: press a hotkey to start, then pause/resume and save from the pill or by hotkey — ideal for longer, uninterrupted dictation
 - **Microphone selection** — pick which input device records your voice (Settings → General); defaults to the system default and falls back to it automatically if your chosen mic is unplugged. An optional **Keep ready** switch holds the mic open between recordings instead of releasing it after 60 seconds idle
 - **100% local** — transcription runs entirely on your machine, nothing is sent to the cloud
+- **Your own server (optional)** — transcribe on another computer of yours, such as one with a better GPU, by running [NexusVoice Server](server/README.md) there and connecting to it in Settings → Voice. Off by default
 - **GPU-accelerated** — Vulkan on NVIDIA, AMD and Intel GPUs, with optional CUDA on NVIDIA; falls back to CPU
 - **Live transcript in the pill (optional)** — the pill expands into a card and fills in as you speak, on any model. Off by default (Settings → Appearance → Pill)
 - **Start sound (optional)** — a short chime once the microphone is listening. Off by default (Settings → General)
@@ -259,9 +260,11 @@ bun run tauri dev
 
 ## Privacy
 
-All **audio processing and transcription happen locally** on your device — audio is never transmitted anywhere. Saved dictation audio stays on your disk, and you can delete it or switch it off in Settings. The only network request in the default setup is the one-time model download from HuggingFace.
+All **audio processing and transcription happen locally** on your device — audio is never transmitted anywhere unless you set up a server of your own. Saved dictation audio stays on your disk, and you can delete it or switch it off in Settings. The only network request in the default setup is the one-time model download from HuggingFace.
 
-**Smart Formatting** is the one optional exception, and it's **off by default**. When enabled, your transcript text (never the audio) is sent to whichever LLM endpoint you configure. Point it at a local server (Ollama or LM Studio) to keep everything on-device, or at a cloud provider (OpenAI, OpenRouter) if you choose — in which case the transcript text is sent to that provider. The choice, and whether to enable it at all, is entirely yours.
+**Your own server** is **off by default**. When you connect to one in Settings → Voice, your audio is sent there, and only there, to be transcribed.
+
+**Smart Formatting** is also **off by default**. When enabled, your transcript text (never the audio) is sent to whichever LLM endpoint you configure. Point it at a local server (Ollama or LM Studio) to keep everything on-device, or at a cloud provider (OpenAI, OpenRouter) if you choose — in which case the transcript text is sent to that provider. The choice, and whether to enable it at all, is entirely yours.
 
 ---
 

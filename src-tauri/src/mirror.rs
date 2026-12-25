@@ -19,6 +19,7 @@ use crate::jobs::JobSnapshot;
 use crate::models::cuda::CudaStatus;
 use crate::models::library::{Download, DownloadedModel};
 use crate::recordings::SavedAudioStatus;
+use crate::server::ServerStatus;
 use crate::session::recorder::RecordingSnapshot;
 use crate::settings::{HotkeyBindings, SettingsView};
 use crate::sync::lock_recovering;
@@ -36,6 +37,8 @@ pub enum Patch {
     Downloads(Vec<Download>),
     /// The CUDA pack; `None` until the GPU has been probed.
     Cuda(Option<CudaStatus>),
+    /// The self-hosted server, when one transcribes.
+    Server(ServerStatus),
     /// The recording, and the saved changes it does not use.
     Recording(RecordingSnapshot),
     /// The running transcription job, then the queued ones.
@@ -59,6 +62,7 @@ pub enum SliceName {
     Models,
     Downloads,
     Cuda,
+    Server,
     Recording,
     Jobs,
     Dictionary,
@@ -75,6 +79,7 @@ impl Patch {
             Self::Models(_) => SliceName::Models,
             Self::Downloads(_) => SliceName::Downloads,
             Self::Cuda(_) => SliceName::Cuda,
+            Self::Server(_) => SliceName::Server,
             Self::Recording(_) => SliceName::Recording,
             Self::Jobs(_) => SliceName::Jobs,
             Self::Dictionary(_) => SliceName::Dictionary,

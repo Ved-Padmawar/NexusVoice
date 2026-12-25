@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useEffect, useMemo } from 'react'
 import { CaretRightIcon, HardDrivesIcon } from '@phosphor-icons/react'
 import { formatModelSize, isStreaming, pickRole, type CatalogModel, type ModelId } from '../models/models'
 import { toast } from 'sonner'
@@ -9,16 +9,16 @@ import { SubTabs } from '../../shared/ui/SubTabs'
 import { ModelCard } from '../models/ModelCard'
 import { ModelManagerModal } from '../models/ModelManagerModal'
 import {
-  NO_MODELS, switchModel, useActiveModelId, useCatalog, useDownloadedModels, useRankedLanguageName, useRanking,
+  NO_MODELS, rescanModels, switchModel, useCatalog, useDownloadedModels, useModelInUse, useOnServer,
+  useRankedLanguageName, useRanking,
 } from '../models/queries'
 import { LanguageSection } from './LanguageSection'
+import { ServerSection } from './ServerSection'
 import { useKeptByRecording } from './queries'
 
 type Filter = 'all' | 'installed' | 'streaming' | 'multilingual'
 
-const FILTER_LABEL: Record<Filter, string> = {
-  all: 'All', installed: 'On this PC', streaming: 'Streaming', multilingual: 'Multilingual',
-}
+const FILTERS: Filter[] = ['all', 'installed', 'streaming', 'multilingual']
 
 /** The model catalog, filtered to what the chosen tab matches. */
 export function VoiceTab() {
@@ -29,14 +29,14 @@ export function VoiceTab() {
   const catalogQuery = useCatalog()
   const catalog = catalogQuery.data ?? NO_MODELS
   const onDisk = useDownloadedModels()
-  const selected = useActiveModelId()
+  useEffect(rescanModels, [])
+  const onServer = useOnServer()
+  const loadedVariant = useModelInUse()
   const { picks, models: ranked } = useRanking()
   const errorById = useMemo(() => new Map(ranked.map(r => [r.id, r.errorPercent])), [ranked])
   const rankedIn = useRankedLanguageName()
 
   const onDiskVariants = useMemo(() => new Set(onDisk.map(m => m.variant)), [onDisk])
-  // `selected` is set even with nothing downloaded, so require the file too.
-  const loadedVariant = onDiskVariants.has(selected) ? selected : null
   const modelKept = useKeptByRecording('model')
 
   // On disk first, then the rest; smallest first. Choosing a model never reorders.
@@ -52,9 +52,12 @@ export function VoiceTab() {
   [onDiskVariants])
 
   const shown = ordered.filter(m => matches(m, filter))
-  const filterOptions = (Object.keys(FILTER_LABEL) as Filter[]).map(f => ({
+  const filterLabel: Record<Filter, string> = {
+    all: 'All', installed: onServer ? 'On your server' : 'On this PC', streaming: 'Streaming', multilingual: 'Multilingual',
+  }
+  const filterOptions = FILTERS.map(f => ({
     value: f,
-    label: <>{FILTER_LABEL[f]} <span className="tabular-nums">{ordered.filter(m => matches(m, f)).length}</span></>,
+    label: <>{filterLabel[f]} <span className="tabular-nums">{ordered.filter(m => matches(m, f)).length}</span></>,
   }))
 
   // Only offered for a model on disk, so the override can't point at nothing.
@@ -71,6 +74,7 @@ export function VoiceTab() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <ServerSection />
       {/* Wraps as a whole group on a narrow window rather than pushing a control off the edge. */}
       <div className="flex flex-wrap items-center gap-3">
         <SubTabs value={filter} options={filterOptions} onChange={setFilter} aria-label="Filter models" />

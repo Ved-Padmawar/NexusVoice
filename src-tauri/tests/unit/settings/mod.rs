@@ -323,3 +323,38 @@ fn a_setup_language_no_model_speaks_is_refused() {
     assert!(settings.set_setup_language("xx".into()).unwrap().is_none());
     assert_eq!(settings.language(), None);
 }
+
+#[test]
+fn a_server_key_only_goes_to_the_address_it_was_saved_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = load(dir.path());
+    settings.save_server("http://gpu:7870", "secret").unwrap();
+
+    assert_eq!(settings.server_key("http://gpu:7870"), "secret");
+    assert_eq!(settings.server_key("http://elsewhere:7870"), "");
+    assert_eq!(
+        settings.server_access(),
+        Some(("http://gpu:7870".into(), "secret".into()))
+    );
+    settings.set_server_enabled(false).unwrap();
+    assert_eq!(settings.server_access(), None);
+}
+
+#[test]
+fn the_servers_model_is_active_only_while_it_transcribes() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = load(dir.path());
+    settings
+        .select_model(catalog::find("whisper-small"))
+        .unwrap();
+    settings.set_language(Some("fr".into())).unwrap();
+    settings.save_server("http://gpu:7870", "secret").unwrap();
+
+    let english = Some("parakeet-unified-en-0.6b".to_string());
+    assert!(settings.follow_server_model(english.clone()).unwrap());
+    assert_eq!(Some(settings.active_model().id.clone()), english);
+    assert_eq!(settings.language().as_deref(), Some(language::DEFAULT));
+
+    settings.set_server_enabled(false).unwrap();
+    assert_eq!(settings.active_model().id, "whisper-small");
+}
