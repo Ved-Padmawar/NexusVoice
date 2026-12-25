@@ -1,22 +1,22 @@
 //! The end of a recording: its transcript from whichever decode path ran, with
 //! one more try over the whole audio when that path failed.
 
-use crate::models::transcript::strip_leading_dashes;
 use crate::models::TranscriptionEngine;
 
 use super::local_agreement::{self, contains_speech, FinalText, LocalAgreementSession};
 use super::streaming::Streamed;
 
-const AUDIO_FAILED: &str = "Couldn't process the recorded audio. Please try again.";
+pub const AUDIO_FAILED: &str = "Couldn't process the recorded audio. Please try again.";
 
-/// A finished recording's transcript.
+/// A finished recording's transcript, before cleanup.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub text: String,
     /// `false` when the end of the recording may be missing.
     pub complete: bool,
     /// Voice detection found speech that no words came from.
     pub heard_speech: bool,
-    /// See [`TranscriptionEngine::output_language`].
+    /// The transcript's language, if known.
     pub language: Option<String>,
 }
 
@@ -42,9 +42,9 @@ pub fn finish(
     let speech = || contains_speech(samples, sample_rate);
     let FinalText { text, complete } = or_retry(first, speech, || run_buffer(None))?;
     Ok(Outcome {
+        // Judged before cleanup, which empties a dictation of only "um".
         heard_speech: !has_words(&text) && speech(),
-        // Whisper emits "- " at the start of short utterances.
-        text: strip_leading_dashes(&text).to_string(),
+        text,
         complete,
         language: engine.output_language(language),
     })
@@ -94,3 +94,7 @@ fn decode_buffer(
         AUDIO_FAILED
     })
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/models/decode/finish.rs"]
+mod tests;

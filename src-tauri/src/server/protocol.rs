@@ -1,5 +1,6 @@
-//! The protocol between the app and a self-hosted server: one WebSocket at
-//! [`PATH`], authorized with `Authorization: Bearer <api key>`.
+//! The protocol between two copies of this app: the server, which shares its
+//! transcription, and the client, which uses it. One WebSocket at [`PATH`],
+//! authorized with `Authorization: Bearer <api key>`.
 //!
 //! Messages are JSON text frames, [`ClientMessage`] one way and
 //! [`ServerMessage`] the other. Audio is binary frames: the dictation's id as
@@ -13,7 +14,8 @@
 //! [`PROTOCOL_VERSION`] must stop there.
 
 use serde::{Deserialize, Serialize};
-use specta::Type;
+
+use crate::models::library::{Download, DownloadedModel};
 
 /// Raised by any change an older client or server would misread.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -49,8 +51,11 @@ pub enum ModelAction {
     /// Load a downloaded model in place of the current one, once any dictation
     /// in progress ends.
     Select,
-    /// Fetch it in the background. The first model is selected once it is there.
-    Download,
+    /// Fetch it in the background.
+    Download {
+        /// Make it the active one once it is on disk.
+        activate: bool,
+    },
     CancelDownload,
     Delete,
 }
@@ -95,41 +100,11 @@ pub enum ServerMessage {
     },
 }
 
+/// What the server has, in the shapes its own windows show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerState {
-    /// Every model in the server's catalog.
-    pub models: Vec<RemoteModel>,
-    /// The selected model, which survives a restart.
+    /// Catalog id of the model it transcribes with; `None` while it has none.
     pub selected: Option<String>,
-    pub engine: EngineStatus,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RemoteModel {
-    pub id: String,
-    pub status: ModelStatus,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum ModelStatus {
-    Absent,
-    Downloading { percent: u8 },
-    DownloadFailed { message: String },
-    Downloaded,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum EngineStatus {
-    /// No model is selected.
-    Idle,
-    Loading,
-    /// `backend` is "cuda", "vulkan" or "cpu".
-    Ready {
-        backend: String,
-    },
-    Failed {
-        message: String,
-    },
+    pub models: Vec<DownloadedModel>,
+    pub downloads: Vec<Download>,
 }

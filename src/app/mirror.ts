@@ -14,7 +14,7 @@ export type { SliceName }
 /** Every slice, for a window that shows them all; the record type fails the
  *  build when Rust adds a slice this misses. */
 export const ALL_SLICES = Object.keys({
-  settings: true, hotkeys: true, models: true, downloads: true, cuda: true, server: true, recording: true,
+  settings: true, hotkeys: true, models: true, downloads: true, cuda: true, server: true, host: true, recording: true,
   jobs: true, dictionary: true, savedAudio: true, history: true, historyTotals: true,
 } satisfies Record<SliceName, true>) as SliceName[]
 

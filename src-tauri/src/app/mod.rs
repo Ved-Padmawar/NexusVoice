@@ -5,6 +5,7 @@ mod bindings;
 use tauri::Manager;
 
 use crate::data::Database;
+use crate::host::Host;
 use crate::jobs::Jobs;
 use crate::models::{cache::EngineCache, cuda::CudaPack, library::ModelLibrary};
 use crate::platform::{hardware, hotkeys::Hotkeys, pill, remote, tray};
@@ -151,6 +152,7 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(CudaPack::new(app_data_dir.clone(), cuda_damaged));
     CudaPack::check_at_start(app.handle());
     app.manage(Server::new());
+    app.manage(Host::new());
     app.manage(Recorder::new());
     app.state::<Recorder>()
         .set_keep_mic_open(app.state::<Settings>().keep_mic_open());
@@ -176,6 +178,7 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     // Now, so the first transcription is instant; recording start retries.
     Server::follow_settings(app.handle());
+    Host::follow_settings(app.handle());
     crate::models::idle::spawn_watcher(app.handle().clone());
     Ok(())
 }

@@ -10,7 +10,7 @@ use crate::models::catalog::{self, ModelEntry, Pipeline};
 use crate::models::cuda::{CudaPack, PackState};
 use crate::models::idle::ModelUnload;
 use crate::models::language::{self, Language};
-use crate::models::library::ModelLibrary;
+use crate::models::library::{ModelLibrary, MODEL_IN_USE};
 use crate::models::provider::{self, canonical_override};
 use crate::server::{ModelAction, Server};
 use crate::settings::Settings;
@@ -101,10 +101,7 @@ pub async fn delete_model(app: AppHandle, variant: String) -> Result<Committed, 
         }
         library.delete(&app, entry).map_err(|e| {
             if e.kind() == std::io::ErrorKind::ResourceBusy {
-                ApiError::new(
-                    "io_error",
-                    "That model is in use by a recording. Try again when it finishes.",
-                )
+                ApiError::new("io_error", MODEL_IN_USE)
             } else {
                 e.into()
             }
@@ -232,7 +229,7 @@ pub async fn start_model_download(
 ) -> Result<Committed, ApiError> {
     let entry = catalog::find(&id)
         .ok_or_else(|| ApiError::new("unknown_model", "That model isn't available."))?;
-    if let Some(changed) = change_on_server(&app, entry, ModelAction::Download).await {
+    if let Some(changed) = change_on_server(&app, entry, ModelAction::Download { activate }).await {
         return changed;
     }
     tauri::async_runtime::spawn_blocking(move || {

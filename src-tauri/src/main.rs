@@ -5,6 +5,7 @@ mod audio;
 mod bridge;
 mod data;
 mod engine;
+mod host;
 mod jobs;
 mod mirror;
 mod models;

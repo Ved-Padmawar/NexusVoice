@@ -13,8 +13,10 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::ipc::Channel;
+use tokio::sync::watch;
 
 use crate::bridge::commands::dto::DictionaryResponse;
+use crate::host::HostStatus;
 use crate::jobs::JobSnapshot;
 use crate::models::cuda::CudaStatus;
 use crate::models::library::{Download, DownloadedModel};
@@ -39,6 +41,8 @@ pub enum Patch {
     Cuda(Option<CudaStatus>),
     /// The self-hosted server, when one transcribes.
     Server(ServerStatus),
+    /// This PC as a server for other devices.
+    Host(HostStatus),
     /// The recording, and the saved changes it does not use.
     Recording(RecordingSnapshot),
     /// The running transcription job, then the queued ones.
@@ -63,6 +67,7 @@ pub enum SliceName {
     Downloads,
     Cuda,
     Server,
+    Host,
     Recording,
     Jobs,
     Dictionary,
@@ -80,6 +85,7 @@ impl Patch {
             Self::Downloads(_) => SliceName::Downloads,
             Self::Cuda(_) => SliceName::Cuda,
             Self::Server(_) => SliceName::Server,
+            Self::Host(_) => SliceName::Host,
             Self::Recording(_) => SliceName::Recording,
             Self::Jobs(_) => SliceName::Jobs,
             Self::Dictionary(_) => SliceName::Dictionary,
@@ -124,6 +130,8 @@ struct Hub {
     latest: HashMap<SliceName, Patch>,
     /// Each window, by label.
     windows: HashMap<String, Window>,
+    /// The newest revision, for Rust that follows several stores.
+    revisions: watch::Sender<u64>,
 }
 
 /// The app's hub. Each test thread gets its own, so tests sharing a process
@@ -166,6 +174,7 @@ impl Hub {
         for patch in patches {
             self.latest.insert(patch.name(), patch);
         }
+        self.revisions.send_replace(rev);
     }
 }
 
@@ -293,6 +302,11 @@ impl<T: Slice> Store<T> {
             Committed { rev: current.rev }
         })
     }
+}
+
+/// Wakes at every commit.
+pub fn revisions() -> watch::Receiver<u64> {
+    lock_recovering(hub()).revisions.subscribe()
 }
 
 /// Send `window` the `slices` it mirrors at every commit from now on, and

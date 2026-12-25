@@ -19,14 +19,14 @@ fn a_dictation_is_sent_whole_and_answered_or_reported_lost() {
     // Two and a half 20 ms frames: the tail must go out too.
     dictation.push(&[0.1; 800]).unwrap();
     let id = server.next_id.load(Ordering::Relaxed) - 1;
-    let transcript = Transcript {
+    let outcome = Outcome {
         text: "hello".into(),
         complete: true,
         heard_speech: false,
         language: Some("en".into()),
     };
-    server.answer(id, Ok(transcript.clone()));
-    assert_eq!(dictation.finish(|| false), Ok(transcript));
+    server.answer(id, Ok(outcome.clone()));
+    assert_eq!(dictation.finish(|| false), Ok(outcome));
 
     let start = ClientMessage::Start {
         id,

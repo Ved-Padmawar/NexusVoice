@@ -89,6 +89,8 @@ export const commands = {
 	connectServer: (address: string, apiKey: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("connect_server", { address, apiKey }, options),
 	/** Transcribe on the saved server, or on this PC again. */
 	setServerEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_server_enabled", { enabled }, options),
+	/** Transcribe for other devices, or stop. */
+	setSharing: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_sharing", { enabled }, options),
 	setFormatEnabled: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_format_enabled", { enabled }, options),
 	/** Save the provider modal's endpoint as the active one, and turn formatting on. */
 	saveFormatEndpoint: (draft: FormatterDraft_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("save_format_endpoint", { draft }, options),
@@ -372,12 +374,6 @@ export type DownloadedModel = {
 	sizeBytes: number,
 };
 
-export type EngineStatus =
-/**  No model is selected. */
-{ kind: "idle" } | { kind: "loading" } |
-/**  `backend` is "cuda", "vulkan" or "cpu". */
-{ kind: "ready"; backend: string } | { kind: "failed"; message: string };
-
 export type ExportFormat = "txt" | "json";
 
 /**
@@ -457,6 +453,10 @@ export type HardwareProfileResponse = {
 	vramGb: number | null,
 	ramGb: number | null,
 };
+
+export type HostStatus = { kind: "off" } |
+/**  Other devices connect with these. */
+{ kind: "on"; address: string; apiKey: string } | { kind: "failed"; message: string };
 
 /**  The global shortcuts, by role. `None` leaves a role unbound. */
 export type HotkeyBindings = HotkeyBindings_Serialize | HotkeyBindings_Deserialize;
@@ -725,6 +725,8 @@ export type Patch_Deserialize = { slice: "settings"; value: SettingsView_Deseria
 { slice: "cuda"; value?: CudaStatus_Deserialize | null } |
 /**  The self-hosted server, when one transcribes. */
 { slice: "server"; value: ServerStatus_Deserialize } |
+/**  This PC as a server for other devices. */
+{ slice: "host"; value: HostStatus } |
 /**  The recording, and the saved changes it does not use. */
 { slice: "recording"; value: RecordingSnapshot } |
 /**  The running transcription job, then the queued ones. */
@@ -750,6 +752,8 @@ export type Patch_Serialize = { slice: "settings"; value: SettingsView_Serialize
 { slice: "cuda"; value: CudaStatus_Serialize | null } |
 /**  The self-hosted server, when one transcribes. */
 { slice: "server"; value: ServerStatus_Serialize } |
+/**  This PC as a server for other devices. */
+{ slice: "host"; value: HostStatus } |
 /**  The recording, and the saved changes it does not use. */
 { slice: "recording"; value: RecordingSnapshot } |
 /**  The running transcription job, then the queued ones. */
@@ -943,18 +947,17 @@ export type SavedAudio_Serialize = {
 };
 
 /**
- *  The server as the windows see it. Its models take the shapes of this PC's,
- *  so one screen shows either.
+ *  The server as the windows see it, in the shapes of this PC's models, so one
+ *  screen shows either.
  */
 export type ServerStatus = ServerStatus_Serialize | ServerStatus_Deserialize;
 
 /**
- *  The server as the windows see it. Its models take the shapes of this PC's,
- *  so one screen shows either.
+ *  The server as the windows see it, in the shapes of this PC's models, so one
+ *  screen shows either.
  */
 export type ServerStatus_Deserialize = {
 	link: Link,
-	engine: EngineStatus,
 	/**  Catalog id of the model it transcribes with. */
 	selected?: string | null,
 	models: DownloadedModel[],
@@ -962,12 +965,11 @@ export type ServerStatus_Deserialize = {
 };
 
 /**
- *  The server as the windows see it. Its models take the shapes of this PC's,
- *  so one screen shows either.
+ *  The server as the windows see it, in the shapes of this PC's models, so one
+ *  screen shows either.
  */
 export type ServerStatus_Serialize = {
 	link: Link,
-	engine: EngineStatus,
 	/**  Catalog id of the model it transcribes with. */
 	selected: string | null,
 	models: DownloadedModel[],
@@ -991,6 +993,8 @@ export type SettingsView_Deserialize = {
 	 */
 	activeModel: string,
 	server: ServerView,
+	/**  Transcribe for other devices. Has no effect while a server transcribes. */
+	sharing: boolean,
 	/**  The models for the saved language on this machine, best first. */
 	ranking: ModelRanking_Deserialize,
 	/**  The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`). */
@@ -1015,6 +1019,8 @@ export type SettingsView_Serialize = {
 	 */
 	activeModel: string,
 	server: ServerView,
+	/**  Transcribe for other devices. Has no effect while a server transcribes. */
+	sharing: boolean,
 	/**  The models for the saved language on this machine, best first. */
 	ranking: ModelRanking_Serialize,
 	/**  The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`). */
@@ -1032,7 +1038,7 @@ export type SettingsView_Serialize = {
 };
 
 /**  The name of a slice, for a window to say which ones it mirrors. */
-export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "server" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals";
+export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "server" | "host" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals";
 
 /**  Where the capsule shows the live transcript. Other shapes have one place. */
 export type TranscriptPlacement =

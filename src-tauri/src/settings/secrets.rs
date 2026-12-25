@@ -10,8 +10,10 @@ use keyring_core::{CredentialStore, Entry, Error};
 pub enum ApiKey<'a> {
     /// A formatter provider, by preset id.
     Formatter(&'a str),
-    /// The self-hosted transcription server.
+    /// The server this PC transcribes on.
     Server,
+    /// This PC as a server.
+    Host,
 }
 
 impl ApiKey<'_> {
@@ -19,6 +21,7 @@ impl ApiKey<'_> {
         match self {
             Self::Formatter(provider) => format!("formatter-api-key:{provider}"),
             Self::Server => "server-api-key".to_string(),
+            Self::Host => "host-api-key".to_string(),
         }
     }
 }

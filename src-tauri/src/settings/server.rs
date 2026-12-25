@@ -1,4 +1,4 @@
-//! The self-hosted server, as saved. Its API key is in the credential store.
+//! The server this PC transcribes on, as saved. Its API key is in the credential store.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;

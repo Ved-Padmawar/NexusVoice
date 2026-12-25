@@ -19,21 +19,23 @@ fn packets_become_audio_and_bad_ones_are_refused() {
 
     assert!(microphone.push(&[]).is_err());
     assert!(microphone.push(&[0xff; 3]).is_err());
-    assert_eq!(audio.take().len(), 3 * FRAME);
+    let (heard, _) = audio.next(0, |_| true, || false).unwrap();
+    assert_eq!(heard.len(), 3 * FRAME);
 }
 
 #[test]
-fn a_waiting_decoder_gets_the_tail_when_the_audio_ends() {
+fn a_waiting_decoder_gets_the_tail_when_the_audio_ends_unless_it_gives_way() {
     let audio = Arc::new(Audio::default());
     audio.push(&[0.5; 10]).unwrap();
+    // Never ready, so only giving way or the end can stop the wait.
+    assert!(audio.next(4, |_| false, || true).is_none());
+
     let speaker = Arc::clone(&audio);
     let ending = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(50));
         speaker.finish();
     });
-
-    // Never ready, so only the end can wake it.
-    let (tail, ended) = audio.next(4, |_| false);
+    let (tail, ended) = audio.next(4, |_| false, || false).unwrap();
 
     assert_eq!((tail.len(), ended), (6, true));
     ending.join().unwrap();

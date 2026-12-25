@@ -47,6 +47,7 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::remove_cuda_pack,
             commands::connect_server,
             commands::set_server_enabled,
+            commands::set_sharing,
             commands::set_format_enabled,
             commands::save_format_endpoint,
             commands::test_format_connection,

@@ -10,8 +10,10 @@
 //! Both decode in the engine's worker process, so a hung decode ends at its
 //! deadline instead of holding up the recording.
 
+mod finish;
 pub mod local_agreement;
 pub mod streaming;
 
-pub use local_agreement::{contains_speech, finalize, FinalText, LocalAgreementSession};
+pub use finish::{finish, Outcome, AUDIO_FAILED};
+pub use local_agreement::{contains_speech, LocalAgreementSession};
 pub use streaming::{StreamSession, Streamed};

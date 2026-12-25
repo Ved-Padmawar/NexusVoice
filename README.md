@@ -41,7 +41,7 @@ NexusVoice is a push-to-talk voice transcription tool that lives in your system 
 - **Dictation Mode** — a hands-free alternative: press a hotkey to start, then pause/resume and save from the pill or by hotkey — ideal for longer, uninterrupted dictation
 - **Microphone selection** — pick which input device records your voice (Settings → General); defaults to the system default and falls back to it automatically if your chosen mic is unplugged. An optional **Keep ready** switch holds the mic open between recordings instead of releasing it after 60 seconds idle
 - **100% local** — transcription runs entirely on your machine, nothing is sent to the cloud
-- **Your own server (optional)** — transcribe on another computer of yours, such as one with a better GPU, by running [NexusVoice Server](server/README.md) there and connecting to it in Settings → Voice. Off by default
+- **Your own server (optional)** — transcribe on another computer of yours, such as one with a better GPU, by [connecting to NexusVoice there](#use-another-pc-as-a-server-optional). Off by default
 - **GPU-accelerated** — Vulkan on NVIDIA, AMD and Intel GPUs, with optional CUDA on NVIDIA; falls back to CPU
 - **Live transcript in the pill (optional)** — the pill expands into a card and fills in as you speak, on any model. Off by default (Settings → Appearance → Pill)
 - **Start sound (optional)** — a short chime once the microphone is listening. Off by default (Settings → General)
@@ -112,6 +112,25 @@ Models marked **live** are fed audio incrementally and own their decode session;
 
 ---
 
+## Use another PC as a server (optional)
+
+NexusVoice on one computer can transcribe for your others, such as a laptop using the GPU in your desktop. Your history, dictionary, hotkeys and formatting stay on the device you dictate on; only the audio is sent, and the text comes back.
+
+1. On the computer that will transcribe, open **Settings → Voice** and turn on **Use this PC as a server**. If Windows Firewall asks, allow it on private networks. It listens on port `7870`.
+2. On the device you dictate on, open **Settings → Voice**, set **Transcribe on** to **Server**, and enter the address and API key the other computer shows.
+
+You then pick, download and delete that computer's models from either one. NexusVoice has to stay open there; the tray is enough. When both dictate at once, the person at that computer goes first.
+
+**From another network**, use one of:
+
+- [Tailscale](https://tailscale.com), with the computer's Tailscale address
+- a port forward over SSH or in VS Code, with `http://localhost:7870` as the address
+- a reverse proxy with HTTPS that passes WebSockets through
+
+The connection isn't encrypted by itself, so never expose the port directly to the internet.
+
+---
+
 ## Smart Formatting (optional)
 
 By default NexusVoice pastes the raw transcription. Enable **Smart Formatting** (Settings → General) to have an LLM clean up punctuation and infer structure — e.g. turning a spoken "first… second… third…" into a real numbered list — before pasting.
@@ -141,6 +160,7 @@ Use a small **instruct** model (e.g. `qwen2.5-3b-instruct`) — not a reasoning/
 | Transcription | transcribe-cpp (ggml) |
 | Voice activity detection | earshot (pure Rust) |
 | GPU inference | Vulkan (NVIDIA, AMD, Intel) and optional CUDA (NVIDIA), resolved at runtime |
+| Use as a server | WebSocket (axum, tokio-tungstenite) with Opus audio |
 | Smart formatting | Ollama, LM Studio, OpenAI, OpenRouter, Anthropic, or any OpenAI-compatible endpoint over HTTP |
 | Database | SQLite via sqlx |
 | Frontend | React 19 + TypeScript |
@@ -260,9 +280,9 @@ bun run tauri dev
 
 ## Privacy
 
-All **audio processing and transcription happen locally** on your device — audio is never transmitted anywhere unless you set up a server of your own. Saved dictation audio stays on your disk, and you can delete it or switch it off in Settings. The only network request in the default setup is the one-time model download from HuggingFace.
+All **audio processing and transcription happen locally** on your device — audio is never transmitted anywhere unless you connect to a server of your own. Saved dictation audio stays on your disk, and you can delete it or switch it off in Settings. The only network request in the default setup is the one-time model download from HuggingFace.
 
-**Your own server** is **off by default**. When you connect to one in Settings → Voice, your audio is sent there, and only there, to be transcribed.
+**Using another PC as a server** is **off by default**. When you connect to one in Settings → Voice, your audio is sent there, and only there, to be transcribed. A computer that acts as the server accepts only devices with its API key.
 
 **Smart Formatting** is also **off by default**. When enabled, your transcript text (never the audio) is sent to whichever LLM endpoint you configure. Point it at a local server (Ollama or LM Studio) to keep everything on-device, or at a cloud provider (OpenAI, OpenRouter) if you choose — in which case the transcript text is sent to that provider. The choice, and whether to enable it at all, is entirely yours.
 

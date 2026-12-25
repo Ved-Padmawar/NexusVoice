@@ -1,7 +1,8 @@
-//! Transcribing on a self-hosted server instead of this PC.
+//! Transcribing on another PC, and transcribing for others.
 
 use tauri::{AppHandle, Manager};
 
+use crate::host::Host;
 use crate::mirror::Committed;
 use crate::server::{announce_language, Server};
 use crate::settings::Settings;
@@ -33,6 +34,7 @@ pub async fn connect_server(
     .map_err(|message| ApiError::new("settings_error", message))?;
     announce_language(&app, reset);
     Server::follow_settings(&app);
+    Host::follow_settings(&app);
     Ok(committed)
 }
 
@@ -43,6 +45,15 @@ pub async fn set_server_enabled(app: AppHandle, enabled: bool) -> Result<Committ
         with_settings(&app, move |settings| settings.set_server_enabled(enabled)).await??;
     announce_language(&app, reset);
     Server::follow_settings(&app);
+    Host::follow_settings(&app);
+    Ok(committed)
+}
+
+/// Transcribe for other devices, or stop.
+#[tauri::command]
+pub async fn set_sharing(app: AppHandle, enabled: bool) -> Result<Committed, ApiError> {
+    let committed = with_settings(&app, move |settings| settings.set_sharing(enabled)).await??;
+    Host::follow_settings(&app);
     Ok(committed)
 }
 

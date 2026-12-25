@@ -48,7 +48,7 @@ function ServerForm({ onClose }: { onClose: () => void }) {
       <div className="flex items-center gap-3 px-6 pt-5 pb-4">
         <div className="flex-1">
           <h2 id="server-title" className="text-xl font-bold tracking-tight text-fg">Your server</h2>
-          <p className="text-xs text-muted">Transcribe on another computer that runs NexusVoice Server.</p>
+          <p className="text-xs text-muted">Transcribe on another computer with NexusVoice. Turn on “Use this PC as a server” there, in Settings → Voice.</p>
         </div>
         <ModalClose onClick={onClose} />
       </div>
@@ -75,7 +75,7 @@ function ServerForm({ onClose }: { onClose: () => void }) {
             spellCheck={false}
             value={apiKey}
             onChange={e => setApiKey(e.target.value)}
-            placeholder={keySaved ? 'Saved in your system keychain - type to replace' : 'Shown when the server starts'}
+            placeholder={keySaved ? 'Saved in your system keychain - type to replace' : 'Shown on that computer'}
             className="font-mono placeholder:font-sans"
           />
         </Field>

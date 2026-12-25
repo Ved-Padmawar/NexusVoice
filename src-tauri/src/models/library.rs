@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
@@ -23,7 +23,10 @@ use super::downloader::{download_model, DownloadError};
 /// being refused, so the user can line several up and walk away.
 pub const MAX_CONCURRENT_DOWNLOADS: usize = 3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+/// Why a model cannot be deleted while a recording holds it.
+pub const MODEL_IN_USE: &str = "That model is in use by a recording. Try again when it finishes.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum DownloadStatus {
     Queued,
@@ -32,7 +35,7 @@ pub enum DownloadStatus {
 }
 
 /// A model download as the windows see it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Download {
     pub id: String,
@@ -67,10 +70,9 @@ impl PartialEq for DownloadEntry {
 #[derive(Clone, Default, PartialEq)]
 struct Entries(HashMap<String, DownloadEntry>);
 
-impl Slice for Entries {
-    fn patch(&self) -> Patch {
-        let value = self
-            .0
+impl Entries {
+    fn list(&self) -> Vec<Download> {
+        self.0
             .iter()
             .map(|(id, e)| Download {
                 id: id.clone(),
@@ -78,8 +80,13 @@ impl Slice for Entries {
                 progress: e.progress,
                 error: e.error.clone(),
             })
-            .collect();
-        Patch::Downloads(value)
+            .collect()
+    }
+}
+
+impl Slice for Entries {
+    fn patch(&self) -> Patch {
+        Patch::Downloads(self.list())
     }
 }
 
@@ -179,7 +186,7 @@ impl Downloads {
 }
 
 /// A model on disk.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadedModel {
     pub variant: String,
@@ -269,6 +276,22 @@ impl ModelLibrary {
         best_on_disk(&self.models_dir, except)
     }
 
+    /// The model recordings can use: the active one, or while it isn't on disk
+    /// the best that is.
+    pub fn usable(&self, settings: &Settings) -> Option<&'static ModelEntry> {
+        Some(settings.active_model())
+            .filter(|entry| self.is_downloaded(entry))
+            .or_else(|| self.best_on_disk(None))
+    }
+
+    /// The models on disk, and the downloads.
+    pub fn status(&self) -> (Vec<DownloadedModel>, Vec<Download>) {
+        (
+            self.on_disk.read(|on_disk| on_disk.0.clone()),
+            self.downloads.entries.read(Entries::list),
+        )
+    }
+
     pub fn cancel_download(&self, id: &str) {
         self.downloads.cancel(id);
     }
@@ -345,7 +368,7 @@ impl ModelLibrary {
         if active && !app.state::<EngineCache>().unload_unless_recording() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::ResourceBusy,
-                "a recording is using the model",
+                MODEL_IN_USE,
             ));
         }
         std::fs::remove_file(self.path(entry))?;

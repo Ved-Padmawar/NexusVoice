@@ -25,6 +25,7 @@ use crate::data::repositories::transcript::TranscriptRepository;
 use crate::data::rows::transcript::Transcript;
 use crate::data::Database;
 use crate::engine::{CancelMark, Canceller};
+use crate::host::Host;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::catalog::{self, ModelEntry};
 use crate::models::decode::contains_speech;
@@ -226,8 +227,9 @@ impl Jobs {
                 .any(|job| job.transcript_id == transcript_id)
     }
 
-    /// A recording started: cut the running job's model load or chunk, so it
-    /// never competes with the recording. The job redoes it afterwards.
+    /// A recording started, here or on another device: cut the running job's
+    /// model load or chunk, so it never competes with the recording. The job
+    /// redoes it afterwards.
     pub fn yield_to_dictation(&self) {
         if let Some(running) = &lock_recovering(&self.state).running {
             running.canceller.cancel();
@@ -712,9 +714,13 @@ fn yielding<T>(
     }
 }
 
-/// Hold here while a recording is in progress or being finished.
+/// Hold here while a recording, this PC's or another device's, is in progress
+/// or being finished.
 fn wait_for_recording(app: &AppHandle, stop: &Stop) {
-    let busy = || app.state::<Recorder>().status() != RecordingStatus::Idle;
+    let busy = || {
+        app.state::<Recorder>().status() != RecordingStatus::Idle
+            || app.state::<Host>().transcribing()
+    };
     if !busy() {
         return;
     }

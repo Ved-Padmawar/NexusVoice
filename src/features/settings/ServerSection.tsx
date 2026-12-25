@@ -9,6 +9,7 @@ import { Button } from '../../shared/ui/Button'
 import { Segmented } from '../../shared/ui/Segmented'
 import { ServerModal } from '../models/ServerModal'
 import { SettingRow, SettingsCard } from './SettingRow'
+import { SharingRow } from './SharingRow'
 
 const PLACES = [{ value: 'here', label: 'This PC' }, { value: 'server', label: 'Server' }] as const
 
@@ -25,7 +26,8 @@ function statusOf(link: Link, address: string) {
   }
 }
 
-/** Where recordings are transcribed: this PC, or the user's own server. */
+/** Where recordings are transcribed, this PC or the user's own server, and
+ *  whether this PC is such a server for others. */
 export function ServerSection() {
   const server = useSlice('settings', settings => settings.server)
   const link = useSlice('server', status => status.link)
@@ -58,6 +60,7 @@ export function ServerSection() {
         )}
         <Segmented value={enabled ? 'server' : 'here'} options={PLACES} onChange={pick} aria-label="Transcribe on" />
       </SettingRow>
+      <SharingRow />
       <ServerModal open={modalOpen} onClose={() => setModalOpen(false)} />
     </SettingsCard>
   )

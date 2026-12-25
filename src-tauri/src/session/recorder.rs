@@ -12,6 +12,7 @@ use crate::audio::{
     chime::Chime, error::friendly_capture_error, MicStream, RecordingBuffer, WaveformMeter,
 };
 use crate::bridge::events::{TranscriptionComplete, TranscriptionError, TranscriptionWarning};
+use crate::host::Host;
 use crate::jobs::Jobs;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::cache::{EngineCache, EngineLease};
@@ -32,6 +33,8 @@ const READY_TIMEOUT: Duration = Duration::from_secs(3);
 /// Silence left where a hands-free dictation was paused; long enough for the
 /// model to hear a sentence end.
 const PAUSE_GAP_MS: usize = 1000;
+/// How often work waiting on a recording looks again.
+const IDLE_POLL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -204,6 +207,13 @@ impl Recorder {
 
     pub fn status(&self) -> RecordingStatus {
         status_of(*lock_recovering(&self.phase))
+    }
+
+    /// Wait out a recording, until its text is delivered.
+    pub async fn until_idle(&self) {
+        while self.status() != RecordingStatus::Idle {
+            tokio::time::sleep(IDLE_POLL).await;
+        }
     }
 
     /// `engine` owns the model and language a recording keeps.
@@ -398,6 +408,7 @@ impl Recorder {
         }
         self.claim_start(mode)?;
         app.state::<Jobs>().yield_to_dictation();
+        app.state::<Host>().yield_to_dictation();
         self.publish(app);
         self.prepare(app, focus, on_server);
 
@@ -752,9 +763,9 @@ async fn model_available(app: &AppHandle) -> bool {
         if app.state::<EngineCache>().loaded().is_some() {
             return true;
         }
-        let library = app.state::<ModelLibrary>();
-        library.is_downloaded(app.state::<Settings>().active_model())
-            || library.best_on_disk(None).is_some()
+        app.state::<ModelLibrary>()
+            .usable(&app.state::<Settings>())
+            .is_some()
     })
     .await
     .unwrap_or(false)

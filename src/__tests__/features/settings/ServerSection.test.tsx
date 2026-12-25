@@ -36,4 +36,25 @@ describe('ServerSection', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('radio', { name: 'Server' })).toBeChecked()
   })
+
+  it('shows how to reach this PC once it is a server, with the key hidden until asked for', async () => {
+    const send = await mirror([settingsAt(0, { sharing: true })])
+    render(<ServerSection />)
+    expect(screen.queryByText('API key')).toBeNull()
+
+    await send({ slice: 'host', rev: 1, value: { kind: 'on', address, apiKey: 'secret' } })
+    expect(screen.getByText(address)).toBeInTheDocument()
+    expect(screen.queryByText('secret')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show API key' }))
+    expect(screen.getByText('secret')).toBeInTheDocument()
+  })
+
+  it('does not offer to be a server while this PC transcribes on one', async () => {
+    await mirror([settingsAt(0, { sharing: true, server: { enabled: true, address } })])
+    render(<ServerSection />)
+
+    const sharing = screen.getByRole('switch', { name: 'Use this PC as a server' })
+    expect(sharing).toBeDisabled()
+    expect(sharing).not.toBeChecked()
+  })
 })

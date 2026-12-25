@@ -6,6 +6,8 @@ use std::time::Duration;
 use opusic_c::{Application, Bitrate, Channels, Encoder, SampleRate};
 use tokio_tungstenite::tungstenite::Message as Frame;
 
+use crate::models::decode::Outcome;
+
 use super::protocol::{ClientMessage, SAMPLE_RATE};
 use super::{Server, LOST};
 
@@ -19,18 +21,7 @@ const MAX_PACKET_BYTES: usize = 4000;
 const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// The server's answer to a finished dictation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Transcript {
-    pub text: String,
-    /// `false` when the end of the recording may be missing.
-    pub complete: bool,
-    /// Voice detection found speech that no words came from.
-    pub heard_speech: bool,
-    /// The transcript's language, if known.
-    pub language: Option<String>,
-}
-
-pub type Answer = Result<Transcript, String>;
+pub type Answer = Result<Outcome, String>;
 
 /// What the server says about a dictation. Nothing follows the answer.
 pub enum Heard {

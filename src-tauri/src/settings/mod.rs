@@ -258,6 +258,8 @@ struct SettingsFile {
     /// Catalog id of the chosen model; `None` follows the recommendation.
     model: Option<String>,
     server: ServerSettings,
+    /// Transcribe for other devices.
+    sharing: bool,
     model_unload: ModelUnload,
     /// ISO code or `auto`; `None` when never chosen.
     language: Option<String>,
@@ -335,6 +337,8 @@ pub struct SettingsView {
     /// transcribes, else the saved choice, else the recommended pick.
     pub active_model: String,
     pub server: ServerView,
+    /// Transcribe for other devices. Has no effect while a server transcribes.
+    pub sharing: bool,
     /// The models for the saved language on this machine, best first.
     pub ranking: ModelRanking,
     /// The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`).
@@ -358,6 +362,7 @@ impl Slice for Saved {
         Patch::Settings(Box::new(SettingsView {
             active_model: model.id.clone(),
             server: file.server.view(),
+            sharing: file.sharing,
             ranking: provider::rank(file.language.as_deref(), self.on_gpu),
             hotkeys: file.hotkeys.clone(),
             language: language::options(model, file.language.as_deref()),
@@ -463,6 +468,26 @@ impl Settings {
     /// Whether a server transcribes instead of this PC.
     pub fn uses_server(&self) -> bool {
         self.read(|f| f.server.enabled)
+    }
+
+    /// Whether this PC transcribes for other devices. Not while a server does
+    /// its own: audio is never passed on.
+    pub fn shares(&self) -> bool {
+        self.read(|f| f.sharing && !f.server.enabled)
+    }
+
+    pub fn set_sharing(&self, sharing: bool) -> std::io::Result<Committed> {
+        self.update(|saved| saved.file.sharing = sharing)
+    }
+
+    /// The key other devices connect with, saved from `new` the first time.
+    pub fn host_key(&self, new: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+        if let Some(key) = self.secrets.read_api_key(ApiKey::Host)? {
+            return Ok(key);
+        }
+        let key = new()?;
+        self.secrets.set_api_key(ApiKey::Host, &key)?;
+        Ok(key)
     }
 
     /// The server's address and key, while it transcribes.

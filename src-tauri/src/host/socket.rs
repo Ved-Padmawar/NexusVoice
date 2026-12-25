@@ -1,13 +1,11 @@
-//! The WebSocket each app keeps open: requests and audio in, state and text out.
+//! The WebSocket each other device keeps open: requests and audio in, state
+//! and text out.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::models::decode::Outcome;
-use crate::protocol::{
-    ClientMessage, ModelAction, ServerMessage, ServerState, PATH, PROTOCOL_VERSION,
-};
+use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
@@ -19,9 +17,15 @@ use futures_util::{SinkExt, StreamExt};
 use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{interval, timeout};
+use tokio_util::sync::CancellationToken;
 
-use crate::dictation::{self, Audio, Microphone};
-use crate::library::Library;
+use crate::models::decode::Outcome;
+use crate::server::protocol::{
+    ClientMessage, ModelAction, ServerMessage, ServerState, PATH, PROTOCOL_VERSION,
+};
+
+use super::dictation::{Audio, Microphone};
+use super::Transcriber;
 
 /// Far above any request or Opus packet.
 const MAX_MESSAGE_BYTES: usize = 64 * 1024;
@@ -32,29 +36,41 @@ const CLIENT_TIMEOUT: Duration = Duration::from_secs(45);
 
 type Outbox = mpsc::UnboundedSender<ServerMessage>;
 
-#[derive(Clone)]
-struct Server {
-    api_key: Arc<str>,
-    library: Arc<Library>,
+struct Endpoint<T> {
+    api_key: String,
+    transcriber: T,
+    /// Ends every open connection.
+    stop: CancellationToken,
 }
 
-pub fn router(api_key: Arc<str>, library: Arc<Library>) -> Router {
+pub fn router<T: Transcriber>(api_key: String, transcriber: T, stop: CancellationToken) -> Router {
     Router::new()
-        .route(PATH, get(connect))
-        .with_state(Server { api_key, library })
+        .route(PATH, get(connect::<T>))
+        .with_state(Arc::new(Endpoint {
+            api_key,
+            transcriber,
+            stop,
+        }))
 }
 
-async fn connect(
-    State(server): State<Server>,
+async fn connect<T: Transcriber>(
+    State(endpoint): State<Arc<Endpoint<T>>>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    if !is_authorized(&headers, &server.api_key) {
+    if !is_authorized(&headers, &endpoint.api_key) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     upgrade
         .max_message_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(|socket| serve(socket, server.library))
+        .on_upgrade(move |socket| async move {
+            log::info!("a device connected");
+            endpoint
+                .stop
+                .run_until_cancelled(serve(socket, endpoint.transcriber.clone()))
+                .await;
+            log::info!("a device disconnected");
+        })
 }
 
 fn is_authorized(headers: &HeaderMap, api_key: &str) -> bool {
@@ -64,17 +80,14 @@ fn is_authorized(headers: &HeaderMap, api_key: &str) -> bool {
         .is_some_and(|key| key.ct_eq(api_key.as_bytes()).into())
 }
 
-async fn serve(socket: WebSocket, library: Arc<Library>) {
-    log::info!("client connected");
+async fn serve<T: Transcriber>(socket: WebSocket, transcriber: T) {
     let (sink, stream) = socket.split();
     let (outbox, messages) = mpsc::unbounded_channel();
-    let state = library.watch();
     // Whichever ends first, the connection is over.
     tokio::select! {
-        () = send(sink, messages, state) => {}
-        () = receive(stream, Connection::new(library, outbox)) => {}
+        () = send(sink, messages, transcriber.clone()) => {}
+        () = receive(stream, Connection::new(transcriber, outbox)) => {}
     }
-    log::info!("client disconnected");
 }
 
 /// Write the hello, then the state on every change, messages and pings, until
@@ -82,14 +95,16 @@ async fn serve(socket: WebSocket, library: Arc<Library>) {
 async fn send(
     mut sink: SplitSink<WebSocket, Message>,
     mut messages: mpsc::UnboundedReceiver<ServerMessage>,
-    mut state: watch::Receiver<ServerState>,
+    transcriber: impl Transcriber,
 ) {
     let mut next = ServerMessage::Hello {
         protocol: PROTOCOL_VERSION,
         version: env!("CARGO_PKG_VERSION").to_string(),
     };
+    let mut changes = transcriber.changes();
     // So the first state follows the hello.
-    state.mark_changed();
+    changes.mark_changed();
+    let mut sent = None;
     let mut pings = interval(PING_EVERY);
     loop {
         let json = serde_json::to_string(&next).expect("server messages serialize");
@@ -100,12 +115,13 @@ async fn send(
             tokio::select! {
                 // The state first, so an answer never overtakes what it did.
                 biased;
-                Ok(()) = state.changed() => {
-                    break ServerMessage::State(state.borrow_and_update().clone());
+                Some(state) = newer_state(&mut changes, &transcriber, sent.as_ref()) => {
+                    sent = Some(state.clone());
+                    break ServerMessage::State(state);
                 }
                 Some(message) = messages.recv() => break message,
                 _ = pings.tick() => {
-                    if sink.send(Message::Ping(axum::body::Bytes::new())).await.is_err() {
+                    if sink.send(Message::Ping(Bytes::new())).await.is_err() {
                         return;
                     }
                 }
@@ -114,7 +130,23 @@ async fn send(
     }
 }
 
-async fn receive(mut stream: SplitStream<WebSocket>, mut connection: Connection) {
+/// The state once it differs from the one `sent`: the app commits plenty that
+/// other devices don't see.
+async fn newer_state(
+    changes: &mut watch::Receiver<u64>,
+    transcriber: &impl Transcriber,
+    sent: Option<&ServerState>,
+) -> Option<ServerState> {
+    while changes.changed().await.is_ok() {
+        let state = transcriber.snapshot();
+        if sent != Some(&state) {
+            return Some(state);
+        }
+    }
+    None
+}
+
+async fn receive(mut stream: SplitStream<WebSocket>, mut connection: Connection<impl Transcriber>) {
     while let Ok(Some(Ok(message))) = timeout(CLIENT_TIMEOUT, stream.next()).await {
         match message {
             Message::Binary(frame) => connection.hear(&frame),
@@ -137,18 +169,18 @@ struct Dictation {
     microphone: Option<Microphone>,
 }
 
-/// One client's requests. Dropping it cancels its dictations.
-struct Connection {
-    library: Arc<Library>,
+/// One device's requests. Dropping it cancels its dictations.
+struct Connection<T> {
+    transcriber: T,
     outbox: Outbox,
     /// Every dictation not yet answered, by the client's id.
     dictations: HashMap<u32, Dictation>,
 }
 
-impl Connection {
-    fn new(library: Arc<Library>, outbox: Outbox) -> Self {
+impl<T: Transcriber> Connection<T> {
+    fn new(transcriber: T, outbox: Outbox) -> Self {
         Self {
-            library,
+            transcriber,
             outbox,
             dictations: HashMap::new(),
         }
@@ -168,21 +200,12 @@ impl Connection {
         }
     }
 
-    /// On its own task: deleting waits for the engine, and must not hold up
-    /// the audio behind it.
+    /// Off the connection: a change writes files, and must not hold up the
+    /// audio behind it.
     fn change_model(&self, id: u32, model: String, action: ModelAction) {
-        let (library, outbox) = (Arc::clone(&self.library), self.outbox.clone());
-        tokio::spawn(async move {
-            let done = match action {
-                ModelAction::Select => library.select(&model),
-                ModelAction::Download => library.download(&model),
-                ModelAction::CancelDownload => {
-                    library.cancel_download(&model);
-                    Ok(())
-                }
-                ModelAction::Delete => library.delete(&model).await,
-            };
-            let _ = outbox.send(match done {
+        let (transcriber, outbox) = (self.transcriber.clone(), self.outbox.clone());
+        tokio::task::spawn_blocking(move || {
+            let _ = outbox.send(match transcriber.change_model(&model, action) {
                 Ok(()) => ServerMessage::Done { id },
                 Err(message) => ServerMessage::Refused { id, message },
             });
@@ -207,7 +230,7 @@ impl Connection {
             },
         );
         tokio::spawn(transcribe(
-            Arc::clone(&self.library),
+            self.transcriber.clone(),
             self.outbox.clone(),
             id,
             audio,
@@ -239,11 +262,13 @@ impl Connection {
     }
 
     fn fail(&self, id: u32, message: String) {
-        let _ = self.outbox.send(failed(id, message));
+        let _ = self
+            .outbox
+            .send(ServerMessage::DictationFailed { id, message });
     }
 }
 
-impl Drop for Connection {
+impl<T> Drop for Connection<T> {
     fn drop(&mut self) {
         for dictation in self.dictations.values() {
             dictation.audio.cancel();
@@ -254,21 +279,21 @@ impl Drop for Connection {
 /// Send a dictation's text as it comes, then its answer. A cancelled one gets
 /// none, and sending fails only once the client is gone.
 async fn transcribe(
-    library: Arc<Library>,
+    transcriber: impl Transcriber,
     outbox: Outbox,
     id: u32,
     audio: Arc<Audio>,
     language: Option<String>,
 ) {
     let partials = outbox.clone();
-    let on_partial = move |(committed, tentative)| {
+    let on_partial = move |committed, tentative| {
         let _ = partials.send(ServerMessage::Partial {
             id,
             committed,
             tentative,
         });
     };
-    let answer = match dictation::transcribe(&library, audio, language, on_partial).await {
+    let answer = match transcriber.transcribe(audio, language, on_partial).await {
         None => return,
         Some(Ok(Outcome {
             text,
@@ -282,18 +307,11 @@ async fn transcribe(
             heard_speech,
             language,
         },
-        Some(Err(message)) => failed(id, message),
+        Some(Err(message)) => ServerMessage::DictationFailed { id, message },
     };
     let _ = outbox.send(answer);
 }
 
-fn failed(id: u32, message: impl Into<String>) -> ServerMessage {
-    ServerMessage::DictationFailed {
-        id,
-        message: message.into(),
-    }
-}
-
 #[cfg(test)]
-#[path = "../tests/unit/socket.rs"]
+#[path = "../../tests/unit/host/socket.rs"]
 mod tests;

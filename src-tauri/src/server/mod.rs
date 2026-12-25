@@ -1,9 +1,9 @@
-//! The self-hosted server that transcribes in place of this PC, when the user
-//! chose one: the connection to it, its models, and the dictations it decodes.
-//! The program it talks to lives in `server/` at the root of the repository.
+//! The server that transcribes in place of this PC, when the user chose one:
+//! the connection to it, its models, and the dictations it decodes. It is
+//! another copy of this app, sharing its transcription through `host`.
 
 pub mod dictation;
-mod protocol;
+pub mod protocol;
 mod socket;
 
 use std::collections::HashMap;
@@ -26,14 +26,14 @@ use crate::bridge::events::LanguageReset;
 use crate::mirror::{self, Committed, Patch, Slice, Store};
 use crate::models::cache::EngineCache;
 use crate::models::catalog::{self, ModelEntry};
-use crate::models::library::{Download, DownloadStatus, DownloadedModel};
-use crate::session::recorder::RecordingStatus;
+use crate::models::decode::Outcome;
+use crate::models::library::{Download, DownloadedModel};
 use crate::session::Recorder;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
-use dictation::{Answer, Dictation, Heard, Transcript};
-use protocol::{ClientMessage, EngineStatus, ModelStatus, RemoteModel, ServerMessage, ServerState};
+use dictation::{Answer, Dictation, Heard};
+use protocol::{ClientMessage, ServerMessage, ServerState};
 
 pub use protocol::ModelAction;
 
@@ -42,8 +42,6 @@ const RETRY_EVERY: Duration = Duration::from_secs(3);
 const SERVER_TIMEOUT: Duration = Duration::from_secs(45);
 /// How long audio already recorded waits for a lost connection to come back.
 const RECONNECT_WAIT: Duration = Duration::from_secs(10);
-/// How often a switch waiting on a recording looks again.
-const RECORDING_POLL: Duration = Duration::from_millis(250);
 const RECONNECT_POLL: Duration = Duration::from_millis(100);
 
 const OFFLINE: &str = "Can't reach your server. Check that it's running.";
@@ -65,13 +63,12 @@ pub enum Link {
     },
 }
 
-/// The server as the windows see it. Its models take the shapes of this PC's,
-/// so one screen shows either.
+/// The server as the windows see it, in the shapes of this PC's models, so one
+/// screen shows either.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerStatus {
     pub link: Link,
-    pub engine: EngineStatus,
     /// Catalog id of the model it transcribes with.
     pub selected: Option<String>,
     pub models: Vec<DownloadedModel>,
@@ -82,7 +79,6 @@ impl ServerStatus {
     fn new(link: Link) -> Self {
         Self {
             link,
-            engine: EngineStatus::Idle,
             selected: None,
             models: Vec::new(),
             downloads: Vec::new(),
@@ -90,40 +86,20 @@ impl ServerStatus {
     }
 
     /// Models this version of the app doesn't know are left out.
-    fn online(version: String, state: &ServerState) -> Self {
-        let known = || {
-            state
-                .models
-                .iter()
-                .filter_map(|model| Some((catalog::find(&model.id)?, model)))
-        };
+    fn online(version: String, mut state: ServerState) -> Self {
+        state
+            .models
+            .retain(|model| catalog::find(&model.variant).is_some());
+        state
+            .downloads
+            .retain(|download| catalog::find(&download.id).is_some());
         Self {
             link: Link::Online { version },
-            engine: state.engine.clone(),
-            selected: state.selected.clone(),
-            models: known()
-                .filter(|(_, model)| model.status == ModelStatus::Downloaded)
-                .map(|(entry, _)| DownloadedModel::of(entry, entry.size_bytes))
-                .collect(),
-            downloads: known().filter_map(|(_, model)| download(model)).collect(),
+            selected: state.selected,
+            models: state.models,
+            downloads: state.downloads,
         }
     }
-}
-
-fn download(model: &RemoteModel) -> Option<Download> {
-    let (status, progress, error) = match &model.status {
-        ModelStatus::Downloading { percent } => (DownloadStatus::Running, *percent, None),
-        ModelStatus::DownloadFailed { message } => {
-            (DownloadStatus::Error, 0, Some(message.clone()))
-        }
-        ModelStatus::Absent | ModelStatus::Downloaded => return None,
-    };
-    Some(Download {
-        id: model.id.clone(),
-        status,
-        progress,
-        error,
-    })
 }
 
 impl Slice for ServerStatus {
@@ -178,9 +154,7 @@ impl Server {
         let stop = CancellationToken::new();
         let (app, stopped) = (app.clone(), stop.clone());
         let task = tauri::async_runtime::spawn(async move {
-            while app.state::<Recorder>().status() != RecordingStatus::Idle {
-                sleep(RECORDING_POLL).await;
-            }
+            app.state::<Recorder>().until_idle().await;
             if let Some(previous) = previous {
                 previous.stop.cancel();
                 let _ = previous.task.await;
@@ -262,7 +236,7 @@ impl Server {
 
     fn receive(&self, app: &AppHandle, version: &str, message: ServerMessage) {
         match message {
-            ServerMessage::State(state) => self.show(app, version, &state),
+            ServerMessage::State(state) => self.show(app, version, state),
             ServerMessage::Partial {
                 id,
                 committed,
@@ -282,7 +256,7 @@ impl Server {
                 language,
             } => self.answer(
                 id,
-                Ok(Transcript {
+                Ok(Outcome {
                     text,
                     complete,
                     heard_speech,
@@ -297,7 +271,7 @@ impl Server {
     }
 
     /// Publish the server's state in one commit with the model it switched to.
-    fn show(&self, app: &AppHandle, version: &str, state: &ServerState) {
+    fn show(&self, app: &AppHandle, version: &str, state: ServerState) {
         let settings = app.state::<Settings>();
         let selected = state.selected.clone();
         let saved = mirror::atomic(|| {
@@ -365,15 +339,13 @@ impl Server {
 
     /// Whether a dictation can start now, or why not, in words for the user.
     pub fn ready(&self) -> Result<(), String> {
-        self.status
-            .read(|status| match (&status.link, &status.engine) {
-                (Link::Online { .. }, EngineStatus::Failed { message }) => Err(message.clone()),
-                (Link::Online { .. }, _) if status.selected.is_none() => {
-                    Err("Your server has no model yet. Choose one in Settings.".to_string())
-                }
-                (Link::Online { .. }, _) => Ok(()),
-                _ => Err(OFFLINE.to_string()),
-            })
+        self.status.read(|status| match &status.link {
+            Link::Online { .. } if status.selected.is_none() => {
+                Err("Your server has no model yet. Choose one in Settings.".to_string())
+            }
+            Link::Online { .. } => Ok(()),
+            _ => Err(OFFLINE.to_string()),
+        })
     }
 
     /// Begin a dictation in the saved `language`.
