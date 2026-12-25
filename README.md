@@ -116,10 +116,10 @@ Models marked **live** are fed audio incrementally and own their decode session;
 
 NexusVoice on one computer can transcribe for your others, such as a laptop using the GPU in your desktop. Your history, dictionary, hotkeys and formatting stay on the device you dictate on; only the audio is sent, and the text comes back.
 
-1. On the computer that will transcribe, open **Settings → Voice** and turn on **Use this PC as a server**. If Windows Firewall asks, allow it on private networks. It listens on port `7870`.
-2. On the device you dictate on, open **Settings → Voice**, set **Transcribe on** to **Server**, and enter the address and API key the other computer shows.
+1. On the computer that will transcribe, open **Settings → Voice**, choose **Server settings…** from the **Models on** list, and turn on **Share this PC**. If Windows Firewall asks, allow it on private networks. It listens on port `7870`.
+2. On the device you dictate on, open the same **Server settings…**, and under **Use a server** enter the address and API key the other computer shows. You can save several servers and switch between them, or back to this PC, from the **Models on** list.
 
-You then pick, download and delete that computer's models from either one. NexusVoice has to stay open there; the tray is enough. When both dictate at once, the person at that computer goes first.
+You then pick, download and delete that computer's models from either one. NexusVoice has to stay open there; the tray is enough. To start it from a terminal or a startup script, run `nexusvoice --serve`: it turns sharing on and stays in the tray. When both dictate at once, the person at that computer goes first.
 
 **From another network**, use one of:
 
@@ -127,7 +127,7 @@ You then pick, download and delete that computer's models from either one. Nexus
 - a port forward over SSH or in VS Code, with `http://localhost:7870` as the address
 - a reverse proxy with HTTPS that passes WebSockets through
 
-The connection isn't encrypted by itself, so never expose the port directly to the internet.
+The connection isn't encrypted by itself, so never expose the port directly to the internet, and leave **Require an API key** on unless you trust everyone on the network.
 
 ---
 
@@ -282,7 +282,7 @@ bun run tauri dev
 
 All **audio processing and transcription happen locally** on your device — audio is never transmitted anywhere unless you connect to a server of your own. Saved dictation audio stays on your disk, and you can delete it or switch it off in Settings. The only network request in the default setup is the one-time model download from HuggingFace.
 
-**Using another PC as a server** is **off by default**. When you connect to one in Settings → Voice, your audio is sent there, and only there, to be transcribed. A computer that acts as the server accepts only devices with its API key.
+**Using another PC as a server** is **off by default**. When you connect to one in Settings → Voice, your audio is sent there, and only there, to be transcribed. A computer that acts as the server accepts only devices with its API key, unless you turn that off.
 
 **Smart Formatting** is also **off by default**. When enabled, your transcript text (never the audio) is sent to whichever LLM endpoint you configure. Point it at a local server (Ollama or LM Studio) to keep everything on-device, or at a cloud provider (OpenAI, OpenRouter) if you choose — in which case the transcript text is sent to that provider. The choice, and whether to enable it at all, is entirely yours.
 

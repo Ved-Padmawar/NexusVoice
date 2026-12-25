@@ -325,19 +325,54 @@ fn a_setup_language_no_model_speaks_is_refused() {
 }
 
 #[test]
-fn a_server_key_only_goes_to_the_address_it_was_saved_for() {
+fn each_server_keeps_its_own_key_until_it_is_removed() {
     let dir = tempfile::tempdir().unwrap();
     let settings = load(dir.path());
-    settings.save_server("http://gpu:7870", "secret").unwrap();
+    let key_in_use = || settings.server_access().and_then(|(_, key)| key);
+    settings
+        .save_server(None, "GPU", "http://gpu:7870", Some("secret"))
+        .unwrap();
+    settings
+        .save_server(None, "Office", "http://office:7870", None)
+        .unwrap();
+    assert_eq!(key_in_use(), None);
 
-    assert_eq!(settings.server_key("http://gpu:7870"), "secret");
-    assert_eq!(settings.server_key("http://elsewhere:7870"), "");
-    assert_eq!(
-        settings.server_access(),
-        Some(("http://gpu:7870".into(), "secret".into()))
-    );
-    settings.set_server_enabled(false).unwrap();
-    assert_eq!(settings.server_access(), None);
+    settings.use_server(Some(1)).unwrap();
+    assert_eq!(key_in_use().as_deref(), Some("secret"));
+    settings.remove_server(1).unwrap();
+    assert!(!settings.uses_server());
+
+    // A later server that takes the number must not inherit the key.
+    settings.remove_server(2).unwrap();
+    settings
+        .save_server(None, "Other", "http://other:7870", None)
+        .unwrap();
+    assert_eq!(settings.secrets.api_key(ApiKey::Server(1)), None);
+}
+
+#[test]
+fn devices_need_the_same_key_again_after_a_time_without() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = load(dir.path());
+    let key = |new: &'static str| settings.host_key(move || Ok(new.into())).unwrap();
+    assert_eq!(key("first").as_deref(), Some("first"));
+    settings.set_key_required(false).unwrap();
+    assert_eq!(key("second"), None);
+    settings.set_key_required(true).unwrap();
+    assert_eq!(key("third").as_deref(), Some("first"));
+}
+
+#[test]
+fn sharing_takes_transcribing_back_to_this_pc() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = load(dir.path());
+    settings.set_sharing(true).unwrap();
+    settings
+        .save_server(None, "GPU", "http://gpu:7870", None)
+        .unwrap();
+    assert!(!settings.shares());
+    settings.set_sharing(true).unwrap();
+    assert!(settings.shares() && !settings.uses_server());
 }
 
 #[test]
@@ -348,13 +383,15 @@ fn the_servers_model_is_active_only_while_it_transcribes() {
         .select_model(catalog::find("whisper-small"))
         .unwrap();
     settings.set_language(Some("fr".into())).unwrap();
-    settings.save_server("http://gpu:7870", "secret").unwrap();
+    settings
+        .save_server(None, "GPU", "http://gpu:7870", None)
+        .unwrap();
 
     let english = Some("parakeet-unified-en-0.6b".to_string());
-    assert!(settings.follow_server_model(english.clone()).unwrap());
+    assert!(settings.follow_server_model(1, english.clone()).unwrap());
     assert_eq!(Some(settings.active_model().id.clone()), english);
     assert_eq!(settings.language().as_deref(), Some(language::DEFAULT));
 
-    settings.set_server_enabled(false).unwrap();
+    settings.use_server(None).unwrap();
     assert_eq!(settings.active_model().id, "whisper-small");
 }

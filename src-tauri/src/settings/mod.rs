@@ -25,7 +25,7 @@ use crate::text::llm::FormatConfig;
 use formatter::{FormatterDraft, FormatterSettings, FormatterView};
 use secrets::ApiKey;
 pub use secrets::Secrets;
-use server::{ServerSettings, ServerView};
+use server::{HostSettings, SavedServer, ServerSettings};
 
 const FILE_NAME: &str = "settings.json";
 const VERSION: u32 = 1;
@@ -258,8 +258,7 @@ struct SettingsFile {
     /// Catalog id of the chosen model; `None` follows the recommendation.
     model: Option<String>,
     server: ServerSettings,
-    /// Transcribe for other devices.
-    sharing: bool,
+    host: HostSettings,
     model_unload: ModelUnload,
     /// ISO code or `auto`; `None` when never chosen.
     language: Option<String>,
@@ -285,10 +284,9 @@ struct Saved {
 impl Saved {
     /// The model recordings use: the server's while it transcribes.
     fn active_model(&self) -> &'static ModelEntry {
-        let chosen = if self.file.server.enabled {
-            &self.file.server.model
-        } else {
-            &self.file.model
+        let chosen = match self.file.server.in_use() {
+            Some(server) => &server.model,
+            None => &self.file.model,
         };
         let id = chosen
             .as_deref()
@@ -336,9 +334,8 @@ pub struct SettingsView {
     /// Catalog id of the model recordings use: the server's while it
     /// transcribes, else the saved choice, else the recommended pick.
     pub active_model: String,
-    pub server: ServerView,
-    /// Transcribe for other devices. Has no effect while a server transcribes.
-    pub sharing: bool,
+    pub server: ServerSettings,
+    pub host: HostSettings,
     /// The models for the saved language on this machine, best first.
     pub ranking: ModelRanking,
     /// The saved shortcuts; the OS may grant fewer (`Patch::Hotkeys`).
@@ -361,8 +358,8 @@ impl Slice for Saved {
         let model = self.active_model();
         Patch::Settings(Box::new(SettingsView {
             active_model: model.id.clone(),
-            server: file.server.view(),
-            sharing: file.sharing,
+            server: file.server.clone(),
+            host: file.host,
             ranking: provider::rank(file.language.as_deref(), self.on_gpu),
             hotkeys: file.hotkeys.clone(),
             language: language::options(model, file.language.as_deref()),
@@ -381,7 +378,8 @@ pub struct Settings {
     path: PathBuf,
     saved: Store<Saved>,
     secrets: Secrets,
-    changing_formatter: Mutex<()>,
+    /// Held while a key and what the file says of it change together.
+    changing_keys: Mutex<()>,
 }
 
 impl Settings {
@@ -417,7 +415,7 @@ impl Settings {
                 on_gpu: provider::on_gpu(),
             }),
             secrets,
-            changing_formatter: Mutex::default(),
+            changing_keys: Mutex::default(),
         }
     }
 
@@ -467,81 +465,156 @@ impl Settings {
 
     /// Whether a server transcribes instead of this PC.
     pub fn uses_server(&self) -> bool {
-        self.read(|f| f.server.enabled)
+        self.read(|f| f.server.in_use().is_some())
     }
 
     /// Whether this PC transcribes for other devices. Not while a server does
     /// its own: audio is never passed on.
     pub fn shares(&self) -> bool {
-        self.read(|f| f.sharing && !f.server.enabled)
+        self.read(|f| f.host.enabled && f.server.in_use().is_none())
     }
 
-    pub fn set_sharing(&self, sharing: bool) -> std::io::Result<Committed> {
-        self.update(|saved| saved.file.sharing = sharing)
+    /// Transcribe for other devices, which takes transcribing here. Also
+    /// returns whether that reset the language.
+    pub fn set_sharing(&self, enabled: bool) -> std::io::Result<(Committed, bool)> {
+        self.switch_model(|file| {
+            file.host.enabled = enabled;
+            if enabled {
+                file.server.using = None;
+            }
+        })
     }
 
-    /// The key other devices connect with, saved from `new` the first time.
-    pub fn host_key(&self, new: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+    pub fn set_key_required(&self, required: bool) -> std::io::Result<Committed> {
+        self.update(|saved| saved.file.host.require_key = required)
+    }
+
+    /// The key other devices connect with, saved from `new` the first time;
+    /// `None` if they need none.
+    pub fn host_key(
+        &self,
+        new: impl FnOnce() -> Result<String, String>,
+    ) -> Result<Option<String>, String> {
+        let _changing = lock_recovering(&self.changing_keys);
+        if !self.read(|f| f.host.require_key) {
+            return Ok(None);
+        }
         if let Some(key) = self.secrets.read_api_key(ApiKey::Host)? {
-            return Ok(key);
+            return Ok(Some(key));
         }
         let key = new()?;
         self.secrets.set_api_key(ApiKey::Host, &key)?;
-        Ok(key)
+        Ok(Some(key))
     }
 
-    /// The server's address and key, while it transcribes.
-    pub fn server_access(&self) -> Option<(String, String)> {
-        let server = self.read(|f| f.server.clone());
-        server.enabled.then(|| {
-            let api_key = self.server_key(&server.address);
-            (server.address, api_key)
+    pub fn replace_host_key(&self, key: &str) -> Result<(), String> {
+        let _changing = lock_recovering(&self.changing_keys);
+        self.secrets.set_api_key(ApiKey::Host, key)
+    }
+
+    pub fn saved_server(&self, id: u32) -> Option<SavedServer> {
+        self.read(|f| f.server.get(id).cloned())
+    }
+
+    pub fn is_using(&self, id: u32) -> bool {
+        self.read(|f| f.server.using == Some(id))
+    }
+
+    pub fn rename_server(&self, id: u32, name: String) -> std::io::Result<Committed> {
+        self.update(|saved| {
+            if let Some(server) = saved.file.server.get_mut(id) {
+                server.name = name;
+            }
         })
     }
 
-    /// The key saved for the server at `address`; empty for any other, which
-    /// must not receive it.
-    pub fn server_key(&self, address: &str) -> String {
-        if self.read(|f| f.server.address != address) {
-            return String::new();
-        }
-        self.secrets.api_key(ApiKey::Server).unwrap_or_default()
+    /// The server that transcribes, and its key.
+    pub fn server_access(&self) -> Option<(SavedServer, Option<String>)> {
+        let server = self.read(|f| f.server.in_use().cloned())?;
+        let api_key = self.server_key(&server);
+        Some((server, api_key))
     }
 
-    /// Save a server and transcribe there. Also returns whether that reset the
-    /// language.
-    pub fn save_server(&self, address: &str, api_key: &str) -> Result<(Committed, bool), String> {
-        let before = self.secrets.read_api_key(ApiKey::Server)?;
-        self.secrets.set_api_key(ApiKey::Server, api_key)?;
+    pub fn server_key(&self, server: &SavedServer) -> Option<String> {
+        server
+            .has_key
+            .then(|| self.secrets.api_key(ApiKey::Server(server.id)))
+            .flatten()
+    }
+
+    /// Save a server over the one with `id`, or as a new one and transcribe
+    /// there. Also returns whether that reset the language.
+    pub fn save_server(
+        &self,
+        id: Option<u32>,
+        name: &str,
+        address: &str,
+        api_key: Option<&str>,
+    ) -> Result<(Committed, bool), String> {
+        let _changing = lock_recovering(&self.changing_keys);
+        let new_id = self.read(|f| f.server.next_id());
+        let account = ApiKey::Server(id.unwrap_or(new_id));
+        let before = self.secrets.read_api_key(account)?;
+        self.secrets.replace_api_key(account, api_key)?;
         self.switch_model(|file| {
-            if file.server.address != address {
-                file.server.model = None;
+            let saved = &mut file.server.saved;
+            let place = saved.iter().position(|server| Some(server.id) == id);
+            let model = place
+                .filter(|&at| saved[at].address == address)
+                .and_then(|at| saved[at].model.clone());
+            let server = SavedServer {
+                id: id.unwrap_or(new_id),
+                name: name.to_string(),
+                address: address.to_string(),
+                has_key: api_key.is_some(),
+                model,
+            };
+            if let Some(at) = place {
+                saved[at] = server;
+            } else {
+                file.server.using = Some(server.id);
+                saved.push(server);
             }
-            address.clone_into(&mut file.server.address);
-            file.server.enabled = true;
         })
         .map_err(|e| {
             // The old address needs its own key back.
-            if let Err(restore) = self
-                .secrets
-                .replace_api_key(ApiKey::Server, before.as_deref())
-            {
+            if let Err(restore) = self.secrets.replace_api_key(account, before.as_deref()) {
                 log::error!("could not restore the server's API key: {restore}");
             }
             e.to_string()
         })
     }
 
-    /// Also returns whether that reset the language.
-    pub fn set_server_enabled(&self, enabled: bool) -> std::io::Result<(Committed, bool)> {
-        self.switch_model(|file| file.server.enabled = enabled)
+    /// Forget a server. Also returns whether that reset the language.
+    pub fn remove_server(&self, id: u32) -> Result<(Committed, bool), String> {
+        let _changing = lock_recovering(&self.changing_keys);
+        let removed = self
+            .switch_model(|file| {
+                file.server.saved.retain(|server| server.id != id);
+                file.server.using = file.server.using.filter(|&using| using != id);
+            })
+            .map_err(|e| e.to_string())?;
+        self.secrets.replace_api_key(ApiKey::Server(id), None)?;
+        Ok(removed)
     }
 
-    /// Note the model the server has now. Returns whether that reset the
-    /// language.
-    pub fn follow_server_model(&self, id: Option<String>) -> std::io::Result<bool> {
-        self.switch_model(|file| file.server.model = id)
-            .map(|(_, reset)| reset)
+    /// Transcribe on the server with `id`, or on this PC. Also returns whether
+    /// that reset the language.
+    pub fn use_server(&self, id: Option<u32>) -> std::io::Result<(Committed, bool)> {
+        self.switch_model(|file| {
+            file.server.using = id.filter(|&id| file.server.get(id).is_some());
+        })
+    }
+
+    /// Note the model the server with `id` has now. Returns whether that reset
+    /// the language.
+    pub fn follow_server_model(&self, id: u32, model: Option<String>) -> std::io::Result<bool> {
+        self.switch_model(|file| {
+            if let Some(server) = file.server.get_mut(id) {
+                server.model = model;
+            }
+        })
+        .map(|(_, reset)| reset)
     }
 
     pub fn model_unload(&self) -> ModelUnload {
@@ -648,7 +721,7 @@ impl Settings {
 
     /// The endpoint goes to the file, its key to the credential store.
     pub fn save_formatter_endpoint(&self, draft: &FormatterDraft) -> Result<Committed, String> {
-        let _changing = lock_recovering(&self.changing_formatter);
+        let _changing = lock_recovering(&self.changing_keys);
         let Some(key) = draft.profile.api_key.as_deref().map(str::trim) else {
             return self
                 .update(|s| draft.apply(&mut s.file.formatter))
@@ -684,14 +757,14 @@ impl Settings {
 
     /// The formatter as the finalize step calls it, with its key.
     pub fn format_config(&self) -> FormatConfig {
-        let _changing = lock_recovering(&self.changing_formatter);
+        let _changing = lock_recovering(&self.changing_keys);
         self.read(|f| f.formatter.clone()).resolve(&self.secrets)
     }
 
     /// An unsaved draft from the settings screen, completed with the saved
     /// key where the draft leaves it unchanged.
     pub fn format_config_for(&self, draft: &FormatterDraft) -> FormatConfig {
-        let _changing = lock_recovering(&self.changing_formatter);
+        let _changing = lock_recovering(&self.changing_keys);
         draft.resolve(&self.secrets)
     }
 }

@@ -17,7 +17,8 @@ import { cn } from '../../shared/utils'
 import { vendorForFamily } from '../../shared/vendors'
 import { cancelCudaDownload, downloadCuda, removeCuda, useCuda } from '../models/cuda'
 import { formatModelSize } from '../models/models'
-import { NO_MODELS, useCatalog, useHardwareProfile, useModelsOnDisk, useOnServer } from '../models/queries'
+import { NO_MODELS, useCatalog, useHardwareProfile, useModelsOnDisk } from '../models/queries'
+import { useComputerName, useOnServer } from '../server/queries'
 import { SettingRow, SettingsCard, SettingsGroup } from './SettingRow'
 
 const BACKEND: Record<string, string> = { cuda: 'CUDA', vulkan: 'Vulkan', metal: 'Metal', cpu: 'Processor' }
@@ -168,6 +169,7 @@ function Storage() {
 export function AboutTab() {
   const profile = useHardwareProfile().data
   const onServer = useOnServer()
+  const computer = useComputerName()
 
   const openLogs = () => {
     commands.openLogsFolder().catch(e => toast.error(extractErrorMessage(e, 'Could not open the logs folder')))
@@ -203,7 +205,7 @@ export function AboutTab() {
             <Fact
               icon={<CpuIcon size={16} weight="duotone" />}
               label="Transcribes with"
-              value={onServer ? 'Your server' : profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())}
+              value={onServer ? computer : profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())}
             />
             <CudaRow backend={profile?.executionProvider ?? null} />
           </SettingsCard>

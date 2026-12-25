@@ -4,6 +4,8 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error, Message as Frame};
 use tokio_tungstenite::{client_async, WebSocketStream};
 
+use axum::http::HeaderName;
+
 use super::*;
 
 type Client = WebSocketStream<tokio::net::TcpStream>;
@@ -33,22 +35,36 @@ impl Transcriber for Stub {
         &self,
         audio: Arc<Audio>,
         _: Option<String>,
-        _: impl FnMut(String, String) + Send + 'static,
+        mut on_partial: impl FnMut(String, String) + Send + 'static,
     ) -> Option<Result<Outcome, String>> {
+        for (settled, open) in [("One", "to"), ("One two", ""), ("Won", "")] {
+            on_partial(settled.into(), open.into());
+        }
         let _ = tokio::task::spawn_blocking(move || audio.next(0, |_| false, || false)).await;
         Some(Err("failed".to_string()))
     }
 }
 
-async fn connect_with(key: &str, stop: &CancellationToken) -> Result<Client, Error> {
+async fn connect_with(
+    expected: Option<&str>,
+    headers: &[(HeaderName, &str)],
+    stop: &CancellationToken,
+) -> Result<Client, Error> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let router = router("secret".into(), Stub(Arc::default()), stop.clone());
+    let router = router(
+        expected.map(str::to_string),
+        Stub(Arc::default()),
+        stop.clone(),
+    );
     tokio::spawn(async move { axum::serve(listener, router).await });
 
     let mut request = format!("ws://{address}{PATH}").into_client_request()?;
-    let bearer = format!("Bearer {key}").parse().unwrap();
-    request.headers_mut().insert(header::AUTHORIZATION, bearer);
+    for (name, value) in headers {
+        request
+            .headers_mut()
+            .insert(name.clone(), value.parse().unwrap());
+    }
     let stream = tokio::net::TcpStream::connect(address).await.unwrap();
     Ok(client_async(request, stream).await?.0)
 }
@@ -66,17 +82,34 @@ async fn send_json(client: &mut Client, json: &str) {
 }
 
 #[tokio::test]
-async fn a_wrong_key_is_turned_away() {
-    let Err(Error::Http(response)) = connect_with("guess", &CancellationToken::new()).await else {
-        panic!("the connection was let in");
-    };
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+async fn a_wrong_key_and_any_web_page_are_turned_away() {
+    let wrong_key = [(header::AUTHORIZATION, "Bearer guess")];
+    let web_page = [(header::ORIGIN, "https://example.com")];
+    for (expected, headers, status) in [
+        (Some("secret"), &wrong_key, StatusCode::UNAUTHORIZED),
+        (None, &web_page, StatusCode::FORBIDDEN),
+    ] {
+        let Err(Error::Http(response)) =
+            connect_with(expected, headers, &CancellationToken::new()).await
+        else {
+            panic!("the connection was let in");
+        };
+        assert_eq!(response.status(), status);
+    }
+    let anyone = connect_with(None, &[], &CancellationToken::new()).await;
+    assert!(anyone.is_ok(), "no key is asked for");
 }
 
 #[tokio::test]
 async fn a_device_is_greeted_answered_and_let_go_when_sharing_stops() {
     let stop = CancellationToken::new();
-    let mut client = connect_with("secret", &stop).await.unwrap();
+    let mut client = connect_with(
+        Some("secret"),
+        &[(header::AUTHORIZATION, "Bearer secret")],
+        &stop,
+    )
+    .await
+    .unwrap();
     assert!(matches!(
         next(&mut client).await,
         ServerMessage::Hello {
@@ -96,8 +129,22 @@ async fn a_device_is_greeted_answered_and_let_go_when_sharing_stops() {
         ServerMessage::Refused { id: 3, .. }
     ));
 
-    send_json(&mut client, r#"{"type":"start","id":7,"language":null}"#).await;
+    send_json(
+        &mut client,
+        r#"{"type":"start","id":7,"language":null,"live":true}"#,
+    )
+    .await;
     send_json(&mut client, r#"{"type":"finish","id":7}"#).await;
+    // Only what is new, unless the text started over.
+    for (kept, new, open) in [(0, "One", "to"), (3, " two", ""), (0, "Won", "")] {
+        let partial = ServerMessage::Partial {
+            id: 7,
+            kept,
+            committed: new.into(),
+            tentative: open.into(),
+        };
+        assert_eq!(next(&mut client).await, partial);
+    }
     assert!(matches!(
         next(&mut client).await,
         ServerMessage::DictationFailed { id: 7, .. }

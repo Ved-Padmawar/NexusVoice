@@ -99,7 +99,7 @@ pub fn run() {
     #[cfg(windows)]
     let builder = builder.on_window_event(pill::window::on_window_event);
     builder
-        // A second launch is either a dictation flag (the Wayland path, where
+        // A second launch is either a flag (a dictation one on Wayland, where
         // the desktop owns the shortcut) or the user reopening the window.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if !remote::handle_args(app, &args) {
@@ -179,6 +179,9 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Now, so the first transcription is instant; recording start retries.
     Server::follow_settings(app.handle());
     Host::follow_settings(app.handle());
+    if remote::started_to_serve() {
+        remote::serve(app.handle());
+    }
     crate::models::idle::spawn_watcher(app.handle().clone());
     Ok(())
 }

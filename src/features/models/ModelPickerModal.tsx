@@ -10,12 +10,13 @@ import { VendorMark } from '../../shared/ui/VendorMark'
 import { useChoice } from '../../app/useChoice'
 import { formatModelSize, isStreaming, PICK_LABEL, type CatalogModel, type ModelId, type PickRole } from './models'
 import {
-  NO_MODELS, startDownload, useCatalog, useDownload, useHardwareProfile, useLanguages, useModelInUse, useOnServer,
+  NO_MODELS, startDownload, useCatalog, useDownload, useHardwareProfile, useLanguages, useModelInUse,
   useRanking, useRankedLanguageName,
 } from './queries'
 import { AUTO, LanguageSelect } from './LanguageSelect'
 import { AccuracyMeter, SpeedMeter } from './Meter'
-import { ServerModal } from './ServerModal'
+import { useOnServer } from '../server/queries'
+import { ServerModal } from '../server/ServerModal'
 import { useAppStore } from '../../app/store/useAppStore'
 import { Button } from '../../shared/ui/Button'
 import { Modal } from '../../shared/ui/Modal'

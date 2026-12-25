@@ -7,6 +7,7 @@ import {
 import { mirrored, useSlice } from '../../app/mirror'
 import { queryClient } from '../../app/queryClient'
 import { queryKeys } from '../../shared/queryKeys'
+import { useOnServer } from '../server/queries'
 import type { CatalogModel, ModelId } from './models'
 
 export const NO_MODELS: CatalogModel[] = []
@@ -28,11 +29,6 @@ export function useHardwareProfile() {
     queryFn: () => commands.getHardwareProfile(),
     refetchOnMount: 'always',
   })
-}
-
-/** Whether a self-hosted server transcribes instead of this PC. */
-export function useOnServer() {
-  return useSlice('settings', settings => settings.server.enabled)
 }
 
 /** The downloaded models of whichever transcribes, this PC or the server. */

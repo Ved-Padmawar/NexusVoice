@@ -4,11 +4,13 @@
 mod dictation;
 mod socket;
 
+use std::convert::Infallible;
 use std::fmt::Write as _;
-use std::future::Future;
+use std::future::{Future, IntoFuture};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::serve::ListenerExt;
 use serde::Serialize;
@@ -34,6 +36,8 @@ use dictation::Audio;
 
 const PORT: u16 = 7870;
 const KEY_BYTES: usize = 32;
+/// How often the address shown is checked against the network.
+const ADDRESS_POLL: Duration = Duration::from_secs(10);
 
 const FAILED: &str = "Transcription failed unexpectedly. Please try again.";
 
@@ -48,7 +52,8 @@ pub enum HostStatus {
     /// Other devices connect with these.
     On {
         address: String,
-        api_key: String,
+        /// `None` if they need none.
+        api_key: Option<String>,
     },
     Failed {
         message: String,
@@ -98,16 +103,17 @@ impl Host {
                 previous.stop.cancel();
                 let _ = previous.task.await;
             }
-            if stopped.is_cancelled() {
-                return;
-            }
             let host = app.state::<Self>();
             let wanted = app.state::<Settings>().shares();
             let ended = if wanted {
-                host.serve(&app, stopped).await
+                host.serve(&app, stopped.clone()).await
             } else {
                 Ok(())
             };
+            // Whoever stopped it says what comes next.
+            if stopped.is_cancelled() {
+                return;
+            }
             host.status.set(|status| {
                 *status = match ended {
                     Ok(()) => HostStatus::Off,
@@ -133,21 +139,31 @@ impl Host {
                     log::warn!("could not set TCP_NODELAY: {e}");
                 }
             });
-        let ip = local_ip().unwrap_or(Ipv4Addr::LOCALHOST.into());
-        self.status.set(|status| {
-            *status = HostStatus::On {
-                address: format!("http://{}", SocketAddr::new(ip, PORT)),
-                api_key: api_key.clone(),
-            }
-        });
         log::info!("other devices can transcribe here, on port {PORT}");
-        axum::serve(listener, socket::router(api_key, app.clone(), stop.clone()))
-            .with_graceful_shutdown(stop.cancelled_owned())
-            .await
-            .map_err(|e| {
+        let router = socket::router(api_key.clone(), app.clone(), stop.clone());
+        let serving = axum::serve(listener, router).with_graceful_shutdown(stop.cancelled_owned());
+        tokio::select! {
+            ended = serving.into_future() => ended.map_err(|e| {
                 log::error!("the endpoint for other devices failed: {e}");
                 "Other devices can't connect anymore. Turn this off and on again.".to_string()
-            })
+            }),
+            never = self.show_address(api_key) => match never {},
+        }
+    }
+
+    /// Show where other devices connect, which changes when this PC joins
+    /// another network, or its first one after startup.
+    async fn show_address(&self, api_key: Option<String>) -> Infallible {
+        loop {
+            let ip = local_ip().unwrap_or(Ipv4Addr::LOCALHOST.into());
+            self.status.set(|status| {
+                *status = HostStatus::On {
+                    address: format!("http://{}", SocketAddr::new(ip, PORT)),
+                    api_key: api_key.clone(),
+                }
+            });
+            tokio::time::sleep(ADDRESS_POLL).await;
+        }
     }
 
     /// A recording started on this PC: dictations from other devices let go of
@@ -162,8 +178,9 @@ impl Host {
     }
 }
 
-/// The saved API key, or a new one. In the credential store, which blocks.
-async fn api_key(app: &AppHandle) -> Result<String, String> {
+/// The saved API key, or a new one; `None` if devices need none. Off the async
+/// runtime: the credential store blocks.
+async fn api_key(app: &AppHandle) -> Result<Option<String>, String> {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || app.state::<Settings>().host_key(new_api_key))
         .await
@@ -175,7 +192,7 @@ async fn api_key(app: &AppHandle) -> Result<String, String> {
         })
 }
 
-fn new_api_key() -> Result<String, String> {
+pub fn new_api_key() -> Result<String, String> {
     let mut bytes = [0u8; KEY_BYTES];
     getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
     Ok(bytes
@@ -234,6 +251,7 @@ impl Transcriber for AppHandle {
         let entry = catalog::find(id)
             .ok_or_else(|| format!("The server doesn't know the model \"{id}\"."))?;
         let library = self.state::<ModelLibrary>();
+        log::info!("a device asks to change {id}: {action:?}");
         match action {
             ModelAction::Select => library
                 .select(self, entry)

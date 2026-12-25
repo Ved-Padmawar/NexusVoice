@@ -221,7 +221,7 @@ fn spawn_server_stream(app: &AppHandle, capture: Capture, ticket: Ticket) {
 fn stream_to_server(app: &AppHandle, capture: &Capture, ticket: &Ticket) -> Answer {
     let server = app.state::<Server>();
     let language = lock_recovering(&capture.language).clone();
-    let mut dictation = server.start(language.as_deref())?;
+    let mut dictation = server.start(language.as_deref(), true)?;
     let mut sent = Ok(());
     let mut text = (String::new(), String::new());
     let mut preview = Preview::default();

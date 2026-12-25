@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use opusic_c::{Channels, Decoder, SampleRate};
 
@@ -56,18 +56,27 @@ impl Microphone {
 #[derive(Default)]
 struct Heard {
     samples: Vec<f32>,
-    ended: bool,
+    ended: Option<Instant>,
 }
 
 /// A dictation's audio, filled by the connection and read by the decoder.
 #[derive(Default)]
 pub struct Audio {
+    /// Spoken as it arrives, not already recorded.
+    live: bool,
     heard: Mutex<Heard>,
     changed: Condvar,
     cancelled: AtomicBool,
 }
 
 impl Audio {
+    pub fn new(live: bool) -> Self {
+        Self {
+            live,
+            ..Self::default()
+        }
+    }
+
     fn push(&self, samples: &[f32]) -> Result<(), String> {
         let mut heard = lock_recovering(&self.heard);
         if heard.samples.len() + samples.len() > MAX_SAMPLES {
@@ -80,7 +89,9 @@ impl Audio {
 
     /// All audio is in.
     pub fn finish(&self) {
-        lock_recovering(&self.heard).ended = true;
+        lock_recovering(&self.heard)
+            .ended
+            .get_or_insert_with(Instant::now);
         self.changed.notify_one();
     }
 
@@ -88,6 +99,23 @@ impl Audio {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         self.finish();
+    }
+
+    /// Whether more of it is being spoken.
+    fn is_live(&self) -> bool {
+        self.live && lock_recovering(&self.heard).ended.is_none()
+    }
+
+    /// How long it is so far.
+    pub fn duration(&self) -> Duration {
+        let samples = lock_recovering(&self.heard).samples.len();
+        Duration::from_secs(samples as u64) / SAMPLE_RATE
+    }
+
+    pub fn since_end(&self) -> Duration {
+        lock_recovering(&self.heard)
+            .ended
+            .map_or(Duration::ZERO, |ended| ended.elapsed())
     }
 
     pub fn cancelled(&self) -> bool {
@@ -104,7 +132,7 @@ impl Audio {
         give_way: impl Fn() -> bool,
     ) -> Option<(Vec<f32>, bool)> {
         let mut heard = lock_recovering(&self.heard);
-        while !heard.ended && !ready(heard.samples.len()) {
+        while heard.ended.is_none() && !ready(heard.samples.len()) {
             if give_way() {
                 return None;
             }
@@ -114,11 +142,12 @@ impl Audio {
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-        (!give_way()).then(|| (heard.samples[from..].to_vec(), heard.ended))
+        (!give_way()).then(|| (heard.samples[from..].to_vec(), heard.ended.is_some()))
     }
 }
 
-/// Transcribe a dictation while it is spoken; blocks until its audio ends.
+/// Transcribe a dictation, a live one while it is spoken; blocks until its
+/// audio ends.
 /// `None` when it was told to `give_way` first. `on_partial` gets the text
 /// whenever it changes, as settled and still-open parts.
 pub fn decode(
@@ -128,13 +157,17 @@ pub fn decode(
     give_way: &impl Fn() -> bool,
     on_partial: &mut impl FnMut(String, String),
 ) -> Option<Result<Outcome, &'static str>> {
-    let (session, streamed) = if engine.supports_streaming() {
+    let (session, streamed) = if !audio.is_live() {
+        // Nothing to keep up with, also when a dictation had to wait for the
+        // engine: one pass over all of it is many times faster.
+        (None, None)
+    } else if engine.supports_streaming() {
         (None, stream(engine, audio, language, give_way, on_partial)?)
     } else {
         let session = agree(engine, audio, language, give_way, on_partial)?;
         (Some(session), None)
     };
-    let (samples, _) = audio.next(0, |_| true, give_way)?;
+    let (samples, _) = audio.next(0, |_| false, give_way)?;
     Some(finish(
         engine,
         session,
@@ -159,7 +192,7 @@ fn stream(
         Ok(stream) => stream,
         Err(e) => {
             log::warn!("{e}");
-            return audio.next(0, |_| false, give_way).map(|_| None);
+            return Some(None);
         }
     };
     // Long silence makes streaming models invent or drop words.

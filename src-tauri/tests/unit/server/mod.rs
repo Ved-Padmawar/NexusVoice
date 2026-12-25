@@ -15,10 +15,26 @@ fn connected() -> (Server, async_mpsc::UnboundedReceiver<Frame>) {
 #[test]
 fn a_dictation_is_sent_whole_and_answered_or_reported_lost() {
     let (server, mut sent) = connected();
-    let mut dictation = server.start(Some("en")).unwrap();
+    let mut dictation = server.start(Some("en"), true).unwrap();
     // Two and a half 20 ms frames: the tail must go out too.
     dictation.push(&[0.1; 800]).unwrap();
     let id = server.next_id.load(Ordering::Relaxed) - 1;
+    for (kept, committed) in [(0, "One"), (3, " two"), (0, "Won")] {
+        let connection = lock_recovering(&server.connection);
+        let partial = Heard::Partial {
+            kept,
+            committed: committed.into(),
+            tentative: "?".into(),
+        };
+        connection.as_ref().unwrap().dictations[&id]
+            .send(partial)
+            .unwrap();
+        drop(connection);
+        if kept > 0 {
+            assert_eq!(dictation.partial(), Some(("One two".into(), "?".into())));
+        }
+    }
+    assert_eq!(dictation.partial(), Some(("Won".into(), "?".into())));
     let outcome = Outcome {
         text: "hello".into(),
         complete: true,
@@ -31,6 +47,7 @@ fn a_dictation_is_sent_whole_and_answered_or_reported_lost() {
     let start = ClientMessage::Start {
         id,
         language: Some("en".into()),
+        live: true,
     };
     assert_eq!(sent.try_recv().unwrap(), frame_of(&start));
     for _ in 0..3 {
@@ -46,7 +63,7 @@ fn a_dictation_is_sent_whole_and_answered_or_reported_lost() {
     );
     assert!(sent.try_recv().is_err(), "an answered dictation is over");
 
-    let dictation = server.start(None).unwrap();
+    let dictation = server.start(None, true).unwrap();
     *lock_recovering(&server.connection) = None;
     assert_eq!(dictation.finish(|| false), Err(LOST.to_string()));
 }

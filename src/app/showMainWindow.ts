@@ -1,8 +1,8 @@
-import { getCurrentWindow } from '@tauri-apps/api/window'
+import { commands } from '../shared/bindings'
 
 let shown = false
 export function showMainWindow() {
   if (shown) return
   shown = true
-  void getCurrentWindow().show().catch(() => { shown = false })
+  void commands.revealMainWindow().catch(() => { shown = false })
 }

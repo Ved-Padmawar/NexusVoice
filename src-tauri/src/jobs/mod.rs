@@ -1,8 +1,9 @@
 //! Background transcription of a History entry's audio: an imported file, or
 //! a re-transcription. Jobs queue and run one at a time, in chunks, on the
 //! server if one transcribes, else on an engine of their own, which stays
-//! loaded while the queue has jobs for its model. Dictation goes first: a recording that starts cuts the job's work,
-//! which is redone once the recording is done.
+//! loaded while the queue has jobs for its model. Dictation goes first: a
+//! recording that starts cuts the job's work, which is redone once the
+//! recording is done.
 
 mod chunks;
 

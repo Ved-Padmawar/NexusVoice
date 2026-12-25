@@ -11,14 +11,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{stream, SinkExt, StreamExt};
 use serde::Serialize;
 use specta::Type;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
-use tokio::sync::{mpsc as async_mpsc, oneshot};
-use tokio::time::{sleep, sleep_until, timeout, Instant};
+use tokio::sync::{mpsc as async_mpsc, oneshot, Notify};
+use tokio::time::{sleep_until, timeout, Instant};
 use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_util::sync::CancellationToken;
 
@@ -29,6 +29,7 @@ use crate::models::catalog::{self, ModelEntry};
 use crate::models::decode::Outcome;
 use crate::models::library::{Download, DownloadedModel};
 use crate::session::Recorder;
+use crate::settings::server::SavedServer;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
@@ -37,7 +38,11 @@ use protocol::{ClientMessage, ServerMessage, ServerState};
 
 pub use protocol::ModelAction;
 
-const RETRY_EVERY: Duration = Duration::from_secs(3);
+/// The wait before connecting again, doubled after every failure.
+const FIRST_RETRY: Duration = Duration::from_secs(1);
+const LAST_RETRY: Duration = Duration::from_secs(30);
+/// Frames written at once at most, so a long recording can't hold up the pings.
+const MAX_BATCH: usize = 64;
 /// Silent this long, a connection is dead: the server pings every 15 s.
 const SERVER_TIMEOUT: Duration = Duration::from_secs(45);
 /// How long audio already recorded waits for a lost connection to come back.
@@ -53,11 +58,8 @@ pub enum Link {
     /// This PC transcribes.
     Off,
     Connecting,
-    Online {
-        /// The server's release.
-        version: String,
-    },
-    /// Tried again every few seconds.
+    Online,
+    /// Tried again and again.
     Offline {
         message: String,
     },
@@ -68,6 +70,8 @@ pub enum Link {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerStatus {
+    /// The saved server this is about; `None` while this PC transcribes.
+    pub id: Option<u32>,
     pub link: Link,
     /// Catalog id of the model it transcribes with.
     pub selected: Option<String>,
@@ -76,8 +80,9 @@ pub struct ServerStatus {
 }
 
 impl ServerStatus {
-    fn new(link: Link) -> Self {
+    fn new(id: Option<u32>, link: Link) -> Self {
         Self {
+            id,
             link,
             selected: None,
             models: Vec::new(),
@@ -86,7 +91,7 @@ impl ServerStatus {
     }
 
     /// Models this version of the app doesn't know are left out.
-    fn online(version: String, mut state: ServerState) -> Self {
+    fn online(id: u32, mut state: ServerState) -> Self {
         state
             .models
             .retain(|model| catalog::find(&model.variant).is_some());
@@ -94,7 +99,8 @@ impl ServerStatus {
             .downloads
             .retain(|download| catalog::find(&download.id).is_some());
         Self {
-            link: Link::Online { version },
+            id: Some(id),
+            link: Link::Online,
             selected: state.selected,
             models: state.models,
             downloads: state.downloads,
@@ -125,6 +131,8 @@ pub struct Server {
     status: Store<ServerStatus>,
     connection: Mutex<Option<Connection>>,
     following: Mutex<Option<Following>>,
+    /// Somebody wants to dictate: connect again without waiting.
+    wanted: Notify,
     /// Numbers requests and dictations, across connections.
     next_id: AtomicU32,
 }
@@ -132,16 +140,18 @@ pub struct Server {
 impl Server {
     pub fn new() -> Self {
         Self {
-            status: Store::new(ServerStatus::new(Link::Off)),
+            status: Store::new(ServerStatus::new(None, Link::Off)),
             connection: Mutex::default(),
             following: Mutex::default(),
+            wanted: Notify::new(),
             next_id: AtomicU32::new(1),
         }
     }
 
-    /// Whether a server at `address` answers and accepts `api_key`.
-    pub async fn check(address: &str, api_key: &str) -> Result<(), String> {
-        socket::open(address, api_key).await.map(|_| ())
+    /// Whether a server at `address` answers and accepts `api_key`. Returns
+    /// what its computer is called.
+    pub async fn check(address: &str, api_key: Option<&str>) -> Result<String, String> {
+        socket::open(address, api_key).await.map(|(_, name)| name)
     }
 
     /// Transcribe where the settings say: load this PC's model, or free it and
@@ -174,58 +184,70 @@ impl Server {
         })
         .await
         .unwrap_or_default();
-        let Some((address, api_key)) = access else {
+        let Some((server, api_key)) = access else {
             self.status
-                .set(|status| *status = ServerStatus::new(Link::Off));
+                .set(|status| *status = ServerStatus::new(None, Link::Off));
             EngineCache::warm(app);
             return;
         };
         self.status
-            .set(|status| *status = ServerStatus::new(Link::Connecting));
+            .set(|status| *status = ServerStatus::new(Some(server.id), Link::Connecting));
         app.state::<EngineCache>().unload();
+        let mut retry = FIRST_RETRY;
         loop {
-            let ended = self.stay_connected(app, &address, &api_key).await;
+            let ended = self.stay_connected(app, &server, api_key.as_deref()).await;
             log::info!("not connected to the server: {ended}");
-            *lock_recovering(&self.connection) = None;
+            if lock_recovering(&self.connection).take().is_some() {
+                retry = FIRST_RETRY;
+            }
             self.status.set(|status| {
                 status.link = Link::Offline { message: ended };
                 status.downloads.clear();
             });
-            sleep(RETRY_EVERY).await;
+            let _ = timeout(retry, self.wanted.notified()).await;
+            retry = (retry * 2).min(LAST_RETRY);
         }
     }
 
     /// Connect, and carry messages both ways until the connection ends.
     /// Returns why it did.
-    async fn stay_connected(&self, app: &AppHandle, address: &str, api_key: &str) -> String {
-        let (socket, version) = match socket::open(address, api_key).await {
-            Ok(opened) => opened,
+    async fn stay_connected(
+        &self,
+        app: &AppHandle,
+        server: &SavedServer,
+        api_key: Option<&str>,
+    ) -> String {
+        let socket = match socket::open(&server.address, api_key).await {
+            Ok((socket, _)) => socket,
             Err(message) => return message,
         };
-        log::info!("connected to the server, version {version}");
-        let (mut sink, mut stream) = socket.split();
+        log::info!("connected to the server");
+        let (mut sink, mut incoming) = socket.split();
         let (outbox, mut outgoing) = async_mpsc::unbounded_channel();
         *lock_recovering(&self.connection) = Some(Connection {
             outbox,
             dictations: HashMap::new(),
             requests: HashMap::new(),
         });
+        let mut frames = Vec::new();
         let mut dead_at = Instant::now() + SERVER_TIMEOUT;
         loop {
             tokio::select! {
-                received = stream.next() => {
+                received = incoming.next() => {
                     dead_at = Instant::now() + SERVER_TIMEOUT;
                     match received {
                         Some(Ok(Frame::Text(json))) => match serde_json::from_str(&json) {
-                            Ok(message) => self.receive(app, &version, message),
+                            Ok(message) => self.receive(app, server.id, message),
                             Err(e) => log::warn!("the server sent something unknown: {e}"),
                         },
                         Some(Ok(Frame::Close(_)) | Err(_)) | None => return LOST.to_string(),
                         Some(Ok(_)) => {}
                     }
                 }
-                Some(frame) = outgoing.recv() => {
-                    if !matches!(timeout(SERVER_TIMEOUT, sink.send(frame)).await, Ok(Ok(()))) {
+                1.. = outgoing.recv_many(&mut frames, MAX_BATCH) => {
+                    // One write for all of them: audio comes five packets at a time.
+                    let mut batch = stream::iter(frames.drain(..).map(Ok));
+                    if !matches!(timeout(SERVER_TIMEOUT, sink.send_all(&mut batch)).await, Ok(Ok(()))) {
                         return LOST.to_string();
                     }
                 }
@@ -234,17 +256,22 @@ impl Server {
         }
     }
 
-    fn receive(&self, app: &AppHandle, version: &str, message: ServerMessage) {
+    fn receive(&self, app: &AppHandle, server: u32, message: ServerMessage) {
         match message {
-            ServerMessage::State(state) => self.show(app, version, state),
+            ServerMessage::State(state) => self.show(app, server, state),
             ServerMessage::Partial {
                 id,
+                kept,
                 committed,
                 tentative,
             } => {
                 if let Some(connection) = lock_recovering(&self.connection).as_ref() {
                     if let Some(dictation) = connection.dictations.get(&id) {
-                        let _ = dictation.send(Heard::Partial(committed, tentative));
+                        let _ = dictation.send(Heard::Partial {
+                            kept,
+                            committed,
+                            tentative,
+                        });
                     }
                 }
             }
@@ -271,13 +298,13 @@ impl Server {
     }
 
     /// Publish the server's state in one commit with the model it switched to.
-    fn show(&self, app: &AppHandle, version: &str, state: ServerState) {
+    fn show(&self, app: &AppHandle, server: u32, state: ServerState) {
         let settings = app.state::<Settings>();
         let selected = state.selected.clone();
         let saved = mirror::atomic(|| {
             self.status
-                .set(|status| *status = ServerStatus::online(version.to_string(), state));
-            settings.follow_server_model(selected)
+                .set(|status| *status = ServerStatus::online(server, state));
+            settings.follow_server_model(server, selected)
         });
         match saved {
             Ok(reset) => announce_language(app, reset),
@@ -340,16 +367,20 @@ impl Server {
     /// Whether a dictation can start now, or why not, in words for the user.
     pub fn ready(&self) -> Result<(), String> {
         self.status.read(|status| match &status.link {
-            Link::Online { .. } if status.selected.is_none() => {
+            Link::Online if status.selected.is_none() => {
                 Err("Your server has no model yet. Choose one in Settings.".to_string())
             }
-            Link::Online { .. } => Ok(()),
-            _ => Err(OFFLINE.to_string()),
+            Link::Online => Ok(()),
+            _ => {
+                self.wanted.notify_one();
+                Err(OFFLINE.to_string())
+            }
         })
     }
 
-    /// Begin a dictation in the saved `language`.
-    pub fn start(&self, language: Option<&str>) -> Result<Dictation<'_>, String> {
+    /// Begin a dictation in the saved `language`, spoken `live` or already
+    /// recorded.
+    pub fn start(&self, language: Option<&str>, live: bool) -> Result<Dictation<'_>, String> {
         let opus = dictation::encoder()?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, heard) = mpsc::channel();
@@ -360,6 +391,7 @@ impl Server {
             let _ = connection.outbox.send(frame_of(&ClientMessage::Start {
                 id,
                 language: language.map(str::to_string),
+                live,
             }));
         }
         Ok(Dictation::new(self, id, heard, opus))
@@ -374,13 +406,14 @@ impl Server {
         cancelled: impl Fn() -> bool,
     ) -> Answer {
         let deadline = Instant::now() + RECONNECT_WAIT;
+        self.wanted.notify_one();
         while lock_recovering(&self.connection).is_none()
             && Instant::now() < deadline
             && !cancelled()
         {
             std::thread::sleep(RECONNECT_POLL);
         }
-        let mut dictation = self.start(language)?;
+        let mut dictation = self.start(language, false)?;
         dictation.push(samples_16k)?;
         dictation.finish(cancelled)
     }

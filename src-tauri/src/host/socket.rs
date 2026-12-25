@@ -37,13 +37,18 @@ const CLIENT_TIMEOUT: Duration = Duration::from_secs(45);
 type Outbox = mpsc::UnboundedSender<ServerMessage>;
 
 struct Endpoint<T> {
-    api_key: String,
+    /// `None` lets every device in.
+    api_key: Option<String>,
     transcriber: T,
     /// Ends every open connection.
     stop: CancellationToken,
 }
 
-pub fn router<T: Transcriber>(api_key: String, transcriber: T, stop: CancellationToken) -> Router {
+pub fn router<T: Transcriber>(
+    api_key: Option<String>,
+    transcriber: T,
+    stop: CancellationToken,
+) -> Router {
     Router::new()
         .route(PATH, get(connect::<T>))
         .with_state(Arc::new(Endpoint {
@@ -58,7 +63,14 @@ async fn connect<T: Transcriber>(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    if !is_authorized(&headers, &endpoint.api_key) {
+    // Only a web page has an origin, and any page the user opens can try this
+    // address.
+    if headers.contains_key(header::ORIGIN) {
+        log::warn!("refused a web page that tried to connect");
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !is_authorized(&headers, endpoint.api_key.as_deref()) {
+        log::warn!("refused a device without the right API key");
         return StatusCode::UNAUTHORIZED.into_response();
     }
     upgrade
@@ -73,7 +85,10 @@ async fn connect<T: Transcriber>(
         })
 }
 
-fn is_authorized(headers: &HeaderMap, api_key: &str) -> bool {
+fn is_authorized(headers: &HeaderMap, api_key: Option<&str>) -> bool {
+    let Some(api_key) = api_key else {
+        return true;
+    };
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.as_bytes().strip_prefix(b"Bearer "))
@@ -100,6 +115,7 @@ async fn send(
     let mut next = ServerMessage::Hello {
         protocol: PROTOCOL_VERSION,
         version: env!("CARGO_PKG_VERSION").to_string(),
+        name: sysinfo::System::host_name().unwrap_or_else(|_| "Server".to_string()),
     };
     let mut changes = transcriber.changes();
     // So the first state follows the hello.
@@ -189,7 +205,7 @@ impl<T: Transcriber> Connection<T> {
     fn handle(&mut self, request: ClientMessage) {
         match request {
             ClientMessage::Model { id, model, action } => self.change_model(id, model, action),
-            ClientMessage::Start { id, language } => self.start(id, language),
+            ClientMessage::Start { id, language, live } => self.start(id, language, live),
             ClientMessage::Finish { id } => {
                 if let Some(dictation) = self.dictations.get_mut(&id) {
                     dictation.microphone = None;
@@ -212,12 +228,12 @@ impl<T: Transcriber> Connection<T> {
         });
     }
 
-    fn start(&mut self, id: u32, language: Option<String>) {
+    fn start(&mut self, id: u32, language: Option<String>, live: bool) {
         // An answered dictation's decoder has let go of its audio.
         self.dictations
             .retain(|_, dictation| Arc::strong_count(&dictation.audio) > 1);
 
-        let audio = Arc::new(Audio::default());
+        let audio = Arc::new(Audio::new(live));
         let microphone = match Microphone::new(Arc::clone(&audio)) {
             Ok(microphone) => Some(microphone),
             Err(message) => return self.fail(id, message),
@@ -286,14 +302,35 @@ async fn transcribe(
     language: Option<String>,
 ) {
     let partials = outbox.clone();
-    let on_partial = move |committed, tentative| {
+    let mut settled = String::new();
+    let on_partial = move |committed: String, tentative| {
+        // Decoding again after a recording on this PC starts the text over.
+        let kept = if committed.starts_with(&settled) {
+            settled.len()
+        } else {
+            0
+        };
+        settled.replace_range(kept.., &committed[kept..]);
         let _ = partials.send(ServerMessage::Partial {
             id,
-            committed,
+            kept,
+            committed: committed[kept..].to_string(),
             tentative,
         });
     };
-    let answer = match transcriber.transcribe(audio, language, on_partial).await {
+    let heard = Arc::clone(&audio);
+    let answer = transcriber.transcribe(audio, language, on_partial).await;
+    log::info!(
+        "dictation {id}: {:.1} s of audio, {} {} ms after it ended",
+        heard.duration().as_secs_f32(),
+        match &answer {
+            None => "cancelled",
+            Some(Ok(_)) => "answered",
+            Some(Err(_)) => "failed",
+        },
+        heard.since_end().as_millis(),
+    );
+    let answer = match answer {
         None => return,
         Some(Ok(Outcome {
             text,

@@ -1,7 +1,7 @@
 //! One dictation on the server: its audio out as Opus, its words back.
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use opusic_c::{Application, Bitrate, Channels, Encoder, SampleRate};
 use tokio_tungstenite::tungstenite::Message as Frame;
@@ -25,8 +25,12 @@ pub type Answer = Result<Outcome, String>;
 
 /// What the server says about a dictation. Nothing follows the answer.
 pub enum Heard {
-    /// The text so far, as settled and still-open parts.
-    Partial(String, String),
+    /// See [`super::protocol::ServerMessage::Partial`].
+    Partial {
+        kept: usize,
+        committed: String,
+        tentative: String,
+    },
     Answer(Answer),
 }
 
@@ -35,6 +39,8 @@ pub struct Dictation<'a> {
     server: &'a Server,
     id: u32,
     heard: Receiver<Heard>,
+    /// The settled text so far.
+    settled: String,
     /// An answer that came before the audio ended: the dictation failed.
     early: Option<Answer>,
     opus: Encoder,
@@ -48,6 +54,7 @@ impl<'a> Dictation<'a> {
             server,
             id,
             heard,
+            settled: String::new(),
             early: None,
             opus,
             pending: Vec::with_capacity(FRAME),
@@ -71,11 +78,21 @@ impl<'a> Dictation<'a> {
         let mut newest = None;
         for heard in self.heard.try_iter() {
             match heard {
-                Heard::Partial(committed, tentative) => newest = Some((committed, tentative)),
+                Heard::Partial {
+                    kept,
+                    committed,
+                    tentative,
+                } => {
+                    if self.settled.is_char_boundary(kept) {
+                        self.settled.truncate(kept);
+                    }
+                    self.settled.push_str(&committed);
+                    newest = Some(tentative);
+                }
                 Heard::Answer(answer) => self.early = Some(answer),
             }
         }
-        newest
+        newest.map(|tentative| (self.settled.clone(), tentative))
     }
 
     /// End the audio and wait for the answer, until `cancelled`.
@@ -87,13 +104,20 @@ impl<'a> Dictation<'a> {
         if let Some(answer) = self.early.take() {
             return answer;
         }
+        let ended = Instant::now();
         loop {
             if cancelled() {
                 return Err("The dictation was cancelled.".to_string());
             }
             match self.heard.recv_timeout(CANCEL_POLL) {
-                Ok(Heard::Answer(answer)) => return answer,
-                Ok(Heard::Partial(..)) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Heard::Answer(answer)) => {
+                    log::info!(
+                        "the server answered {} ms after the audio ended",
+                        ended.elapsed().as_millis()
+                    );
+                    return answer;
+                }
+                Ok(Heard::Partial { .. }) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return Err(LOST.to_string()),
             }
         }

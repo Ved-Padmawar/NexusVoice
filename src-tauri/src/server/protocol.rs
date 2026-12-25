@@ -1,6 +1,6 @@
 //! The protocol between two copies of this app: the server, which shares its
 //! transcription, and the client, which uses it. One WebSocket at [`PATH`],
-//! authorized with `Authorization: Bearer <api key>`.
+//! authorized with `Authorization: Bearer <api key>` if the server asks for one.
 //!
 //! Messages are JSON text frames, [`ClientMessage`] one way and
 //! [`ServerMessage`] the other. Audio is binary frames: the dictation's id as
@@ -37,6 +37,9 @@ pub enum ClientMessage {
         id: u32,
         /// The saved language: a code, `auto`, or `None` for the default.
         language: Option<String>,
+        /// Spoken as it is sent: decode along, and tell the text so far.
+        /// Otherwise it is already recorded, and decoded once it is all in.
+        live: bool,
     },
     /// All audio was sent. Answered with [`ServerMessage::Transcript`] or
     /// [`ServerMessage::DictationFailed`].
@@ -65,15 +68,21 @@ pub enum ModelAction {
 pub enum ServerMessage {
     Hello {
         protocol: u32,
-        /// The server's release, to show the user.
+        /// The server's release.
         version: String,
+        /// What its computer is called.
+        name: String,
     },
     State(ServerState),
-    /// The dictation's text so far, replacing the last partial.
+    /// The dictation's text so far. Only what is new of the settled part, so a
+    /// long dictation doesn't send its beginning again with every word.
     Partial {
         id: u32,
+        /// How many bytes of the settled text so far stay.
+        kept: usize,
+        /// Settled text to put after them.
         committed: String,
-        /// Still open to revision.
+        /// Still open to revision, replacing the last.
         tentative: String,
     },
     Transcript {
