@@ -44,8 +44,8 @@ use crate::text::dictionary::Dictionary;
 use crate::text::remove_fillers;
 
 const RATE: u32 = 16_000;
-/// How often a job waiting on a recording looks again.
-const RECORDING_POLL: Duration = Duration::from_millis(250);
+/// How often a waiting job looks again.
+const POLL: Duration = Duration::from_millis(250);
 /// How much of an entry's text labels its re-transcription.
 const LABEL_CHARS: usize = 80;
 /// The longest file an import takes; its decoded samples are held in memory.
@@ -109,6 +109,8 @@ struct Job {
     transcript_id: i64,
     kind: JobKind,
     label: String,
+    /// The model active when it was queued. It runs on another one if who
+    /// transcribes has changed since and that computer lacks this one.
     model: &'static ModelEntry,
     language: Option<String>,
 }
@@ -375,8 +377,7 @@ pub fn retranscribe(app: &AppHandle, entry: &Transcript, model: &'static ModelEn
     )
 }
 
-/// Queue again the imports a quit interrupted. One whose model is gone fails
-/// like any job, which deletes its entry and tells the window.
+/// Queue again the imports a quit interrupted.
 pub async fn resume(app: &AppHandle) -> Result<(), String> {
     let repo = TranscriptRepository::new(app.state::<Database>().pool().await.map_err(|e| e.0)?);
     for import in repo.pending().await.map_err(|e| e.to_string())? {
@@ -514,30 +515,35 @@ fn run(
             return Outcome::Failed("The saved audio couldn't be read.".to_string());
         }
     };
-    let language = job.language.as_deref();
-    let transcribed = if app.state::<Settings>().uses_server() {
-        *engine = None;
-        let server = app.state::<Server>();
-        transcribe(app, &samples, stop, canceller, |mark, pcm| {
-            decode_on_server(&server, pcm, language, || canceller.mark() != mark)
-        })
-    } else {
-        if engine
-            .as_ref()
-            .is_none_or(|loaded| loaded.entry.id != job.model.id)
-        {
-            // The previous model goes before the next one loads.
-            *engine = None;
-            match load_engine(app, job.model, stop, canceller) {
-                Ok(Some(loaded)) => *engine = Some(loaded),
-                Ok(None) => return Outcome::Cancelled,
-                Err(message) => return Outcome::Failed(message),
+    let settings = app.state::<Settings>();
+    let (model, transcribed) = loop {
+        let server_id = settings.server_id();
+        let model = match server_id {
+            Some(id) => {
+                // Its model is known once it has answered.
+                wait_for_server(app, id, stop);
+                settings.active_model()
             }
+            None => match local_model(app, job.model) {
+                Some(model) => model,
+                None => return Outcome::Failed("Download a model first.".to_string()),
+            },
+        };
+        Jobs::update(app, |snapshot| {
+            snapshot.model.clone_from(&model.display_name);
+        });
+        let transcribed = if let Some(id) = server_id {
+            *engine = None;
+            transcribe_on_server(app, job, id, &samples, stop, canceller)
+        } else {
+            transcribe_here(app, job, model, &samples, stop, canceller, engine)
+        };
+        // Leaving a server ends its connection, and the job with it.
+        if transcribed.is_err() && settings.server_id() != server_id {
+            log::info!("who transcribes changed during a job; running it again");
+            continue;
         }
-        let engine = engine.as_ref().expect("loaded above");
-        transcribe(app, &samples, stop, canceller, |mark, pcm| {
-            decode(engine, mark, pcm, language)
-        })
+        break (model, transcribed);
     };
     let text = match transcribed {
         Ok(Some(text)) => text,
@@ -550,10 +556,70 @@ fn run(
     if !stop.commit() {
         return Outcome::Cancelled;
     }
-    match tauri::async_runtime::block_on(save(app, job, &text, &job.model.id)) {
+    match tauri::async_runtime::block_on(save(app, job, &text, &model.id)) {
         Ok(done) => Outcome::Done(Box::new(done)),
         Err(message) => Outcome::Failed(message),
     }
+}
+
+/// `queued` while it is on disk, else the active model; `None` with none here.
+fn local_model(app: &AppHandle, queued: &'static ModelEntry) -> Option<&'static ModelEntry> {
+    if app.state::<ModelLibrary>().is_downloaded(queued) {
+        return Some(queued);
+    }
+    tauri::async_runtime::block_on(ModelLibrary::find_usable(app))
+}
+
+/// Hold here while the server just switched to is still connecting.
+fn wait_for_server(app: &AppHandle, id: u32, stop: &Stop) {
+    let server = app.state::<Server>();
+    let settings = app.state::<Settings>();
+    while server.is_connecting(id) && settings.is_using(id) && !stop.cancelled() {
+        std::thread::sleep(POLL);
+    }
+}
+
+/// Transcribe on the server with `id`, until another computer is chosen.
+fn transcribe_on_server(
+    app: &AppHandle,
+    job: &Job,
+    id: u32,
+    samples: &[f32],
+    stop: &Stop,
+    canceller: &Canceller,
+) -> Result<Option<String>, String> {
+    let server = app.state::<Server>();
+    let settings = app.state::<Settings>();
+    let language = job.language.as_deref();
+    transcribe(app, samples, stop, canceller, |mark, pcm| {
+        decode_on_server(&server, pcm, language, || {
+            canceller.mark() != mark || !settings.is_using(id)
+        })
+    })
+}
+
+/// Transcribe on `model`, loading it into `engine` unless it is there already.
+fn transcribe_here(
+    app: &AppHandle,
+    job: &Job,
+    model: &'static ModelEntry,
+    samples: &[f32],
+    stop: &Stop,
+    canceller: &Canceller,
+    engine: &mut Option<TranscriptionEngine>,
+) -> Result<Option<String>, String> {
+    // The previous model goes before the next one loads.
+    let engine = match engine.take().filter(|loaded| loaded.entry.id == model.id) {
+        Some(loaded) => engine.insert(loaded),
+        None => match load_engine(app, model, stop, canceller)? {
+            Some(loaded) => engine.insert(loaded),
+            None => return Ok(None),
+        },
+    };
+    let language = job.language.as_deref();
+    transcribe(app, samples, stop, canceller, |mark, pcm| {
+        decode(engine, mark, pcm, language)
+    })
 }
 
 /// Write the job's text, dictionary-corrected, into its entry.
@@ -727,7 +793,7 @@ fn wait_for_recording(app: &AppHandle, stop: &Stop) {
     }
     Jobs::update(app, |snapshot| snapshot.paused = true);
     while busy() && !stop.cancelled() {
-        std::thread::sleep(RECORDING_POLL);
+        std::thread::sleep(POLL);
     }
     Jobs::update(app, |snapshot| snapshot.paused = false);
 }

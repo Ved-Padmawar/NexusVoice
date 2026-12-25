@@ -16,6 +16,7 @@ use crate::host::Host;
 use crate::jobs::Jobs;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::cache::{EngineCache, EngineLease};
+use crate::models::catalog::ModelEntry;
 use crate::models::decode::LocalAgreementSession;
 use crate::models::library::ModelLibrary;
 use crate::platform::focus::FocusTarget;
@@ -141,7 +142,8 @@ pub enum RecordError {
 enum Decoder {
     /// This PC, holding on to the model.
     Local(EngineLease),
-    Server,
+    /// The server, on the model it had then.
+    Server(&'static ModelEntry),
 }
 
 pub struct Recorder {
@@ -461,7 +463,10 @@ impl Recorder {
         *lock_recovering(&self.focus) = focus;
         let settings = app.state::<Settings>();
         let (language, decoder) = if on_server {
-            (settings.language(), Decoder::Server)
+            (
+                settings.language(),
+                Decoder::Server(settings.active_model()),
+            )
         } else {
             let lease = app.state::<EngineCache>().lease(&settings);
             (lease.language().map(str::to_string), Decoder::Local(lease))
@@ -704,10 +709,7 @@ impl Recorder {
             return;
         };
         let source = match decoder {
-            Decoder::Server => Source::Server {
-                answer,
-                model: settings.active_model(),
-            },
+            Decoder::Server(model) => Source::Server { answer, model },
             Decoder::Local(lease) => {
                 match app.state::<EngineCache>().get_or_load(&settings).await {
                     Ok(engine) => Source::Local {
@@ -758,17 +760,7 @@ impl Recorder {
 
 /// Whether this PC has a model to load, or one loaded already.
 async fn model_available(app: &AppHandle) -> bool {
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if app.state::<EngineCache>().loaded().is_some() {
-            return true;
-        }
-        app.state::<ModelLibrary>()
-            .usable(&app.state::<Settings>())
-            .is_some()
-    })
-    .await
-    .unwrap_or(false)
+    app.state::<EngineCache>().loaded().is_some() || ModelLibrary::find_usable(app).await.is_some()
 }
 
 /// Startup warmup is fire-and-forget, so the engine can still be missing when

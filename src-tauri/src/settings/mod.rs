@@ -271,27 +271,33 @@ struct SettingsFile {
     pill: PillSettings,
 }
 
-/// What a write can change: the file, and which providers have a key in the
-/// credential store, so building the view never asks the store.
+/// What a write can change: the file, and what the view needs from elsewhere,
+/// so building it never asks the credential store or the disk.
 #[derive(Debug, Clone, PartialEq)]
 struct Saved {
     file: SettingsFile,
+    /// The providers with a key in the credential store.
     keyed: BTreeSet<String>,
+    /// Ids of the models on disk, least capable first.
+    on_disk: Vec<String>,
     /// Whether models run on a GPU, which the recommendation weighs.
     on_gpu: bool,
 }
 
 impl Saved {
-    /// The model recordings use: the server's while it transcribes.
+    /// The model recordings use: the server's while it transcribes, else this
+    /// PC's choice, or while that isn't on disk the most capable one that is.
+    /// The saved choice stays, for when its file is back.
     fn active_model(&self) -> &'static ModelEntry {
-        let chosen = match self.file.server.in_use() {
-            Some(server) => &server.model,
-            None => &self.file.model,
-        };
-        let id = chosen
+        let server = self.file.server.in_use();
+        let chosen = server.map_or(&self.file.model, |server| &server.model);
+        let mut id = chosen
             .as_deref()
             .and_then(canonical_override)
             .unwrap_or_else(|| self.picks().best.id.as_str());
+        if server.is_none() && !self.on_disk.iter().any(|on_disk| on_disk == id) {
+            id = self.on_disk.last().map_or(id, String::as_str);
+        }
         catalog::find(id).expect("selected model is in the catalog")
     }
 
@@ -332,7 +338,7 @@ impl Saved {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
     /// Catalog id of the model recordings use: the server's while it
-    /// transcribes, else the saved choice, else the recommended pick.
+    /// transcribes, else this PC's. With none on disk, the one to download.
     pub active_model: String,
     pub server: ServerSettings,
     pub host: HostSettings,
@@ -384,8 +390,8 @@ pub struct Settings {
 
 impl Settings {
     /// Read `settings.json`, importing the per-setting files of older
-    /// versions when it does not exist yet.
-    pub fn load(app_data_dir: &Path, secrets: Secrets) -> Self {
+    /// versions when it does not exist yet. `on_disk`: see `set_on_disk`.
+    pub fn load(app_data_dir: &Path, secrets: Secrets, on_disk: Vec<String>) -> Self {
         let path = app_data_dir.join(FILE_NAME);
         let file = if let Ok(json) = std::fs::read_to_string(&path) {
             serde_json::from_str(&json).unwrap_or_else(|e| {
@@ -412,6 +418,7 @@ impl Settings {
             saved: Store::new(Saved {
                 file,
                 keyed,
+                on_disk,
                 on_gpu: provider::on_gpu(),
             }),
             secrets,
@@ -447,6 +454,11 @@ impl Settings {
         self.saved.read(Saved::active_model)
     }
 
+    /// Note the ids of the models on disk, least capable first.
+    pub fn set_on_disk(&self, on_disk: Vec<String>) {
+        self.saved.set(|saved| saved.on_disk = on_disk);
+    }
+
     /// Save a `change` to which model is active. Also returns whether it reset
     /// the language.
     fn switch_model(
@@ -465,7 +477,12 @@ impl Settings {
 
     /// Whether a server transcribes instead of this PC.
     pub fn uses_server(&self) -> bool {
-        self.read(|f| f.server.in_use().is_some())
+        self.server_id().is_some()
+    }
+
+    /// The server that transcribes; `None` when this PC does.
+    pub fn server_id(&self) -> Option<u32> {
+        self.read(|f| f.server.in_use().map(|server| server.id))
     }
 
     /// Whether this PC transcribes for other devices. Not while a server does

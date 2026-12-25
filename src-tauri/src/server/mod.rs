@@ -364,6 +364,12 @@ impl Server {
         Ok(self.status.committed())
     }
 
+    /// Whether the server with `id`, once chosen, has yet to answer or fail to.
+    pub fn is_connecting(&self, id: u32) -> bool {
+        self.status
+            .read(|status| status.id != Some(id) || matches!(status.link, Link::Connecting))
+    }
+
     /// Whether a dictation can start now, or why not, in words for the user.
     pub fn ready(&self) -> Result<(), String> {
         self.status.read(|status| match &status.link {

@@ -170,17 +170,17 @@ pub async fn cancel_job(app: AppHandle, transcript_id: i64) -> Result<(), ApiErr
 
 /// The active model, refused while it can't transcribe: it isn't on disk, or
 /// its server isn't ready.
-fn active_model(app: &AppHandle) -> Result<&'static ModelEntry, ApiError> {
+async fn active_model(app: &AppHandle) -> Result<&'static ModelEntry, ApiError> {
     let settings = app.state::<Settings>();
-    let model = settings.active_model();
     if settings.uses_server() {
         app.state::<Server>()
             .ready()
             .map_err(|message| ApiError::new("server_error", message))?;
-    } else if !app.state::<ModelLibrary>().is_downloaded(model) {
-        return Err(ApiError::new("model_missing", "Download a model first."));
+        return Ok(settings.active_model());
     }
-    Ok(model)
+    ModelLibrary::find_usable(app)
+        .await
+        .ok_or_else(|| ApiError::new("model_missing", "Download a model first."))
 }
 
 /// Queue an entry's saved audio to be transcribed again with the active model.
@@ -196,7 +196,7 @@ pub async fn retranscribe_transcript(
         .filter(|t| t.has_audio)
         .ok_or_else(|| ApiError::new("audio_missing", "This entry's audio is no longer saved."))?;
     // Checked as the job is queued, and the model checked is the one it runs.
-    let model = active_model(&app)?;
+    let model = active_model(&app).await?;
     if !crate::jobs::retranscribe(&app, &entry, model) {
         return Err(ApiError::new(
             "job_queued",
@@ -214,7 +214,7 @@ pub async fn import_audio_file(
     path: String,
     language: Option<String>,
 ) -> Result<(), ApiError> {
-    let model = active_model(&app)?;
+    let model = active_model(&app).await?;
     if language.as_deref().is_some_and(|code| {
         code != crate::models::language::AUTO
             && !model.languages.iter().any(|offered| offered == code)

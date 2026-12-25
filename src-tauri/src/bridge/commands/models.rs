@@ -82,7 +82,7 @@ pub fn get_model_catalog() -> Vec<CatalogModel> {
 /// Look at the model files again, for a view that lists them as it opens.
 #[tauri::command]
 pub async fn rescan_models(app: AppHandle) -> Result<Committed, ApiError> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<ModelLibrary>().rescan())
+    tauri::async_runtime::spawn_blocking(move || app.state::<ModelLibrary>().rescan(&app))
         .await
         .map_err(|e| ApiError::new("io_error", e.to_string()))
 }

@@ -4,7 +4,7 @@
 use super::*;
 
 fn load(dir: &Path) -> Settings {
-    Settings::load(dir, Secrets::mock())
+    Settings::load(dir, Secrets::mock(), Vec::new())
 }
 
 #[test]
@@ -392,6 +392,17 @@ fn the_servers_model_is_active_only_while_it_transcribes() {
     assert_eq!(Some(settings.active_model().id.clone()), english);
     assert_eq!(settings.language().as_deref(), Some(language::DEFAULT));
 
+    // This PC's choice was deleted meanwhile: the most capable model left is
+    // active, as the windows see it too, until the choice is back.
+    let on_disk = |ids: &[&str]| settings.set_on_disk(ids.iter().map(|&id| id.into()).collect());
+    on_disk(&["whisper-tiny", "parakeet-tdt-0.6b-v3"]);
+    assert_eq!(Some(settings.active_model().id.clone()), english);
     settings.use_server(None).unwrap();
+    assert_eq!(settings.active_model().id, "parakeet-tdt-0.6b-v3");
+    assert!(matches!(
+        settings.saved.read(Slice::patch),
+        Patch::Settings(view) if view.active_model == "parakeet-tdt-0.6b-v3"
+    ));
+    on_disk(&["whisper-tiny", "whisper-small", "parakeet-tdt-0.6b-v3"]);
     assert_eq!(settings.active_model().id, "whisper-small");
 }

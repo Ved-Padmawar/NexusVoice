@@ -143,12 +143,17 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     // The database opens in the background; only the settings file is read here.
     let secrets = Secrets::new(app.config().identifier.clone());
-    app.manage(Settings::load(&app_data_dir, secrets));
+    let library = ModelLibrary::new(models_dir.clone());
+    app.manage(Settings::load(
+        &app_data_dir,
+        secrets,
+        library.ids_on_disk(),
+    ));
+    app.manage(library);
     reset_input_device_saved_by_name(&app.state::<Settings>());
     app.manage(Database::default());
     app.manage(Dictionary::new());
-    app.manage(EngineCache::new(models_dir.clone(), app_data_dir.clone()));
-    app.manage(ModelLibrary::new(models_dir));
+    app.manage(EngineCache::new(models_dir, app_data_dir.clone()));
     app.manage(CudaPack::new(app_data_dir.clone(), cuda_damaged));
     CudaPack::check_at_start(app.handle());
     app.manage(Server::new());

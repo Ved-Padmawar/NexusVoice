@@ -3,7 +3,7 @@
 //! busy.
 
 use std::fs::File;
-use std::io::{self, BufReader, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
@@ -174,7 +174,7 @@ fn init_backends() -> Result<(), String> {
 /// stops. One that arrives after its run is dropped by the next request, which
 /// the parent sends only once it has the run's answer.
 fn read_requests(requests: &mpsc::Sender<Incoming>, interrupt: &CancelToken) -> ! {
-    let mut input = BufReader::new(io::stdin().lock());
+    let mut input = io::stdin().lock();
     loop {
         match read_message::<Request>(&mut input) {
             Ok(Some((Request::Interrupt, _))) => interrupt.cancel(),

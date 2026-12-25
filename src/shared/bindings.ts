@@ -1093,7 +1093,7 @@ export type SettingsView = SettingsView_Serialize | SettingsView_Deserialize;
 export type SettingsView_Deserialize = {
 	/**
 	 *  Catalog id of the model recordings use: the server's while it
-	 *  transcribes, else the saved choice, else the recommended pick.
+	 *  transcribes, else this PC's. With none on disk, the one to download.
 	 */
 	activeModel: string,
 	server: ServerSettings_Deserialize,
@@ -1118,7 +1118,7 @@ export type SettingsView_Deserialize = {
 export type SettingsView_Serialize = {
 	/**
 	 *  Catalog id of the model recordings use: the server's while it
-	 *  transcribes, else the saved choice, else the recommended pick.
+	 *  transcribes, else this PC's. With none on disk, the one to download.
 	 */
 	activeModel: string,
 	server: ServerSettings_Serialize,
