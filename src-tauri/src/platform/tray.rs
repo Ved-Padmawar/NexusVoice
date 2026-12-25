@@ -1,17 +1,11 @@
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager,
+    Manager,
 };
 
+use super::main_window;
 use crate::session::Recorder;
-
-pub fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-}
 
 pub fn build(app: &tauri::App) -> tauri::Result<()> {
     let show_item = MenuItem::with_id(app, "show", "Show Dashboard", true, None::<&str>)?;
@@ -27,7 +21,7 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
         .tooltip("NexusVoice")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => show_main_window(app),
+            "show" => main_window::show(app),
             "quit" => {
                 app.state::<Recorder>().shutdown();
                 let app_handle = app.clone();
@@ -45,7 +39,7 @@ pub fn build(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show_main_window(tray.app_handle());
+                main_window::show(tray.app_handle());
             }
         })
         .build(app)?;

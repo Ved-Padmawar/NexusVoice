@@ -5,6 +5,7 @@ pub mod focus;
 pub mod hardware;
 pub mod hotkeys;
 pub mod injection;
+pub mod main_window;
 pub mod pill;
 pub mod remote;
 pub mod tray;

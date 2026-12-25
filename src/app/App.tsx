@@ -1,7 +1,6 @@
 import { useShallow } from 'zustand/react/shallow'
 import { useEffect, useState, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Toaster } from 'sonner'
 
 import { useAppStore } from './store/useAppStore'
@@ -115,20 +114,10 @@ function App() {
   }, [theme])
 
   useEffect(() => {
-    const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-      event.preventDefault()
-      setShown(false)
-      await getCurrentWindow().hide()
-    })
-    return () => { unlisten.then(fn => fn()) }
-  }, [])
-
-  // Every path that shows the window from the tray or a shortcut also focuses it.
-  useEffect(() => {
-    const unlisten = getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-      if (focused) setShown(true)
-    })
-    return () => { unlisten.then(fn => fn()) }
+    const onChange = () => setShown(!document.hidden)
+    onChange()
+    document.addEventListener('visibilitychange', onChange)
+    return () => document.removeEventListener('visibilitychange', onChange)
   }, [])
 
   if (starting) {

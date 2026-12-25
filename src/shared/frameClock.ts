@@ -28,7 +28,6 @@ function sync() {
   }
 }
 
-/** Hiding to the tray leaves `document.visibilityState` at `visible`. */
 export function setWindowVisible(visible: boolean) {
   windowVisible = visible
   sync()

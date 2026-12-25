@@ -4,7 +4,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::data::Database;
 use crate::platform::pill::{self, clickthrough::PillHitbox};
-use crate::platform::remote;
+use crate::platform::{main_window, remote};
 use crate::session::Recorder;
 
 use super::error::ApiError;
@@ -21,12 +21,12 @@ pub async fn wait_for_app_ready(db: State<'_, Database>) -> Result<(), ApiError>
 /// started in the background. The tray opens it then.
 #[tauri::command]
 pub fn reveal_main_window(window: tauri::WebviewWindow) -> Result<(), ApiError> {
-    if remote::started_in_background() {
-        return Ok(());
-    }
-    window
-        .show()
-        .map_err(|e| ApiError::new("window_error", e.to_string()))
+    let result = if remote::started_in_background() {
+        main_window::hide(&window)
+    } else {
+        main_window::reveal(&window)
+    };
+    result.map_err(|e| ApiError::new("window_error", e.to_string()))
 }
 
 /// Refuse new recordings before installing an update, until `cancel_restart`.

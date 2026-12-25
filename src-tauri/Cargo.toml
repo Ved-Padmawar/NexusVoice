@@ -1,6 +1,6 @@
 [package]
 name = "nexusvoice"
-version = "1.25.1"
+version = "1.25.2"
 edition = "2021"
 
 [features]
@@ -78,6 +78,8 @@ windows = { version = "0.62", features = ["Win32_Devices_DeviceAndDriverInstalla
 # The Vulkan module is built only under the `gpu` feature (release builds), which
 # needs the Vulkan SDK present; without it the CPU variants still ship.
 transcribe-cpp = { version = "0.6", features = ["dynamic-backends"] }
+# WebView2's memory target, which Tauri does not expose.
+webview2-com = "0.39"
 windows-native-keyring-store = "1"
 # The user's PATH, for `nexusvoice` in a terminal.
 windows-registry = "0.101"

@@ -9,7 +9,7 @@ use crate::data::Database;
 use crate::host::Host;
 use crate::jobs::Jobs;
 use crate::models::{cache::EngineCache, cuda::CudaPack, library::ModelLibrary};
-use crate::platform::{hardware, hotkeys::Hotkeys, pill, remote, tray};
+use crate::platform::{hardware, hotkeys::Hotkeys, main_window, pill, remote, tray};
 use crate::recordings::Recordings;
 use crate::server::Server;
 use crate::session::Recorder;
@@ -96,7 +96,7 @@ pub fn run(context: tauri::Context) {
     #[cfg(debug_assertions)]
     bindings::export_bindings(&specta_builder);
 
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().on_window_event(main_window::on_window_event);
     #[cfg(windows)]
     let builder = builder.on_window_event(pill::window::on_window_event);
     builder
@@ -104,7 +104,7 @@ pub fn run(context: tauri::Context) {
         // the desktop owns the shortcut) or the user reopening the window.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if !remote::handle_args(app, &args) {
-                tray::show_main_window(app);
+                main_window::show(app);
             }
         }))
         .plugin(log_plugin())

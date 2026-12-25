@@ -75,8 +75,6 @@ export function useRevision(slice: SliceName): number {
   return useSyncExternalStore(listen, () => revsWhenHidden?.get(slice) ?? revisionOf(slice))
 }
 
-/** Hiding to the tray leaves `document.visibilityState` at `visible`, so the
- *  window says when it is shown. */
 export function setWindowShown(shown: boolean) {
   if (shown === !revsWhenHidden) return
   revsWhenHidden = shown ? null : new Map([...held].map(([slice, { rev }]) => [slice, rev]))
