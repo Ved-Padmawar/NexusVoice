@@ -1,0 +1,97 @@
+name: Set up the build
+description: Bun, Rust, system libraries, the Rust cache and the frontend packages.
+
+inputs:
+  cache:
+    description: Names the cache. Jobs that compile differently need their own.
+    required: true
+  vulkan:
+    description: Install the Vulkan SDK, which the `gpu` feature needs.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@v2
+
+    - name: Setup Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+
+    # A short target dir avoids MSVC/CMake path-length limits. It is on the
+    # checkout's drive because the cache takes only a path relative to that.
+    # bindgen (libclang) and cmake-rs need their tools located.
+    - name: Set build paths (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $llvm = "C:\Program Files\LLVM\bin"
+        $cmake = "C:\Program Files\CMake\bin\cmake.exe"
+        if (-not (Test-Path "$llvm\libclang.dll")) { throw "libclang.dll not found at $llvm" }
+        if (-not (Test-Path $cmake)) { throw "cmake not found at $cmake" }
+        echo "CARGO_TARGET_DIR=D:\b" >> $env:GITHUB_ENV
+        echo "LIBCLANG_PATH=$llvm"   >> $env:GITHUB_ENV
+        echo "CMAKE=$cmake"          >> $env:GITHUB_ENV
+
+    # glslc (shaderc) isn't in Ubuntu 22.04's own repos, so use LunarG's.
+    - name: Add the Vulkan SDK repository (Linux)
+      if: runner.os == 'Linux' && inputs.vulkan == 'true'
+      shell: bash
+      run: |
+        wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc \
+          | sudo tee /etc/apt/trusted.gpg.d/lunarg.asc >/dev/null
+        sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list \
+          http://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
+
+    # bindgen can't always auto-discover libclang on the runner, so
+    # LIBCLANG_PATH points at the dir that holds libclang.so.*.
+    - name: Install system deps (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          libwebkit2gtk-4.1-dev \
+          libgtk-3-dev \
+          libayatana-appindicator3-dev \
+          librsvg2-dev \
+          libasound2-dev \
+          libxdo-dev \
+          patchelf \
+          libfuse2 \
+          file \
+          build-essential \
+          libssl-dev \
+          clang \
+          libclang-dev \
+          llvm-dev \
+          cmake \
+          pkg-config \
+          ${{ inputs.vulkan == 'true' && 'vulkan-sdk' || '' }}
+        LIBCLANG_DIR=$(dirname "$(find /usr/lib /usr/lib64 -name 'libclang.so*' -print -quit)")
+        echo "LIBCLANG_PATH=$LIBCLANG_DIR" >> "$GITHUB_ENV"
+
+    - name: Install Vulkan SDK (Windows)
+      if: runner.os == 'Windows' && inputs.vulkan == 'true'
+      shell: pwsh
+      run: |
+        $installer = "$env:TEMP\vulkan-sdk.exe"
+        Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe" -OutFile $installer
+        Start-Process -FilePath $installer -ArgumentList "--accept-licenses --default-answer --confirm-command install" -Wait
+        $sdkPath = (Get-ChildItem "C:\VulkanSDK" | Sort-Object Name -Descending | Select-Object -First 1).FullName
+        echo "VULKAN_SDK=$sdkPath" >> $env:GITHUB_ENV
+        echo "$sdkPath\Bin" >> $env:GITHUB_PATH
+
+    # A tag can read only the caches saved on main, so only main saves them.
+    - name: Cache Rust deps
+      uses: Swatinem/rust-cache@v2.9.3
+      with:
+        shared-key: ${{ inputs.cache }}
+        workspaces: src-tauri -> ${{ runner.os == 'Windows' && '../../../../b' || '../.cargo-target' }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    - name: Install frontend deps
+      shell: bash
+      run: bun install --frozen-lockfile

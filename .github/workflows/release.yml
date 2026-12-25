@@ -1,12 +1,25 @@
 name: Release
 
+# A tag builds and publishes. Started by hand (`gh workflow run release.yml`) it
+# only checks and builds; on main that also fills the cache the next tag uses.
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  # What shapes the CUDA module besides the engine. A pack is used again until
+  # one of these changes. CUDA 13.3's cudafe++ crashes on MSVC 14.52
+  # (ACCESS_VIOLATION); 14.44 builds. Drop once a CUDA release supports 14.52:
+  # https://github.com/mw00/project-maya/issues/992
+  CUDA_VERSION: "13.3.1"
+  CUDA_MSVC: "14.44"
+  # Consumer GPUs: RTX 20 / GTX 16, RTX 30, RTX 40, RTX 50.
+  CUDA_ARCHITECTURES: "75;86;89;120"
 
 # NOTE: macOS is intentionally NOT built/released here yet. The macOS code paths
 # (Metal GPU probe, Cmd paste modifier, platform-gated pill logic) are complete
@@ -16,6 +29,44 @@ permissions:
 # an NSMicrophoneUsageDescription Info.plist entry and signing secrets.
 
 jobs:
+  # Gates the release on the checks run locally: `publish` waits for both this
+  # and `build`, which run side by side.
+  checks:
+    name: Checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+        with:
+          cache: checks-${{ matrix.os }}
+
+      - name: Frontend checks (type, lint, unit tests)
+        shell: bash
+        run: |
+          bun run build
+          bun run lint
+          bun run test
+
+      - name: Setup nextest
+        uses: taiki-e/install-action@nextest
+
+      # The Test workflow runs these on the release profile, which is slower.
+      - name: Backend checks (format, Clippy, tests)
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -W clippy::pedantic -D warnings
+          cargo nextest run
+
   build:
     name: Build (${{ matrix.os }} / ${{ matrix.variant }})
     runs-on: ${{ matrix.os }}
@@ -31,131 +82,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      # Windows only: build into a short path (C:\b) to avoid MSVC/CMake path-length
-      # limits. Linux uses the repo's configured .cargo-target dir — the
-      # artifact-collection and upload steps key their paths off this same OS split.
-      - name: Set short Cargo target dir (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: echo "CARGO_TARGET_DIR=C:\b" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      # bindgen (libclang) and cmake-rs need these located. LLVM and CMake are
-      # preinstalled at these paths on the Windows runner.
-      - name: Set libclang / cmake paths (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $llvm = "C:\Program Files\LLVM\bin"
-          $cmake = "C:\Program Files\CMake\bin\cmake.exe"
-          if (-not (Test-Path "$llvm\libclang.dll")) { throw "libclang.dll not found at $llvm" }
-          if (-not (Test-Path $cmake)) { throw "cmake not found at $cmake" }
-          echo "LIBCLANG_PATH=$llvm" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          echo "CMAKE=$cmake"        | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      # ── Linux system dependencies ────────────────────────────────────────────
-      # Built on Ubuntu 22.04 — the oldest base that ships WebKitGTK 4.1, which
-      # keeps the glibc floor low enough to run on older distros.
-      - name: Install Linux system deps
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libgtk-3-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libasound2-dev \
-            libxdo-dev \
-            patchelf \
-            libfuse2 \
-            file \
-            build-essential \
-            libssl-dev \
-            clang \
-            libclang-dev \
-            llvm-dev \
-            cmake \
-            pkg-config
-
-      # bindgen can't always auto-discover libclang on the runner, so point
-      # LIBCLANG_PATH at the dir that actually holds libclang.so.*.
-      - name: Set LIBCLANG_PATH (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          LIBCLANG_DIR=$(dirname "$(find /usr/lib /usr/lib64 -name 'libclang.so*' -print -quit)")
-          echo "Found libclang in: $LIBCLANG_DIR"
-          echo "LIBCLANG_PATH=$LIBCLANG_DIR" >> "$GITHUB_ENV"
-
-      # Needed to compile the Vulkan backend module (the `gpu` feature). Local
-      # dev builds omit the feature and run CPU-only without the SDK.
-      - name: Install Vulkan SDK (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $url = "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe"
-          $installer = "$env:TEMP\vulkan-sdk.exe"
-          Invoke-WebRequest -Uri $url -OutFile $installer
-          Start-Process -FilePath $installer -ArgumentList "--accept-licenses --default-answer --confirm-command install" -Wait
-          $sdkPath = (Get-ChildItem "C:\VulkanSDK" | Sort-Object Name -Descending | Select-Object -First 1).FullName
-          echo "VULKAN_SDK=$sdkPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          echo "$sdkPath\Bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-
-      # glslc (shaderc) isn't in Ubuntu 22.04's own repos, so use LunarG's.
-      - name: Install Vulkan SDK (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc \
-            | sudo tee /etc/apt/trusted.gpg.d/lunarg.asc >/dev/null
-          sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list \
-            http://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
-          sudo apt-get update
-          sudo apt-get install -y vulkan-sdk
-          glslc --version
-
-      - name: Install frontend deps
-        run: bun install --frozen-lockfile
-
-      # Gate the release on the same checks run locally. A tag whose code fails
-      # type-check, lint, tests, formatting or Clippy must not publish.
-      - name: Frontend checks (type, lint, unit tests)
-        run: |
-          bun run build
-          bun run lint
-          bun run test
-
-      # Prebuilt binary, so this costs seconds rather than a source build.
-      - name: Setup nextest
-        uses: taiki-e/install-action@nextest
-
-      # Tests build in the release profile so tauri-action reuses their
-      # artifacts instead of recompiling the dependency tree. Clippy only
-      # emits metadata, so a release profile would buy it nothing.
-      - name: Backend checks (format, Clippy, tests)
-        working-directory: src-tauri
-        run: |
-          cargo fmt --check
-          cargo clippy -- -W clippy::pedantic -D warnings
-          cargo nextest run --release
+      - uses: ./.github/actions/setup
+        with:
+          cache: build-${{ matrix.os }}
+          vulkan: true
 
       - name: Set version from tag
+        if: github.ref_type == 'tag'
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" src-tauri/tauri.conf.json
           sed -i "s/^version = \"[^\"]*\"/version = \"$VERSION\"/" src-tauri/Cargo.toml
           sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$VERSION\"/" package.json
-
-      - name: Cache Rust deps
-        uses: Swatinem/rust-cache@v2.9.3
-        with:
-          workspaces: src-tauri
-          cache-targets: false
 
       # Tauri's mirrored linuxdeploy bundles a `strip` too old to process
       # libraries built with current toolchains, which is the "failed to run
@@ -210,7 +149,7 @@ jobs:
         shell: python
         env:
           UPDATER_PLATFORM: ${{ runner.os == 'Windows' && 'windows-x86_64' || 'linux-x86_64' }}
-          BUNDLE_GLOB: ${{ runner.os == 'Windows' && 'C:/b/release/bundle/nsis/*.exe' || '.cargo-target/release/bundle/appimage/*.AppImage' }}
+          BUNDLE_GLOB: ${{ runner.os == 'Windows' && 'D:/b/release/bundle/nsis/*.exe' || '.cargo-target/release/bundle/appimage/*.AppImage' }}
         run: |
           import glob, os, pathlib
 
@@ -230,51 +169,196 @@ jobs:
           pathlib.Path("updater-platform.txt").write_text(os.environ["UPDATER_PLATFORM"])
           print(f"updater artifact: {bundle.name} ({os.environ['UPDATER_PLATFORM']})")
 
-      - name: Upload updater signature
+      - name: Gather the bundles
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          cd "${CARGO_TARGET_DIR:-.cargo-target}/release/bundle"
+          mkdir "$GITHUB_WORKSPACE/bundles"
+          cp nsis/*.exe msi/*.msi deb/*.deb rpm/*.rpm appimage/*.AppImage appimage/*.AppImage.sig "$GITHUB_WORKSPACE/bundles"
+
+      - name: Hand the bundles to publish
+        if: github.ref_type == 'tag'
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: sig-${{ matrix.os }}-${{ matrix.variant }}
+          name: built-${{ matrix.os }}
+          retention-days: 1
+          if-no-files-found: error
           path: |
+            bundles
             updater-sig.txt
             updater-name.txt
             updater-platform.txt
 
-      - name: Upload release artifacts (Windows)
-        if: runner.os == 'Windows'
+  publish:
+    name: Publish
+    needs: [checks, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the bundles
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: built-*
+          path: built
+
+      - name: Generate latest.json
+        shell: python
+        run: |
+          import json, os, datetime, pathlib
+
+          version = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          tag = os.environ["GITHUB_REF_NAME"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+          pub_date = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          sigs = sorted(pathlib.Path("built").rglob("updater-sig.txt"))
+          print("found:", [str(p) for p in sigs])
+
+          platforms = {}
+          for sig_path in sigs:
+            entry = sig_path.parent
+            platform = (entry / "updater-platform.txt").read_text().strip()
+            name = (entry / "updater-name.txt").read_text().strip()
+            platforms[platform] = {
+              "signature": sig_path.read_text().strip(),
+              "url": f"{base}/{name}",
+            }
+
+          # An empty map ships a manifest every client rejects.
+          if not platforms:
+            raise SystemExit("no updater signatures found; latest.json would be empty")
+
+          payload = {
+            "version": version,
+            "notes": f"NexusVoice {version}",
+            "pub_date": pub_date,
+            "platforms": platforms,
+          }
+          pathlib.Path("latest.json").write_text(json.dumps(payload, indent=2))
+          print(json.dumps(payload, indent=2))
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v3.0.4
+        with:
+          tag_name: ${{ github.ref_name }}
+          fail_on_unmatched_files: true
+          files: |
+            built/*/bundles/*
+            latest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The CUDA pack the app downloads on NVIDIA GPUs. Compiling its module takes
+  # over an hour, so the last release's pack is signed again for this one while
+  # the engine and the settings above are the same.
+  cuda-reuse:
+    name: CUDA packs from the last release
+    needs: publish
+    runs-on: ubuntu-latest
+    outputs:
+      compile: ${{ steps.reuse.outputs.compile }}
+      recipe: ${{ steps.reuse.outputs.recipe }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Bun for manifest signing
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install signing CLI
+        run: bun install --frozen-lockfile
+
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+
+      - name: Take over the packs that still fit
+        id: reuse
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import base64, gzip, hashlib, json, os, pathlib, re, subprocess
+
+          def gh(*args):
+              return subprocess.run(["gh", *args], capture_output=True, text=True)
+
+          lock = pathlib.Path("src-tauri/Cargo.lock").read_text()
+          engine = re.search(r'name = "transcribe-cpp"\nversion = "([^"]+)"', lock).group(1)
+          conf = json.loads(pathlib.Path("src-tauri/tauri.conf.json").read_text())
+          pathlib.Path("updater.pub").write_bytes(base64.b64decode(conf["plugins"]["updater"]["pubkey"]))
+          recipe = "; ".join(os.environ[f"CUDA_{part}"] for part in ("VERSION", "MSVC", "ARCHITECTURES"))
+          tags = [r["tagName"] for r in json.loads(gh("release", "list", "-L", "10", "--json", "tagName").stdout)]
+          tags.remove(os.environ["GITHUB_REF_NAME"])
+          out = pathlib.Path("cuda-pack")
+          out.mkdir()
+
+          def reuse(platform):
+              name = f"cuda-pack-{platform}.json"
+              for tag in tags:
+                  got = pathlib.Path(f"old-{platform}-{tag}")
+                  if gh("release", "download", tag, "-p", f"{name}*", "-D", str(got)).returncode:
+                      continue
+                  # Never sign again what our key did not sign before.
+                  sig = got / "manifest.minisig"
+                  sig.write_bytes(base64.b64decode((got / f"{name}.sig").read_text()))
+                  subprocess.run(["minisign", "-Vm", str(got / name), "-x", str(sig), "-p", "updater.pub"], check=True)
+                  manifest = json.loads((got / name).read_text())
+                  if manifest["engine"] != engine or manifest.get("recipe") != recipe:
+                      print(f"{platform}: {tag} was built differently")
+                      return False
+                  for file in manifest["files"]:
+                      subprocess.run(["gh", "release", "download", tag, "-p", file["asset"], "-D", str(out)], check=True)
+                      digest = hashlib.sha256()
+                      with gzip.open(out / file["asset"]) as unpacked:
+                          while chunk := unpacked.read(1 << 20):
+                              digest.update(chunk)
+                      if digest.hexdigest() != file["sha256"]:
+                          raise SystemExit(f"{file['asset']} of {tag} does not match its manifest")
+                  manifest |= {"release": os.environ["GITHUB_REF_NAME"]}
+                  (out / name).write_text(json.dumps(manifest, indent=2))
+                  print(f"{platform}: taken from {tag}")
+                  return True
+              return False
+
+          systems = {"windows-x86_64": "windows-latest", "linux-x86_64": "ubuntu-22.04"}
+          left = [{"os": runner, "platform": p} for p, runner in systems.items() if not reuse(p)]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"compile={json.dumps(left)}\nrecipe={recipe}\n")
+
+      - name: Sign the manifests
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          shopt -s nullglob
+          for manifest in cuda-pack/cuda-pack-*.json; do
+            bun run tauri signer sign "$manifest"
+            base64 -d "$manifest.sig" > check.minisig
+            minisign -Vm "$manifest" -x check.minisig -p updater.pub
+          done
+
+      - name: Upload the CUDA packs
         uses: softprops/action-gh-release@v3.0.4
         with:
           tag_name: ${{ github.ref_name }}
           fail_on_unmatched_files: false
-          files: |
-            C:/b/release/bundle/nsis/*.exe
-            C:/b/release/bundle/msi/*.msi
+          files: cuda-pack/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload release artifacts (Linux)
-        if: runner.os == 'Linux'
-        uses: softprops/action-gh-release@v3.0.4
-        with:
-          tag_name: ${{ github.ref_name }}
-          fail_on_unmatched_files: false
-          files: |
-            .cargo-target/release/bundle/deb/*.deb
-            .cargo-target/release/bundle/rpm/*.rpm
-            .cargo-target/release/bundle/appimage/*.AppImage
-            .cargo-target/release/bundle/appimage/*.AppImage.sig
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # The CUDA pack the app downloads on NVIDIA GPUs, built from the locked transcribe-cpp.
+  # Builds, from the locked transcribe-cpp, the packs that could not be reused.
   cuda-pack:
     name: CUDA pack (${{ matrix.platform }})
+    needs: cuda-reuse
+    if: needs.cuda-reuse.outputs.compile != '[]'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-latest, platform: windows-x86_64 }
-          - { os: ubuntu-22.04,   platform: linux-x86_64 }
+        include: ${{ fromJSON(needs.cuda-reuse.outputs.compile) }}
 
     steps:
       - uses: actions/checkout@v7
@@ -287,7 +371,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: "13.3.1"
+          cuda: ${{ env.CUDA_VERSION }}
           method: network
           # nvml_dev: the header ggml-cuda compiles against; NVML itself loads from the driver.
           sub-packages: '["nvcc", "crt", "nvvm", "cudart", "cublas", "cublas_dev", "thrust", "nvml_dev"]'
@@ -296,7 +380,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: "13.3.1"
+          cuda: ${{ env.CUDA_VERSION }}
           method: network
           sub-packages: '["nvcc", "crt", "cudart-dev", "cccl", "driver-dev", "nvml-dev"]'
           non-cuda-sub-packages: '["libcublas", "libcublas-dev"]'
@@ -305,10 +389,8 @@ jobs:
       - name: Set up MSVC environment (Windows)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
-        # CUDA 13.3's cudafe++ crashes on MSVC 14.52 (ACCESS_VIOLATION); 14.44 builds.
-        # Drop once a CUDA release supports 14.52: https://github.com/mw00/project-maya/issues/992
         with:
-          toolset: "14.44"
+          toolset: ${{ env.CUDA_MSVC }}
 
       - name: Build with Ninja (Windows)
         if: runner.os == 'Windows'
@@ -340,14 +422,14 @@ jobs:
       # The runner's default shell: Git Bash would put its own link.exe ahead of MSVC's.
       - name: Build the CUDA module
         env:
-          # Consumer GPUs: RTX 20 / GTX 16, RTX 30, RTX 40, RTX 50.
-          TRANSCRIBE_CMAKE_ARGS: "-DCMAKE_CUDA_ARCHITECTURES=75;86;89;120"
+          TRANSCRIBE_CMAKE_ARGS: "-DCMAKE_CUDA_ARCHITECTURES=${{ env.CUDA_ARCHITECTURES }}"
         run: cargo build --release --manifest-path cuda-build/Cargo.toml --target-dir cuda-build/target
 
       - name: Package the CUDA pack
         shell: python
         env:
           PLATFORM: ${{ matrix.platform }}
+          CUDA_RECIPE: ${{ needs.cuda-reuse.outputs.recipe }}
         run: |
           import glob, gzip, hashlib, json, os, pathlib, re, shutil
 
@@ -392,7 +474,7 @@ jobs:
               })
               print(f"{src.name}: {files[-1]['size'] // 1048576} MB packed")
 
-          manifest = {"platform": platform, "release": os.environ["GITHUB_REF_NAME"], "engine": os.environ["ENGINE_VERSION"], "files": files}
+          manifest = {"platform": platform, "release": os.environ["GITHUB_REF_NAME"], "engine": os.environ["ENGINE_VERSION"], "recipe": os.environ["CUDA_RECIPE"], "files": files}
           (out / f"cuda-pack-{platform}.json").write_text(json.dumps(manifest, indent=2))
 
       - name: Setup Bun for manifest signing
@@ -412,65 +494,5 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           files: cuda-pack/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  publish-update:
-    name: Publish latest.json
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      # `path` keeps each artifact in a directory named after it; without it a
-      # lone artifact is flattened into the workspace root.
-      - name: Download signatures
-        uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: sig-*
-          path: sigs
-
-      - name: Generate latest.json
-        shell: python
-        run: |
-          import json, os, datetime, pathlib
-
-          version = os.environ["GITHUB_REF_NAME"].lstrip("v")
-          tag = os.environ["GITHUB_REF_NAME"]
-          repo = os.environ["GITHUB_REPOSITORY"]
-          base = f"https://github.com/{repo}/releases/download/{tag}"
-          pub_date = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
-
-          # Found by name because download-artifact nests several artifacts but
-          # unpacks a lone one straight into `path`.
-          sigs = sorted(pathlib.Path("sigs").rglob("updater-sig.txt"))
-          print("found:", [str(p) for p in sigs])
-
-          platforms = {}
-          for sig_path in sigs:
-            entry = sig_path.parent
-            platform = (entry / "updater-platform.txt").read_text().strip()
-            name = (entry / "updater-name.txt").read_text().strip()
-            platforms[platform] = {
-              "signature": sig_path.read_text().strip(),
-              "url": f"{base}/{name}",
-            }
-
-          # An empty map ships a manifest every client rejects.
-          if not platforms:
-            raise SystemExit("no updater signatures found; latest.json would be empty")
-
-          payload = {
-            "version": version,
-            "notes": f"NexusVoice {version}",
-            "pub_date": pub_date,
-            "platforms": platforms,
-          }
-          pathlib.Path("latest.json").write_text(json.dumps(payload, indent=2))
-          print(json.dumps(payload, indent=2))
-
-      - name: Upload latest.json to release
-        uses: softprops/action-gh-release@v3.0.4
-        with:
-          tag_name: ${{ github.ref_name }}
-          files: latest.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
