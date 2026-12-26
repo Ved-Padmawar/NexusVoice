@@ -179,7 +179,7 @@ function LiveTranscriptRow({ pill, levelsRef }: { pill: PillSettings; levelsRef:
   const [, chooseLiveTranscript] = usePillSetting('liveTranscript')
   return (
     <SettingRow
-      icon={<ClosedCaptioningIcon size={16} weight="duotone" />}
+      icon={<ClosedCaptioningIcon size={16} weight="bold" />}
       title="Live transcript"
       tip="A large model on modest hardware may lag behind your voice."
       description={<p className="text-xs text-pretty text-muted">The words show in the pill as they're heard.</p>}
@@ -218,7 +218,7 @@ function PlacementRow({ look }: { look: PillLook }) {
   const [placement, choosePlacement] = usePillSetting('transcriptPlacement')
   return (
     <SettingRow
-      icon={<ChatTeardropTextIcon size={16} weight="duotone" />}
+      icon={<ChatTeardropTextIcon size={16} weight="bold" />}
       title="Where the words show"
       description={<p className="text-xs text-pretty text-muted">{placementNote(look)}</p>}
     >
@@ -238,7 +238,7 @@ function TranscriptSizeRow() {
   const [size, chooseSize] = usePillSetting('transcriptSize')
   return (
     <SettingRow
-      icon={<TextAaIcon size={16} weight="duotone" />}
+      icon={<TextAaIcon size={16} weight="bold" />}
       title="Text size"
       description={<p className="text-xs text-pretty text-muted">For the live transcript.</p>}
     >

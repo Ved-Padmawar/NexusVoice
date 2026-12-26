@@ -53,11 +53,12 @@ describe('vendor registry', () => {
   })
 
   it('uses a null colour only for marks that carry their own', () => {
-    // A null colour means "do not tint"; a hex means the file is monochrome.
+    // A null colour means "do not tint"; a colour means the file is monochrome.
     // Getting this backwards renders an invisible or wrongly-tinted logo.
     for (const [id, v] of Object.entries(VENDORS)) {
       if (v.color !== null) {
-        expect(v.color, `${id} colour must be a hex string`).toMatch(/^#[0-9A-Fa-f]{6}$/)
+        expect(v.color, `${id} colour must be a hex string or the text colour`).toMatch(/^(#[0-9A-Fa-f]{6}|var\(--fg\))$/)
+        expect(v.color, `${id} would vanish on the light themes`).not.toMatch(/^#fff/i)
       }
     }
     expect(VENDORS.anthropic.color).toBeNull()

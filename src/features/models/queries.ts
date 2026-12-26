@@ -4,8 +4,8 @@ import { toast } from 'sonner'
 import {
   commands, events, type Download_Serialize as Download, type DownloadedModel,
 } from '../../shared/bindings'
-import { mirrored, useSlice } from '../../app/mirror'
-import { queryClient } from '../../app/queryClient'
+import { mirrored, useSlice } from '../../shared/mirror'
+import { queryClient } from '../../shared/queryClient'
 import { queryKeys } from '../../shared/queryKeys'
 import { useOnServer } from '../server/queries'
 import type { CatalogModel, ModelId } from './models'

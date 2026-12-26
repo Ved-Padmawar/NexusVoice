@@ -5,7 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getName } from '@tauri-apps/api/app'
 import { useAppStore } from './store/useAppStore'
 import { ROUTES } from './routes'
-import { useSlice } from './mirror'
+import { useSlice } from '../shared/mirror'
 import { preloadRoute } from './routeModules'
 import { cn } from '../shared/utils'
 import logoUrl from '../assets/logo.png'
@@ -61,7 +61,7 @@ function UpdateCard() {
         aria-label="Downloading update"
         className={cn(PHASE, phase(status === 'downloading'), 'relative inline-flex h-8 items-center justify-center overflow-hidden rounded-lg bg-accent-soft px-3.5 text-xs font-semibold text-accent-ink tabular-nums ring-1 ring-accent-line ring-inset')}
       >
-        <span className="absolute inset-y-0 left-0 bg-accent/30 transition-[width] duration-300 ease-linear" style={{ width: `${progress}%` }} />
+        <span className="absolute inset-y-0 left-0 bg-accent/30" style={{ width: `${progress}%` }} />
         <span className="relative">Downloading {progress}%</span>
       </span>
       <button
@@ -134,10 +134,10 @@ export function Layout() {
                   "before:absolute before:top-1/2 before:left-0 before:h-4 before:w-0.75 before:-translate-y-1/2 before:rounded-r-[3px] before:bg-accent before:transition-[scale] before:duration-200 before:ease-out-quint before:content-['']",
                   active
                     ? 'bg-surface font-semibold text-fg before:scale-y-100'
-                    : 'font-medium text-muted before:scale-y-0 hover:bg-surface hover:text-fg',
+                    : 'font-medium text-fg-2 before:scale-y-0 hover:bg-surface hover:text-fg',
                 )}
               >
-                <Icon size={15} className="shrink-0" />
+                <Icon size={16} weight="bold" className={cn('shrink-0', active && 'text-accent-ink')} />
                 {label}
                 {path === ROUTES.SETTINGS && !hasHotkey && (
                   <span className="ml-auto size-1.5 rounded-full bg-warning" aria-label="No hotkey set" />

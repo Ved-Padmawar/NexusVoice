@@ -30,7 +30,7 @@ export function PasteModeSection() {
 
   return (
     <SettingRow
-      icon={<ClipboardTextIcon size={16} weight="duotone" />}
+      icon={<ClipboardTextIcon size={16} weight="bold" />}
       title="Paste with"
       tip={TIP}
       description={<p className="text-xs text-pretty text-muted">How the transcript gets into your app.</p>}

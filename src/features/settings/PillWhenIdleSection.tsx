@@ -15,7 +15,7 @@ export function PillWhenIdleSection() {
 
   return (
     <SettingRow
-      icon={<EyeSlashIcon size={16} weight="duotone" />}
+      icon={<EyeSlashIcon size={16} weight="bold" />}
       title="Pill when not recording"
       description={<p className="text-xs text-pretty text-muted">A hidden pill comes back when you press your shortcut.</p>}
     >

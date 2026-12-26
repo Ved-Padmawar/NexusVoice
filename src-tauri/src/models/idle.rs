@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::settings::Settings;
+use crate::text::cleanup::Cleanup;
 
 use super::cache::{EngineCache, Unload};
 
@@ -57,6 +58,7 @@ pub fn spawn_watcher(app: AppHandle) {
             if policy.should_unload(engine.idle_for(), engine.in_use())
                 && engine.unload() == Unload::Released
             {
+                app.state::<Cleanup>().unload();
                 log::info!("model unloaded after idling ({policy:?})");
             }
         }

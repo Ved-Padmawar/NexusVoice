@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import { MinusIcon, PlusIcon, TrashIcon, WaveformIcon } from '@phosphor-icons/react'
+import { MinusIcon, PlusIcon, WaveformIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import { cn, formatBytes } from '../../shared/utils'
-import { useSlice } from '../../app/mirror'
-import { useChoice } from '../../app/useChoice'
+import { useSlice } from '../../shared/mirror'
+import { useChoice } from '../../shared/useChoice'
 import { Switch } from '../../shared/ui/Switch'
 import { Button } from '../../shared/ui/Button'
 import { useImporting } from '../history/jobs'
-import { SettingRow, SettingsCard } from './SettingRow'
+import { DeleteFiles, SettingRow, SettingsCard } from './SettingRow'
 
 const MIN_KEEP = 1
 const MAX_KEEP = 100
@@ -58,7 +58,7 @@ export function SavedAudioSection() {
   return (
     <SettingsCard>
       <SettingRow
-        icon={<WaveformIcon size={16} weight="duotone" />}
+        icon={<WaveformIcon size={16} weight="bold" />}
         title="Saved audio"
         tip="Lets you replay or re-transcribe an entry from History. Dictations and imported files share the limit. Stored as WAV, about 1.9 MB a minute. Pinned entries always keep theirs, and a file still being transcribed keeps its audio until it finishes, even with this off."
         description={
@@ -74,17 +74,13 @@ export function SavedAudioSection() {
         )}
       >
         {/* Before the stepper: hidden, it leaves room at the edge, not a gap. */}
-        <button
-          type="button"
-          aria-label="Delete recordings"
-          data-tip={importing ? 'Wait for the files being transcribed' : 'Delete recordings'}
-          data-tip-align="end"
+        <DeleteFiles
+          label="Delete recordings"
+          tip={importing ? 'Wait for the files being transcribed' : undefined}
           disabled={importing}
+          hidden={!shown.enabled && !remaining}
           onClick={clear}
-          className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-40', !shown.enabled && !remaining && 'invisible')}
-        >
-          <TrashIcon size={14} />
-        </button>
+        />
         <span
           className={cn('inline-flex shrink-0 items-center rounded-lg bg-field ring-1 ring-line-soft transition-opacity ring-inset', !shown.enabled && 'pointer-events-none opacity-40')}
           data-tip="How many recent entries keep their audio"

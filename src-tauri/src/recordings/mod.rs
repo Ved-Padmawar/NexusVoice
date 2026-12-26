@@ -2,6 +2,7 @@
 //! Writing it never delays or fails a dictation, and the database records which
 //! entries have a file, so a player is only offered for one that exists.
 
+mod entry;
 pub mod wav;
 
 use std::collections::HashSet;
@@ -16,6 +17,8 @@ use crate::data::Database;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::preprocess::to_16k;
 use crate::settings::Settings;
+
+pub use entry::TranscriptResponse;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]

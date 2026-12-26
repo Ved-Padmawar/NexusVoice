@@ -15,14 +15,15 @@ import moonshinePng from '../assets/providers/moonshine.png'
 
 type Vendor = {
   Mark: ComponentType<SVGProps<SVGSVGElement>>
-  /** Brand colour, or `null` when the file carries its own (Claude, Qwen, Cohere). */
+  /** Brand colour, or `null` when the file carries its own (Claude, Qwen, Cohere).
+   *  A black-or-white logo takes the text colour, to show on any theme. */
   color: string | null
 }
 
 export const VENDORS = {
   openai: { Mark: openai, color: '#10A37F' },
   anthropic: { Mark: anthropic, color: null },
-  ollama: { Mark: ollama, color: '#FFFFFF' },
+  ollama: { Mark: ollama, color: 'var(--fg)' },
   lmstudio: { Mark: lmstudio, color: '#4B27E5' },
   openrouter: { Mark: openrouter, color: null },
   nvidia: { Mark: nvidia, color: '#76B900' },

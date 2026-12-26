@@ -11,14 +11,14 @@
 //! command channel.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
     mpsc, Arc, Condvar, Mutex,
 };
 
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{ErrorKind, SampleFormat};
 
-use crate::audio::{RecordingBuffer, WaveformMeter};
+use crate::audio::{waveform::BANDS, RecordingBuffer, WaveformMeter};
 use crate::sync::lock_recovering;
 
 /// How long a warm stream is kept with nothing recording. Long enough to cover
@@ -213,16 +213,18 @@ enum Command {
 const DISARMED: u8 = 0;
 const ARM_REQUESTED: u8 = 1;
 const ARMED: u8 = 2;
+/// Still the recording's, but samples are dropped.
+const PAUSED: u8 = 3;
+
+const DEFAULT_RATE: u32 = 44_100;
 
 /// State the audio callback touches, shared with the supervisor thread.
 struct Shared {
     /// Samples are appended only while [`ARMED`].
     armed: AtomicU8,
-    /// Set by `pause_dictation` — the callback drops samples but stays armed.
-    paused: Arc<AtomicBool>,
-    buffer: Arc<Mutex<RecordingBuffer>>,
-    waveform: Arc<WaveformMeter>,
-    rate: Arc<Mutex<u32>>,
+    buffer: Mutex<RecordingBuffer>,
+    waveform: WaveformMeter,
+    rate: AtomicU32,
     /// Signalled on the first sample after arming.
     ready: Arc<(Mutex<bool>, Condvar)>,
     /// Notified on every disarm.
@@ -237,7 +239,14 @@ struct Shared {
 
 impl Shared {
     fn captures(&self) -> bool {
-        self.armed.load(Ordering::SeqCst) == ARMED && !self.paused.load(Ordering::SeqCst)
+        self.armed.load(Ordering::SeqCst) == ARMED
+    }
+
+    /// Nothing unless it is still `from`.
+    fn change_armed(&self, from: u8, to: u8) {
+        let _ = self
+            .armed
+            .compare_exchange(from, to, Ordering::SeqCst, Ordering::SeqCst);
     }
 }
 
@@ -248,19 +257,13 @@ pub struct MicStream {
 }
 
 impl MicStream {
-    pub fn new(
-        buffer: Arc<Mutex<RecordingBuffer>>,
-        rate: Arc<Mutex<u32>>,
-        waveform: Arc<WaveformMeter>,
-        paused: Arc<AtomicBool>,
-    ) -> Self {
+    pub fn new() -> Self {
         Self {
             shared: Arc::new(Shared {
                 armed: AtomicU8::new(DISARMED),
-                paused,
-                buffer,
-                waveform,
-                rate,
+                buffer: Mutex::default(),
+                waveform: WaveformMeter::new(DEFAULT_RATE),
+                rate: AtomicU32::new(DEFAULT_RATE),
                 ready: Arc::new((Mutex::new(false), Condvar::new())),
                 disarmed: (Mutex::new(()), Condvar::new()),
                 last_error: Mutex::new(None),
@@ -291,13 +294,40 @@ impl MicStream {
         }
     }
 
-    /// Request capture; the next [`MicStream::warm_up`] grants it. Wait on
-    /// [`MicStream::ready_signal`] for the first sample.
+    /// Request capture into an empty buffer; the next [`MicStream::warm_up`]
+    /// grants it. Wait on [`MicStream::ready_signal`] for the first sample.
     pub fn arm(&self) {
+        self.read(|audio| audio.reset(self.sample_rate() as usize));
         // Drop a stale error so it can't abort this recording.
         *lock_recovering(&self.shared.last_error) = None;
         *lock_recovering(&self.shared.ready.0) = false;
         self.shared.armed.store(ARM_REQUESTED, Ordering::SeqCst);
+    }
+
+    /// Drop what is heard until [`MicStream::resume`].
+    pub fn pause(&self) {
+        self.shared.change_armed(ARMED, PAUSED);
+    }
+
+    pub fn resume(&self) {
+        self.shared.change_armed(PAUSED, ARMED);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.shared.armed.load(Ordering::SeqCst) == PAUSED
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.shared.rate.load(Ordering::SeqCst)
+    }
+
+    /// Use the recording's audio, which holds up capture meanwhile.
+    pub fn read<R>(&self, read: impl FnOnce(&mut RecordingBuffer) -> R) -> R {
+        read(&mut lock_recovering(&self.shared.buffer))
+    }
+
+    pub fn levels(&self) -> [f32; BANDS] {
+        self.shared.waveform.levels()
     }
 
     /// Counts a pending request: the recording owns the device.
@@ -433,9 +463,7 @@ fn supervise(rx: &mpsc::Receiver<Command>, shared: &Arc<Shared>) {
 
 /// A disarm since the request wins.
 fn grant_arm(shared: &Shared) {
-    let _ = shared
-        .armed
-        .compare_exchange(ARM_REQUESTED, ARMED, Ordering::SeqCst, Ordering::SeqCst);
+    shared.change_armed(ARM_REQUESTED, ARMED);
 }
 
 /// Unblock a start that is waiting on the first sample which will never come.
@@ -462,7 +490,7 @@ fn open_stream(
     let sample_format = config.sample_format();
     let stream_config: cpal::StreamConfig = config.into();
 
-    *lock_recovering(&shared.rate) = sample_rate;
+    shared.rate.store(sample_rate, Ordering::SeqCst);
     shared.waveform.reset(sample_rate);
 
     let stream = match sample_format {

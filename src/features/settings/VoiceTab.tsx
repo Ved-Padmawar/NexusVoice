@@ -88,7 +88,7 @@ export function VoiceTab() {
             <HardDrivesIcon size={14} weight="bold" className="text-accent-ink" />
             Manage downloads
             <span className="font-normal text-muted tabular-nums">{formatModelSize(diskBytes)}</span>
-            <CaretRightIcon size={10} weight="bold" className="text-muted transition-transform group-hover:translate-x-0.5" />
+            <CaretRightIcon size={10} weight="bold" className="text-fg-2 transition-transform group-hover:translate-x-0.5" />
           </Button>
         </div>
       </div>

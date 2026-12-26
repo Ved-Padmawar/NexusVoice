@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { useAppStore } from '../../../app/store/useAppStore'
-import { queryClient } from '../../../app/queryClient'
+import { queryClient } from '../../../shared/queryClient'
 import { queryKeys } from '../../../shared/queryKeys'
-import { revisionOf } from '../../../app/mirror'
+import { revisionOf } from '../../../shared/mirror'
 import { NO_FILTERS } from '../../../features/history/queries'
 import type { Transcript } from '../../../shared/types'
 

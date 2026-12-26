@@ -86,7 +86,9 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cn(
               'relative inline-flex h-6.5 cursor-pointer items-center disabled:cursor-default justify-center gap-1.5 rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors select-none',
-              on ? 'text-accent-ink' : 'text-muted enabled:hover:text-fg',
+              tabs
+                ? on ? 'text-fg [&_svg]:text-accent-ink' : 'text-fg-2 hover:text-fg'
+                : on ? 'text-accent-ink' : 'text-muted enabled:hover:text-fg',
             )}
           >
             {o.label}

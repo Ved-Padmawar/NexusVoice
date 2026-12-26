@@ -1,21 +1,6 @@
 use super::*;
 
 #[test]
-fn pct_of_reports_zero_when_total_is_unknown() {
-    // Server sent no Content-Length; reporting 0 beats dividing by zero.
-    assert_eq!(pct_of(1234, 0), 0);
-}
-
-#[test]
-fn pct_of_scales_and_saturates() {
-    assert_eq!(pct_of(0, 100), 0);
-    assert_eq!(pct_of(50, 100), 50);
-    assert_eq!(pct_of(100, 100), 100);
-    // A resumed transfer can overshoot a stale total; never exceed 100.
-    assert_eq!(pct_of(150, 100), 100);
-}
-
-#[test]
 fn clean_stale_parts_removes_only_parts_no_catalog_model_resumes() {
     // A private tempdir, not a shared fixed path: two concurrent runs of this
     // suite must not sweep each other's fixture out from under them.
@@ -63,17 +48,19 @@ async fn a_stream_without_content_length_cannot_write_past_the_limit() {
     });
     let dir = tempfile::tempdir().unwrap();
     let part = dir.path().join("model.part");
+    let mut reported = Vec::new();
     let error = transfer(
         &format!("http://{address}/model"),
         &part,
         &CancellationToken::new(),
         4,
-        &mut |_| {},
+        &mut |pct| reported.push(pct),
     )
     .await
     .unwrap_err();
     server.join().unwrap();
     assert_eq!(error, DownloadError::Failed(TOO_LARGE.to_string()));
+    assert_eq!(reported, [0, 50]);
     assert!(part.metadata().unwrap().len() <= 4);
 }
 

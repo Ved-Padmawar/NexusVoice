@@ -1,11 +1,4 @@
-//! Every event the backend emits. Each is a type registered in
-//! `command_bindings()`, so `bindings.ts` carries its name and payload and the
-//! frontend never spells either by hand.
-//!
-//! State reaches the windows one way: through its owner's `Store`, pushed by
-//! the `mirror`. These events are streams (the live transcript, the waveform)
-//! and notices of something that happened, for a toast or a one-off reaction.
-//! Neither carries state a window keeps.
+//! What a dictation tells the windows while it runs and when it ends.
 
 use serde::Serialize;
 use specta::Type;
@@ -46,35 +39,6 @@ pub struct TranscriptionError(pub String);
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct TranscriptionWarning(pub String);
 
-/// A transcription job ended, by finishing, being cancelled or failing.
-#[derive(Debug, Clone, Serialize, Type, Event)]
-pub struct JobFinished(pub crate::jobs::JobFinish);
-
 /// Capture levels for the pill waveform, one per band, 0–1.
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct PillWaveform(pub [f32; BANDS]);
-
-/// A model download was cancelled, from any window.
-#[derive(Debug, Clone, Serialize, Type, Event)]
-pub struct ModelDownloadCancelled {
-    pub id: String,
-}
-
-/// The new model cannot speak the saved dictation language, so it was reset.
-#[derive(Debug, Clone, Serialize, Type, Event)]
-pub struct LanguageReset;
-
-#[derive(Debug, Clone, Serialize, Type, Event)]
-pub struct CudaDownloadComplete {
-    pub attempt: u64,
-    pub after: crate::mirror::Committed,
-}
-
-/// The CUDA download failed; `after` is the status revision that shows it
-/// ended, so the offer reopens on a status without the download.
-#[derive(Debug, Clone, Serialize, Type, Event)]
-pub struct CudaDownloadError {
-    pub attempt: u64,
-    pub message: String,
-    pub after: crate::mirror::Committed,
-}

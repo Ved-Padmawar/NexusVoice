@@ -1,16 +1,23 @@
 import { useState, type ReactNode, type SubmitEvent } from 'react'
 import {
-  CheckCircleIcon, CheckIcon, HardDrivesIcon, KeyIcon, LinkIcon, PencilSimpleIcon, PlugsConnectedIcon, PlugsIcon,
+  CheckCircleIcon, CheckIcon, KeyIcon, LinkIcon, PencilSimpleIcon, PlugsConnectedIcon, PlugsIcon,
   PlusIcon, SpinnerGapIcon, TagIcon, TrashIcon, WarningCircleIcon,
 } from '@phosphor-icons/react'
-import { mirrored, useSlice } from '../../app/mirror'
-import { commands, type Committed, type SavedServer } from '../../shared/bindings'
+import { mirrored, useSlice } from '../../shared/mirror'
+import { commands, type Committed, type SavedServer_Serialize as SavedServer, type ServerIcon } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import { Button } from '../../shared/ui/Button'
 import { Field } from '../../shared/ui/Field'
+import { Select } from '../../shared/ui/Select'
 import { TextInput } from '../../shared/ui/TextInput'
 import { cn } from '../../shared/utils'
 import { useTranscribeOn } from './queries'
+import { SERVER_ICONS } from './serverIcons'
+
+const ICON_OPTIONS = (Object.keys(SERVER_ICONS) as ServerIcon[]).map(value => {
+  const { label, Icon } = SERVER_ICONS[value]
+  return { value, label, icon: <Icon size={14} weight="bold" /> }
+})
 
 /** The saved servers, or the form that adds or changes one. */
 export function UsePanel({ onClose }: { onClose: () => void }) {
@@ -53,7 +60,8 @@ function ServerRow({ server, onEdit }: { server: SavedServer; onEdit: () => void
   const using = used?.id === server.id
   const offline = using && link.kind === 'offline'
 
-  let icon: ReactNode = <HardDrivesIcon size={18} weight="duotone" className="text-muted" />
+  const { Icon } = SERVER_ICONS[server.icon]
+  let icon: ReactNode = <Icon size={18} weight="bold" className="text-muted" />
   let note = server.address
   if (offline) {
     icon = <WarningCircleIcon size={18} weight="fill" className="text-danger" />
@@ -74,7 +82,7 @@ function ServerRow({ server, onEdit }: { server: SavedServer; onEdit: () => void
         <p className={cn('truncate text-xs', offline ? 'text-danger' : 'text-muted')}>{note}</p>
       </div>
       <Button variant="ghost" size="icon-sm" aria-label={`Edit ${server.name}`} className="text-muted" onClick={onEdit}>
-        <PencilSimpleIcon size={15} />
+        <PencilSimpleIcon size={15} weight="bold" />
       </Button>
       <Button variant={using ? 'secondary' : 'tinted'} size="sm" className="w-26" onClick={() => choose(using ? null : server.id)}>
         {using ? <PlugsIcon size={13} weight="bold" /> : <PlugsConnectedIcon size={13} weight="bold" />}
@@ -91,6 +99,7 @@ function ServerForm({ saved, backLabel, onBack, onSaved }: FormProps) {
   // The saved key never comes back from Rust: typing replaces it.
   const [apiKey, setApiKey] = useState('')
   const [name, setName] = useState(saved?.name ?? '')
+  const [icon, setIcon] = useState<ServerIcon>(saved?.icon ?? 'server')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState(false)
@@ -110,7 +119,7 @@ function ServerForm({ saved, backLabel, onBack, onSaved }: FormProps) {
 
   const submit = (e: SubmitEvent) => {
     e.preventDefault()
-    void run(() => commands.saveServer({ id: saved?.id ?? null, name, address, apiKey }), 'Could not connect to the server', onSaved)
+    void run(() => commands.saveServer({ id: saved?.id ?? null, name, icon, address, apiKey }), 'Could not connect to the server', onSaved)
   }
   const remove = (id: number) => void run(() => commands.removeServer(id), 'Could not remove the server', onBack)
 
@@ -124,7 +133,7 @@ function ServerForm({ saved, backLabel, onBack, onSaved }: FormProps) {
         <p className="text-sm text-pretty text-fg-2">Enter what “Share this PC” shows on the other computer.</p>
         <Field label="Address">
           <TextInput
-            icon={<LinkIcon size={14} />}
+            icon={<LinkIcon size={14} weight="bold" />}
             name="server-address"
             autoComplete="off"
             spellCheck={false}
@@ -135,7 +144,7 @@ function ServerForm({ saved, backLabel, onBack, onSaved }: FormProps) {
         </Field>
         <Field label="API key">
           <TextInput
-            icon={<KeyIcon size={14} />}
+            icon={<KeyIcon size={14} weight="bold" />}
             name="server-api-key"
             type="password"
             autoComplete="off"
@@ -144,17 +153,22 @@ function ServerForm({ saved, backLabel, onBack, onSaved }: FormProps) {
             placeholder={keySaved ? 'Saved - type to replace' : 'Leave empty if it doesn’t ask for one'}
           />
         </Field>
-        <Field label="Name">
-          <TextInput
-            icon={<TagIcon size={14} />}
-            name="server-name"
-            autoComplete="off"
-            maxLength={40}
-            value={name}
-            onChange={e => setName(e.target.value)}
-            placeholder="Leave empty to use that computer’s name"
-          />
-        </Field>
+        <div className="grid grid-cols-[1fr_8rem] gap-2">
+          <Field label="Name">
+            <TextInput
+              icon={<TagIcon size={14} weight="bold" />}
+              name="server-name"
+              autoComplete="off"
+              maxLength={40}
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder="Empty uses its own name"
+            />
+          </Field>
+          <Field as="div" label="Icon">
+            <Select aria-label="Icon" value={icon} options={ICON_OPTIONS} onChange={setIcon} />
+          </Field>
+        </div>
         {/* Two lines tall either way, so an error moves nothing. */}
         <p role={error ? 'alert' : undefined} className={cn('h-8 text-xs text-pretty', error ? 'text-danger' : 'text-muted')}>
           {error ?? 'Your recordings are sent to that computer. Over the internet, use an https address so nobody can listen in.'}

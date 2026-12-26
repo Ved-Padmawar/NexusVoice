@@ -25,7 +25,7 @@ export function ModelUnloadSection() {
 
   return (
     <SettingRow
-      icon={<TimerIcon size={16} weight="duotone" />}
+      icon={<TimerIcon size={16} weight="bold" />}
       title="Unload the model when idle"
       description={<p className="text-xs text-pretty text-muted">Frees memory; the next recording reloads it.</p>}
     >

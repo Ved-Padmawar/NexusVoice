@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use transcribe_cpp::{RunExtension, RunOptions, StreamOptions, TimestampKind, WhisperRunOptions};
 
 use crate::engine::{CancelMark, Canceller, EngineError, Ran, Supervisor, WorkerSpec};
@@ -32,6 +33,16 @@ pub enum Pass {
     Final,
 }
 
+/// What is known of the speech before it is decoded.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hints {
+    /// The saved language: a code, `auto`, or `None` for the default.
+    pub language: Option<String>,
+    /// Spellings from the dictionary, most used first.
+    #[serde(default)]
+    pub vocabulary: Vec<String>,
+}
+
 /// One decode's result.
 pub struct Decoded {
     pub segments: Vec<TimedSegment>,
@@ -47,6 +58,8 @@ pub struct TranscriptionEngine {
     timestamps: TimestampKind,
     /// Whether the model drives its own streaming session, read once at load.
     supports_streaming: bool,
+    /// Whether a decode, though never a stream, listens for the vocabulary.
+    supports_vocabulary: bool,
     /// Codes the model accepts; empty means it advertises none.
     languages: Vec<String>,
     pub entry: &'static ModelEntry,
@@ -111,6 +124,7 @@ impl TranscriptionEngine {
             supervisor,
             timestamps,
             supports_streaming: caps.supports_streaming,
+            supports_vocabulary: info.supports_vocabulary,
             languages: caps.languages,
             entry,
         };
@@ -119,12 +133,13 @@ impl TranscriptionEngine {
         // model's dictations take: a stream runs others than a batch decode.
         let silence = vec![0.0f32; WARMUP_SAMPLES];
         if engine.supports_streaming {
-            if let Ok(mut stream) = engine.stream(mark, None) {
+            if let Ok(mut stream) = engine.stream(mark, &Hints::default()) {
                 stream.feed(&silence);
                 stream.finalize();
             }
         } else {
-            let _ = engine.transcribe_segments(mark, &silence, "", Pass::Final, None);
+            let hints = Hints::default();
+            let _ = engine.transcribe_segments(mark, &silence, "", Pass::Final, &hints);
         }
         log::info!("engine warmed up");
 
@@ -133,19 +148,19 @@ impl TranscriptionEngine {
 
     /// The transcript's known language: the decode hint, else the model's only
     /// one. `None` when it auto-detects among several.
-    pub fn output_language(&self, language: Option<&str>) -> Option<String> {
-        self.hint(language)
+    pub fn output_language(&self, hints: &Hints) -> Option<String> {
+        self.pinned_language(hints)
             .or_else(|| match self.languages.as_slice() {
                 [only] => Some(only.clone()),
                 _ => None,
             })
     }
 
-    /// What a decode in the saved `language` is pinned to; `None` auto-detects.
-    /// English-only models know nothing else, whatever the setting says.
-    fn hint(&self, language: Option<&str>) -> Option<String> {
+    /// The language a decode is pinned to; `None` auto-detects. English-only
+    /// models know nothing else, whatever the setting says.
+    fn pinned_language(&self, hints: &Hints) -> Option<String> {
         let wanted = if self.entry.multilingual {
-            crate::models::language::resolve(language)
+            crate::models::language::resolve(hints.language.as_deref())
         } else {
             Some("en")
         };
@@ -163,15 +178,19 @@ impl TranscriptionEngine {
         self.supports_streaming
     }
 
-    /// Begin the model's own streaming session in the saved `language`. Other
-    /// decodes wait until it ends.
-    pub fn stream(
-        &self,
-        mark: CancelMark,
-        language: Option<&str>,
-    ) -> Result<StreamSession<'_>, String> {
+    /// See [`Self::transcribe_segments`]; streams know no vocabulary.
+    pub fn supports_vocabulary(&self) -> bool {
+        self.supports_vocabulary
+    }
+
+    /// Begin the model's own streaming session. Other decodes wait until it
+    /// ends.
+    pub fn stream(&self, mark: CancelMark, hints: &Hints) -> Result<StreamSession<'_>, String> {
         // No prompt: streaming models carry their own context across feeds.
-        let options = self.run_options("", Pass::Final, language);
+        let options = RunOptions {
+            vocabulary: Vec::new(),
+            ..self.run_options("", Pass::Final, hints)
+        };
         // Default options keep each family's tuned commit strategy.
         self.supervisor
             .stream(mark, &options, &StreamOptions::default())
@@ -201,11 +220,12 @@ impl TranscriptionEngine {
         self.supervisor.cancel();
     }
 
-    fn run_options(&self, prompt: &str, pass: Pass, language: Option<&str>) -> RunOptions {
+    fn run_options(&self, prompt: &str, pass: Pass, hints: &Hints) -> RunOptions {
         // A non-whisper arch rejects this extension with INVALID_ARG.
         let family = self.entry.is_whisper().then(|| {
+            let prompt = whisper_prompt(&hints.vocabulary, prompt);
             RunExtension::Whisper(WhisperRunOptions {
-                initial_prompt: (!prompt.is_empty()).then(|| prompt.to_string()),
+                initial_prompt: (!prompt.is_empty()).then_some(prompt),
                 temperature: Some(TEMPERATURE),
                 temperature_inc: Some(match pass {
                     Pass::Provisional => TEMPERATURE_INC_OFF,
@@ -221,20 +241,26 @@ impl TranscriptionEngine {
         RunOptions {
             // Decides how finely the pipeline can trim.
             timestamps: self.timestamps,
-            language: self.hint(language),
+            language: self.pinned_language(hints),
+            // Whisper has it in its prompt and rejects both.
+            vocabulary: if self.supports_vocabulary && family.is_none() {
+                hints.vocabulary.clone()
+            } else {
+                Vec::new()
+            },
             family,
             ..Default::default()
         }
     }
 
-    /// Transcribe 16 kHz mono f32 samples in the saved `language`.
+    /// Transcribe 16 kHz mono f32 samples. `prompt` is the text before them.
     pub fn transcribe_segments(
         &self,
         mark: CancelMark,
         samples_16k: &[f32],
         prompt: &str,
         pass: Pass,
-        language: Option<&str>,
+        hints: &Hints,
     ) -> Result<Decoded, String> {
         // Decoders require at least a second of audio at 16 kHz.
         const MIN_SAMPLES: usize = 16_000;
@@ -250,7 +276,7 @@ impl TranscriptionEngine {
             samples_16k
         };
 
-        let options = self.run_options(prompt, pass, language);
+        let options = self.run_options(prompt, pass, hints);
         match self.supervisor.transcribe(mark, samples, &options) {
             Ok(Ran {
                 transcript,
@@ -266,6 +292,18 @@ impl TranscriptionEngine {
             }
         }
     }
+}
+
+/// The vocabulary, then the text before the audio. Whisper drops the start of a
+/// prompt that is too long, so the most used spellings come last.
+fn whisper_prompt(vocabulary: &[String], context: &str) -> String {
+    if vocabulary.is_empty() {
+        return context.to_string();
+    }
+    let terms: Vec<&str> = vocabulary.iter().rev().map(String::as_str).collect();
+    format!("{}. {context}", terms.join(", "))
+        .trim_end()
+        .to_string()
 }
 
 /// Keep `language` only if the model advertises it — an unadvertised code is
@@ -308,7 +346,7 @@ fn build_segments(transcript: &transcribe_cpp::Transcript) -> Vec<TimedSegment> 
             .map(|w| Word {
                 text: strip_hallucination_tokens(&w.text).trim().to_string(),
                 // Milliseconds here; the pipeline works in centiseconds.
-                end_cs: (w.t1_ms >= 0).then_some(w.t1_ms / 10),
+                start_cs: (w.t0_ms >= 0).then_some(w.t0_ms / 10),
             })
             .collect();
 
@@ -338,7 +376,7 @@ fn split_segment_text(text: &str) -> Vec<Word> {
         .split_whitespace()
         .map(|w| Word {
             text: w.to_string(),
-            end_cs: None,
+            start_cs: None,
         })
         .collect()
 }

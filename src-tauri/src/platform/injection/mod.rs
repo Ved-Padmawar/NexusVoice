@@ -12,6 +12,7 @@ pub mod linux;
 mod portal;
 #[cfg(target_os = "linux")]
 pub mod session;
+mod status;
 
 #[cfg(not(target_os = "linux"))]
 mod clipboard;
@@ -20,6 +21,7 @@ mod clipboard;
 pub use clipboard::type_text;
 #[cfg(target_os = "linux")]
 pub use linux::type_text;
+pub use status::InjectionStatus;
 
 #[cfg(any(target_os = "linux", test))]
 mod dotool;

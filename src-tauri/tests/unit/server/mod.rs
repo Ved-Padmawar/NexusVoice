@@ -15,7 +15,11 @@ fn connected() -> (Server, async_mpsc::UnboundedReceiver<Frame>) {
 #[test]
 fn a_dictation_is_sent_whole_and_answered_or_reported_lost() {
     let (server, mut sent) = connected();
-    let mut dictation = server.start(Some("en"), true).unwrap();
+    let hints = Hints {
+        language: Some("en".into()),
+        vocabulary: vec!["Zoom".into()],
+    };
+    let mut dictation = server.start(&hints, true).unwrap();
     // Two and a half 20 ms frames: the tail must go out too.
     dictation.push(&[0.1; 800]).unwrap();
     let id = server.next_id.load(Ordering::Relaxed) - 1;
@@ -40,13 +44,14 @@ fn a_dictation_is_sent_whole_and_answered_or_reported_lost() {
         complete: true,
         heard_speech: false,
         language: Some("en".into()),
+        hinted: true,
     };
     server.answer(id, Ok(outcome.clone()));
     assert_eq!(dictation.finish(|| false), Ok(outcome));
 
     let start = ClientMessage::Start {
         id,
-        language: Some("en".into()),
+        hints,
         live: true,
     };
     assert_eq!(sent.try_recv().unwrap(), frame_of(&start));
@@ -63,7 +68,7 @@ fn a_dictation_is_sent_whole_and_answered_or_reported_lost() {
     );
     assert!(sent.try_recv().is_err(), "an answered dictation is over");
 
-    let dictation = server.start(None, true).unwrap();
+    let dictation = server.start(&Hints::default(), true).unwrap();
     *lock_recovering(&server.connection) = None;
     assert_eq!(dictation.finish(|| false), Err(LOST.to_string()));
 }

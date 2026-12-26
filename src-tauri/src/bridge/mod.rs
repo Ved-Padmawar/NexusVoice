@@ -2,4 +2,3 @@
 //! webview only through these.
 
 pub mod commands;
-pub mod events;

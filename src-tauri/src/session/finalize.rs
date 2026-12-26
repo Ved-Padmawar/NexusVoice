@@ -4,26 +4,30 @@
 //! Runs as a background task the webviews have no part in, so reloading or
 //! closing a window cannot drop a dictation.
 
+use std::time::Duration;
+
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-use crate::bridge::events::{TranscriptionComplete, TranscriptionError, TranscriptionWarning};
 use crate::data::dto::transcript::CreateTranscript;
 use crate::data::repositories::transcript::TranscriptRepository;
 use crate::data::Database;
 use crate::models::cache::{EngineCache, EngineLease, SharedEngine};
 use crate::models::catalog::ModelEntry;
-use crate::models::decode::{
-    contains_speech, finish, LocalAgreementSession, Outcome, Streamed, AUDIO_FAILED,
-};
+use crate::models::decode::{contains_speech, finish, Live, Outcome, AUDIO_FAILED};
 use crate::models::preprocess::to_16k;
-use crate::models::transcript::strip_leading_dashes;
+use crate::models::Hints;
 use crate::platform::focus::{foreground_app, FocusTarget};
 use crate::server::dictation::Answer;
 use crate::server::Server;
 use crate::settings::Settings;
+use crate::text::cleanup::{plain, Cleanup, Spoken};
 use crate::text::dictionary::Dictionary;
-use crate::text::remove_fillers;
+
+use super::events::{TranscriptionComplete, TranscriptionError, TranscriptionWarning};
+
+/// How long the user's text waits for the cleanup model.
+const CLEANUP_PATIENCE: Duration = Duration::from_secs(2);
 
 /// What the microphone heard.
 #[derive(Clone)]
@@ -39,10 +43,7 @@ pub enum Source {
         engine: SharedEngine,
         /// Holds the model until the decode is done.
         lease: EngineLease,
-        /// Local-agreement state; `None` decodes the whole buffer in one pass.
-        session: Option<Box<LocalAgreementSession>>,
-        /// Transcript from the native stream; `None` decodes from `session`.
-        streamed: Option<Streamed>,
+        live: Live,
     },
     Server {
         /// `None` sends the whole recording again.
@@ -54,8 +55,7 @@ pub enum Source {
 /// Everything finalize needs, taken from the recorder when capture stops.
 pub struct Recording {
     pub source: Source,
-    /// The saved language when the recording started.
-    pub language: Option<String>,
+    pub hints: Hints,
     pub audio: Audio,
     /// App that had focus when recording started: shapes the formatter's output.
     pub focus: Option<FocusTarget>,
@@ -64,7 +64,7 @@ pub struct Recording {
 pub async fn run(app: &AppHandle, recording: Recording) {
     let Recording {
         source,
-        language,
+        hints,
         audio,
         focus,
     } = recording;
@@ -76,31 +76,14 @@ pub async fn run(app: &AppHandle, recording: Recording) {
         .enabled
         .then(|| audio.clone());
     let duration_seconds = audio.duration_seconds;
-    let (model, decoded) = match source {
-        Source::Local {
-            engine,
-            lease,
-            session,
-            streamed,
-        } => {
-            let model = engine.entry.id.clone();
-            let decoded = decode(engine, session.map(|s| *s), streamed, audio, language).await;
-            // A long dictation is use too: the idle clock starts when it ends.
-            app.state::<EngineCache>().touch();
-            drop(lease);
-            (model, decoded)
-        }
-        Source::Server { answer, model } => (
-            model.id.clone(),
-            decode_on_server(app, answer, audio, language).await,
-        ),
-    };
+    let (model, decoded) = transcribe(app, source, audio, hints.clone()).await;
 
     let Outcome {
         text,
         complete,
         heard_speech,
-        language: spoken,
+        language,
+        hinted,
     } = match decoded {
         Ok(outcome) => outcome,
         Err(message) => {
@@ -110,7 +93,7 @@ pub async fn run(app: &AppHandle, recording: Recording) {
             return;
         }
     };
-    let text = clean_up(&text, spoken.as_deref());
+    let text = clean_up(app, text, language, model, hints.vocabulary).await;
     if !complete && !text.is_empty() {
         let _ = TranscriptionWarning(
             "Part of your dictation could not be transcribed, so the end may be missing."
@@ -142,13 +125,21 @@ pub async fn run(app: &AppHandle, recording: Recording) {
     let text = format(app, text, focus.as_ref()).await;
     let pool = app.state::<Database>().pool().await;
     let text = match &pool {
-        Ok(pool) => app.state::<Dictionary>().correct(pool, &text).await,
+        Ok(pool) => app.state::<Dictionary>().correct(pool, &text, hinted).await,
         Err(_) => text,
     };
 
     // Where the text lands is whatever has focus now, not where recording began.
     let landed = foreground_app().or(focus);
-    let saved_id = save(app, pool.ok(), &text, duration_seconds, landed, Some(model)).await;
+    let saved_id = save(
+        app,
+        pool.ok(),
+        &text,
+        duration_seconds,
+        landed,
+        Some(model.id.clone()),
+    )
+    .await;
     let saved = saved_id.is_some();
     let paste_error = crate::platform::injection::type_text(app, &text)
         .await
@@ -166,6 +157,31 @@ pub async fn run(app: &AppHandle, recording: Recording) {
                 log::warn!("could not keep the audio of entry {id}: {e}");
             }
         });
+    }
+}
+
+async fn transcribe(
+    app: &AppHandle,
+    source: Source,
+    audio: Audio,
+    hints: Hints,
+) -> (&'static ModelEntry, Result<Outcome, &'static str>) {
+    match source {
+        Source::Local {
+            engine,
+            lease,
+            live,
+        } => {
+            let model = engine.entry;
+            let decoded = decode(engine, live, audio, hints).await;
+            // A long dictation is use too: the idle clock starts when it ends.
+            app.state::<EngineCache>().touch();
+            drop(lease);
+            (model, decoded)
+        }
+        Source::Server { answer, model } => {
+            (model, decode_on_server(app, answer, audio, hints).await)
+        }
     }
 }
 
@@ -216,20 +232,12 @@ const SERVER_FAILED: &str = "Your server couldn't transcribe that. Please try ag
 /// only costs this recording.
 async fn decode(
     engine: SharedEngine,
-    session: Option<LocalAgreementSession>,
-    streamed: Option<Streamed>,
+    live: Live,
     audio: Audio,
-    language: Option<String>,
+    hints: Hints,
 ) -> Result<Outcome, &'static str> {
     tauri::async_runtime::spawn_blocking(move || {
-        finish(
-            &engine,
-            session,
-            streamed,
-            &audio.samples,
-            audio.sample_rate,
-            language.as_deref(),
-        )
+        finish(&engine, live, &audio.samples, audio.sample_rate, &hints)
     })
     .await
     .unwrap_or_else(|e| {
@@ -244,7 +252,7 @@ async fn decode_on_server(
     app: &AppHandle,
     answer: Option<Answer>,
     audio: Audio,
-    language: Option<String>,
+    hints: Hints,
 ) -> Result<Outcome, &'static str> {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -259,7 +267,7 @@ async fn decode_on_server(
             AUDIO_FAILED
         })?;
         app.state::<Server>()
-            .transcribe(&pcm, language.as_deref(), || false)
+            .transcribe(&pcm, &hints, || false)
             .map_err(|e| {
                 log::error!("the server failed again: {e}");
                 SERVER_FAILED
@@ -272,9 +280,37 @@ async fn decode_on_server(
     })
 }
 
-/// Whisper emits "- " at the start of short utterances.
-fn clean_up(text: &str, language: Option<&str>) -> String {
-    remove_fillers(strip_leading_dashes(text), language)
+async fn clean_up(
+    app: &AppHandle,
+    text: String,
+    language: Option<String>,
+    model: &'static ModelEntry,
+    vocabulary: Vec<String>,
+) -> String {
+    let worker = app.clone();
+    let instead = plain(&text, language.as_deref());
+    let cleaning = tauri::async_runtime::spawn_blocking(move || {
+        let spoken = Spoken {
+            text: &text,
+            language: language.as_deref(),
+            family: &model.family,
+            vocabulary: &vocabulary,
+        };
+        let settings = worker.state::<Settings>();
+        let cleanup = worker.state::<Cleanup>();
+        cleanup.clean(&settings, &spoken)
+    });
+    match tokio::time::timeout(CLEANUP_PATIENCE, cleaning).await {
+        Ok(Ok(cleaned)) => cleaned,
+        Ok(Err(e)) => {
+            log::error!("cleanup task died: {e}");
+            instead
+        }
+        Err(_) => {
+            log::warn!("speech not cleaned up in time");
+            instead
+        }
+    }
 }
 
 /// Optional LLM formatting. Any failure falls back to the raw transcript, so a

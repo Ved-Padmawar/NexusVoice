@@ -14,7 +14,7 @@ export function CopyButton({ text, label = 'Copy', className }: { text: string; 
       onClick={handleCopy}
       className={cn('copy-btn grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg', className)}
     >
-      <CopyIcon size={15} className="c-idle" />
+      <CopyIcon size={15} weight="bold" className="c-idle" />
       <CheckIcon size={15} weight="bold" className="c-done" />
     </button>
   )

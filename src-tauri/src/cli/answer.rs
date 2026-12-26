@@ -14,8 +14,7 @@ use crate::bridge::commands::{self, error::ApiError};
 use crate::host::{Host, HostStatus};
 use crate::mirror;
 use crate::models::catalog::{self, ModelEntry};
-use crate::models::library::{Download, DownloadStatus, ModelLibrary};
-use crate::server::protocol::ServerState;
+use crate::models::library::{Download, DownloadStatus, LibraryState, ModelLibrary};
 use crate::server::{Link, Server};
 use crate::settings::Settings;
 
@@ -258,7 +257,7 @@ async fn use_model<S: AsyncRead + AsyncWrite>(
     Ok(())
 }
 
-fn has(state: &ServerState, entry: &ModelEntry) -> bool {
+fn has(state: &LibraryState, entry: &ModelEntry) -> bool {
     state.models.iter().any(|model| model.variant == entry.id)
 }
 
@@ -274,7 +273,7 @@ fn find_model(name: &str) -> Result<&'static ModelEntry, String> {
 
 /// The models of the computer that transcribes, once a server has answered or
 /// this PC's disk was looked at again.
-async fn models(app: &AppHandle) -> Result<ServerState, String> {
+async fn models(app: &AppHandle) -> Result<LibraryState, String> {
     if let Some(id) = app.state::<Settings>().server_id() {
         let mut changes = mirror::revisions();
         let answered = async {
@@ -287,14 +286,14 @@ async fn models(app: &AppHandle) -> Result<ServerState, String> {
     models_now(app)
 }
 
-fn models_now(app: &AppHandle) -> Result<ServerState, String> {
+fn models_now(app: &AppHandle) -> Result<LibraryState, String> {
     let settings = app.state::<Settings>();
     if !settings.uses_server() {
         return Ok(app.state::<ModelLibrary>().state(&settings));
     }
     let server = app.state::<Server>().status();
     match server.link {
-        Link::Online => Ok(ServerState {
+        Link::Online => Ok(LibraryState {
             selected: server.selected,
             models: server.models,
             downloads: server.downloads,
@@ -304,7 +303,7 @@ fn models_now(app: &AppHandle) -> Result<ServerState, String> {
     }
 }
 
-fn model_list(state: &ServerState) -> String {
+fn model_list(state: &LibraryState) -> String {
     let width = |of: fn(&ModelEntry) -> &str| {
         let widths = catalog::all().iter().map(|entry| of(entry).chars().count());
         widths.max().unwrap_or_default()

@@ -57,7 +57,7 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
           downloaded += progress.data.chunkLength
           if (total === 0) return
           // Chunks far outnumber percent steps, and each `set` rewrites persisted state.
-          const pct = Math.round((downloaded / total) * 100)
+          const pct = Math.floor((downloaded / total) * 100)
           if (pct !== get().updateProgress) set({ updateProgress: pct })
         } else if (progress.event === 'Finished') {
           set({ updateProgress: 100 })

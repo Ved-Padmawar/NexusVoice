@@ -19,8 +19,8 @@ impl Transcriber for Stub {
         self.0.subscribe()
     }
 
-    fn snapshot(&self) -> ServerState {
-        ServerState {
+    fn snapshot(&self) -> LibraryState {
+        LibraryState {
             selected: None,
             models: Vec::new(),
             downloads: Vec::new(),
@@ -36,13 +36,15 @@ impl Transcriber for Stub {
     async fn transcribe(
         &self,
         audio: Arc<Audio>,
-        _: Option<String>,
+        _: Hints,
         mut on_partial: impl FnMut(String, String) + Send + 'static,
     ) -> Option<Result<Outcome, String>> {
         for (settled, open) in [("One", "to"), ("One two", ""), ("Won", "")] {
             on_partial(settled.into(), open.into());
         }
-        let _ = tokio::task::spawn_blocking(move || audio.next(0, |_| false, || false)).await;
+        while audio.since_end().is_zero() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         Some(Err("failed".to_string()))
     }
 }

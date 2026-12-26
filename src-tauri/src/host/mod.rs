@@ -8,7 +8,6 @@ use std::convert::Infallible;
 use std::fmt::Write as _;
 use std::future::{Future, IntoFuture};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,16 +20,16 @@ use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::jobs::Jobs;
 use crate::mirror::{self, Patch, Slice, Store};
 use crate::models::cache::EngineCache;
 use crate::models::catalog;
 use crate::models::decode::Outcome;
-use crate::models::library::ModelLibrary;
-use crate::server::protocol::{ModelAction, ServerState};
-use crate::session::Recorder;
+use crate::models::library::{LibraryState, ModelLibrary};
+use crate::models::Hints;
+use crate::server::protocol::ModelAction;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
+use crate::turns::Turns;
 
 use dictation::Audio;
 
@@ -77,10 +76,6 @@ struct Serving {
 pub struct Host {
     status: Store<HostStatus>,
     serving: Mutex<Option<Serving>>,
-    /// Dictations from other devices take turns on the engine.
-    turn: tokio::sync::Mutex<()>,
-    /// Counts the recordings made on this PC, which go first.
-    recordings: AtomicU64,
     /// What other devices do, for a terminal that watches.
     activity: broadcast::Sender<String>,
 }
@@ -90,8 +85,6 @@ impl Host {
         Self {
             status: Store::new(HostStatus::Off),
             serving: Mutex::default(),
-            turn: tokio::sync::Mutex::default(),
-            recordings: AtomicU64::new(0),
             activity: broadcast::Sender::new(ACTIVITY_KEPT),
         }
     }
@@ -179,17 +172,6 @@ impl Host {
             tokio::time::sleep(ADDRESS_POLL).await;
         }
     }
-
-    /// A recording started on this PC: dictations from other devices let go of
-    /// the engine, and are decoded once it is done.
-    pub fn yield_to_dictation(&self) {
-        self.recordings.fetch_add(1, Ordering::SeqCst);
-    }
-
-    /// Whether a dictation from another device is being decoded.
-    pub fn transcribing(&self) -> bool {
-        self.turn.try_lock().is_err()
-    }
 }
 
 /// The saved API key, or a new one; `None` if devices need none. Off the async
@@ -230,7 +212,7 @@ trait Transcriber: Clone + Send + Sync + 'static {
     /// Wakes whenever `snapshot` may have changed.
     fn changes(&self) -> watch::Receiver<u64>;
 
-    fn snapshot(&self) -> ServerState;
+    fn snapshot(&self) -> LibraryState;
 
     /// Tell the user what a device did.
     fn report(&self, event: String);
@@ -242,7 +224,7 @@ trait Transcriber: Clone + Send + Sync + 'static {
     fn transcribe(
         &self,
         audio: Arc<Audio>,
-        language: Option<String>,
+        hints: Hints,
         on_partial: impl FnMut(String, String) + Send + 'static,
     ) -> impl Future<Output = Option<Result<Outcome, String>>> + Send;
 }
@@ -252,7 +234,7 @@ impl Transcriber for AppHandle {
         mirror::revisions()
     }
 
-    fn snapshot(&self) -> ServerState {
+    fn snapshot(&self) -> LibraryState {
         self.state::<ModelLibrary>()
             .state(&self.state::<Settings>())
     }
@@ -292,22 +274,18 @@ impl Transcriber for AppHandle {
     async fn transcribe(
         &self,
         audio: Arc<Audio>,
-        language: Option<String>,
+        hints: Hints,
         on_partial: impl FnMut(String, String) + Send + 'static,
     ) -> Option<Result<Outcome, String>> {
-        let host = self.state::<Host>();
         let cache = self.state::<EngineCache>();
         let settings = self.state::<Settings>();
-        let _turn = host.turn.lock().await;
-        self.state::<Jobs>().yield_to_dictation();
+        let turns = self.state::<Turns>();
+        let turn = turns.serve().await;
         // Keeps the model, whatever is picked meanwhile.
         let lease = cache.lease(&settings);
         let on_partial = Arc::new(Mutex::new(on_partial));
         let answer = loop {
-            // Counted before the check, so a recording that starts after it
-            // still takes the engine.
-            let recordings = host.recordings.load(Ordering::SeqCst);
-            self.state::<Recorder>().until_idle().await;
+            let go = turn.go().await;
             if audio.cancelled() {
                 break None;
             }
@@ -315,18 +293,14 @@ impl Transcriber for AppHandle {
                 Ok(engine) => engine,
                 Err(message) => break Some(Err(message)),
             };
-            let (worker, heard, language) = (self.clone(), Arc::clone(&audio), language.clone());
+            let (heard, hints, going) = (Arc::clone(&audio), hints.clone(), go.clone());
             let on_partial = Arc::clone(&on_partial);
             let decoded = tauri::async_runtime::spawn_blocking(move || {
-                let give_way = || {
-                    heard.cancelled()
-                        || worker.state::<Host>().recordings.load(Ordering::SeqCst) != recordings
-                };
                 dictation::decode(
                     &engine,
                     &heard,
-                    language.as_deref(),
-                    &give_way,
+                    &hints,
+                    &|| going.interrupted(),
                     &mut *lock_recovering(&on_partial),
                 )
             })
@@ -334,12 +308,13 @@ impl Transcriber for AppHandle {
             if audio.cancelled() {
                 break None;
             }
-            let interrupted = host.recordings.load(Ordering::SeqCst) != recordings;
             match decoded {
-                Ok(Some(Ok(outcome))) if outcome.complete || !interrupted => {
+                Ok(Some(Ok(outcome))) if outcome.complete || !go.interrupted() => {
                     break Some(Ok(outcome));
                 }
-                Ok(Some(Err(message))) if !interrupted => break Some(Err(message.to_string())),
+                Ok(Some(Err(message))) if !go.interrupted() => {
+                    break Some(Err(message.to_string()));
+                }
                 Ok(_) => log::info!("a recording on this PC goes first; decoding again after it"),
                 Err(e) => {
                     log::error!("dictation task died: {e}");

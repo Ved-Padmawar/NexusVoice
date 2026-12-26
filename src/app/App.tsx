@@ -16,7 +16,7 @@ import { Dashboard } from '../features/history/Dashboard'
 import { SettingsPage as Settings, DictionaryPage as Dictionary, preloadRoute } from './routeModules'
 import { showMainWindow } from './showMainWindow'
 import { setWindowVisible } from '../shared/frameClock'
-import { setWindowShown } from './mirror'
+import { setWindowShown } from '../shared/mirror'
 
 /** Hidden to the tray, the window stops its animations and its History reads. */
 function setShown(shown: boolean) {

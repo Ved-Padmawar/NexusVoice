@@ -6,6 +6,8 @@ import { Popover } from './Popover'
 export type SelectOption<T extends string> = {
   value: T
   label: string
+  /** Beside the label in the list, and in the trigger once picked. */
+  icon?: ReactNode
   /** A rule under this option (e.g. after "Default" or "Auto-detect"). */
   dividerAfter?: boolean
 }
@@ -15,7 +17,7 @@ type Props<T extends string> = {
   options: readonly SelectOption<T>[]
   onChange: (value: T) => void
   'aria-label': string
-  /** Leading icon inside the trigger. */
+  /** The trigger's icon, in place of the picked option's own. */
   icon?: ReactNode
   placeholder?: string
   /** `md`: a full field. `sm`: nested inside a chip. */
@@ -30,7 +32,7 @@ type Props<T extends string> = {
 /** A listbox in a popover. Arrow keys move, Enter picks, typing searches when
  *  the list is long enough to need it. */
 export function Select<T extends string>({
-  value, options, onChange, 'aria-label': label, icon, placeholder = 'Select…', size = 'md', disabled,
+  value, options, onChange, 'aria-label': label, icon: ownIcon, placeholder = 'Select…', size = 'md', disabled,
   searchAfter = 12, searchPlaceholder = 'Search', className,
 }: Props<T>) {
   const listId = useId()
@@ -47,6 +49,7 @@ export function Select<T extends string>({
     return q ? options.filter((o) => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q)) : options
   }, [options, query])
   const current = options.find((o) => o.value === value)
+  const icon = ownIcon ?? current?.icon
 
   const openList = () => {
     setQuery('')
@@ -96,7 +99,6 @@ export function Select<T extends string>({
           'relative flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-fg ring-1 ring-line ring-inset transition-shadow hover:ring-muted disabled:cursor-not-allowed disabled:opacity-50',
           size === 'md' ? 'h-9 rounded-lg bg-field pr-3 pl-3 text-sm' : 'h-6 rounded-md bg-field pr-2 pl-2.5 text-xs font-medium',
           icon && size === 'md' && 'pl-9',
-          open && 'ring-accent hover:ring-accent',
           className,
         )}
       >
@@ -105,14 +107,14 @@ export function Select<T extends string>({
         <CaretDownIcon
           size={size === 'md' ? 12 : 11}
           weight="bold"
-          className={cn('shrink-0 text-muted transition-transform duration-200 ease-out-quint', open && 'rotate-180')}
+          className={cn('shrink-0 text-fg-2 transition-transform duration-200 ease-out-quint', open && 'rotate-180')}
         />
       </button>
 
       <Popover open={open} onOpenChange={setOpen} anchorRef={triggerRef} anchorMinWidth={size === 'md'} offset={4} className={cn(size === 'sm' ? 'min-w-32' : 'max-w-[min(280px,calc(100vw-16px))]')}>
         {searchable && (
           <div className="relative border-b border-line-soft p-2">
-            <MagnifyingGlassIcon size={14} className="pointer-events-none absolute top-1/2 left-4.5 -translate-y-1/2 text-muted" />
+            <MagnifyingGlassIcon size={14} weight="bold" className="pointer-events-none absolute top-1/2 left-4.5 -translate-y-1/2 text-fg-2" />
             <input
               ref={searchRef}
               type="search"
@@ -153,6 +155,7 @@ export function Select<T extends string>({
                     selected && 'font-semibold text-accent-ink',
                   )}
                 >
+                  {o.icon && <span className={cn('flex shrink-0', !selected && 'text-muted')}>{o.icon}</span>}
                   <span className="min-w-0 flex-1 truncate">{o.label}</span>
                   {selected && <CheckIcon size={13} className="shrink-0" weight="bold" />}
                 </div>

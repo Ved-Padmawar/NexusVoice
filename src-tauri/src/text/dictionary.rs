@@ -3,16 +3,20 @@
 
 use std::collections::HashMap;
 
+use serde::Serialize;
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
-use crate::bridge::commands::dto::DictionaryResponse;
 use crate::data::dto::dictionary::CreateDictionaryEntry;
 use crate::data::repositories::dictionary::DictionaryRepository;
 use crate::data::rows::dictionary::DictionaryEntry;
 use crate::mirror::{Committed, Patch, Slice, Store};
-use crate::text::dictionary_engine::{match_key, MAX_SPAN};
+use crate::text::dictionary_engine::{is_stopword, match_key, MAX_SPAN};
 use crate::text::DictionaryCorrectionEngine;
+
+/// The most spellings a model is told to expect. Each one costs it time, and
+/// room for the text it was already given.
+const MAX_VOCABULARY: usize = 100;
 
 /// Why an entry was not saved. The messages are for the user.
 #[derive(Debug)]
@@ -48,6 +52,28 @@ fn validate(term: &str, replacement: &str) -> Result<(String, String), Dictionar
         )));
     }
     Ok((term.to_string(), replacement.to_string()))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DictionaryResponse {
+    pub id: i64,
+    pub term: String,
+    pub replacement: String,
+    pub hits: i64,
+    pub created_at: String,
+}
+
+impl From<DictionaryEntry> for DictionaryResponse {
+    fn from(value: DictionaryEntry) -> Self {
+        Self {
+            id: value.id,
+            term: value.term,
+            replacement: value.replacement,
+            hits: value.hits,
+            created_at: value.created_at.to_string(),
+        }
+    }
 }
 
 /// Keyed by term, which the matcher reports its hits by.
@@ -132,12 +158,36 @@ impl Dictionary {
             .set(|entries| entries.0.retain(|_, e| e.id != id)))
     }
 
-    /// Apply every correction to `text`, counting a hit for each term used.
-    pub async fn correct(&self, pool: &SqlitePool, text: &str) -> String {
+    /// The spellings a model should expect to hear, most used first. Not whole
+    /// phrases, nor everyday words it knows.
+    pub fn vocabulary(&self) -> Vec<String> {
+        let mut entries: Vec<DictionaryEntry> = self
+            .entries
+            .read(|entries| entries.0.values().cloned().collect());
+        entries.sort_unstable_by(|a, b| b.hits.cmp(&a.hits).then(a.id.cmp(&b.id)));
+        let mut vocabulary = Vec::new();
+        for DictionaryEntry { replacement, .. } in entries {
+            let words = replacement.split_whitespace();
+            if words.clone().count() <= MAX_SPAN
+                && words.clone().any(|word| !is_stopword(&word.to_lowercase()))
+                && !vocabulary.contains(&replacement)
+            {
+                vocabulary.push(replacement);
+            }
+        }
+        vocabulary.truncate(MAX_VOCABULARY);
+        vocabulary
+    }
+
+    /// Apply every correction to `text`, counting a hit for each term used. A
+    /// `hinted` text comes from a model that knew the vocabulary, so a word
+    /// that only resembles a term is another word.
+    pub async fn correct(&self, pool: &SqlitePool, text: &str, hinted: bool) -> String {
         let entries = self
             .entries
             .read(|entries| entries.0.values().cloned().collect());
-        let (corrected, matched) = DictionaryCorrectionEngine::new(entries).apply_to_text(text);
+        let (corrected, matched) =
+            DictionaryCorrectionEngine::new(entries, hinted).apply_to_text(text);
         if matched.is_empty() {
             return corrected;
         }

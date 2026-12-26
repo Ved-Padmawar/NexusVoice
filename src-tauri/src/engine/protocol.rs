@@ -85,6 +85,7 @@ pub struct LoadedInfo {
     /// Whether that device is a GPU (a crash there may be the GPU's fault).
     pub on_gpu: bool,
     pub capabilities: Capabilities,
+    pub supports_vocabulary: bool,
 }
 
 /// Encode one frame. Refuses a section the reader would refuse, so an

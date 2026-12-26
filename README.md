@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.25.2-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.26.0-violet?style=flat-square)
 
 </div>
 
@@ -49,6 +49,7 @@ NexusVoice is a push-to-talk voice transcription tool that lives in your system 
 - **First-run model picker** — choose your model on first launch with a hardware-aware recommendation, then download on demand
 - **Personal dictionary** — map spoken words to their correct form (e.g. "gonna" → "going to"), including names speech-to-text splits into several words ("next js" → "Next.js")
 - **Filler words removed** — "uh", "umm" and "hmm" are dropped from every transcript, plus "um", "er" and "ah" in English, with or without smart formatting
+- **Speech cleanup (optional)** — a small model on your PC (27 MB, downloaded when you turn it on) also takes out repeated words, false starts and corrections like "at two, no, three". English only, off by default (Settings → General)
 - **Paste shortcut that fits the app (Windows)** — pastes with Ctrl+Shift+V in terminals and Ctrl+V everywhere else; or choose Ctrl+V, Ctrl+Shift+V, Shift+Insert or copy only (Settings → General)
 - **Your clipboard kept (Windows)** — whatever you had copied is put back after the paste, and the transcript stays out of clipboard history
 - **Unload when idle (optional)** — free the model's memory after 2, 5, 10, 15 or 60 minutes without dictation (Settings → General); the next dictation reloads it
@@ -71,11 +72,12 @@ Hotkey held      →  cpal captures mic audio from your selected input device
                     first words aren't clipped)
 While speaking   →  audio is transcribed continuously in the background; text
                     only becomes final once two consecutive passes agree on it
-                 →  silent lead-in is trimmed and the audio is denoised and
+                 →  silent lead-in is trimmed and the audio is
                     level-normalised before it reaches the model
 Hotkey released  →  a brief post-roll captures trailing speech, then only the
                     undecoded tail is transcribed
-                 →  filler words removed
+                 →  filler words removed; with speech cleanup on, false starts
+                    and corrections too
                  →  (optional) transcript reformatted by your chosen LLM
                  →  dictionary corrections applied
                  →  text written to clipboard + pasted with the shortcut that
@@ -83,7 +85,7 @@ Hotkey released  →  a brief post-roll captures trailing speech, then only the
                     once the app has read it
 ```
 
-Transcription runs while you speak rather than waiting until you finish, so releasing the hotkey only leaves the last few seconds to process — the longer you talk, the bigger the saving. Each pass re-reads the recent audio in full sentence context, and a word is only committed once two consecutive passes agree on it, so accuracy matches decoding everything at the end. Committed text is never revised, so what you see never rewrites itself.
+Transcription runs while you speak rather than waiting until you finish, so releasing the hotkey only leaves the last few seconds to process — the longer you talk, the bigger the saving. Each pass re-reads the recent audio in full sentence context, and a word is only committed once two consecutive passes agree on it, so accuracy matches decoding everything at the end. A later pass can still correct a word it guessed at the very end of the audio.
 
 The engine pre-loads at launch so the first transcription is instant. If it isn't ready yet, or the clip is very short, the whole recording is simply decoded in one pass on release.
 

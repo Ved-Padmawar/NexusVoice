@@ -1,8 +1,8 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
-import { useSlice } from '../../app/mirror'
-import { useChoice } from '../../app/useChoice'
+import { useSlice } from '../../shared/mirror'
+import { useChoice } from '../../shared/useChoice'
 import type { Committed, PillTheme } from '../../shared/bindings'
 import { mirror, pillAt, settingsAt, type Send } from '../utils'
 

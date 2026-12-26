@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { HardDrivesIcon } from '@phosphor-icons/react'
-import { useSlice } from '../../app/mirror'
+import { useSlice } from '../../shared/mirror'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { Segmented } from '../../shared/ui/Segmented'
 import { cn } from '../../shared/utils'
@@ -28,7 +28,7 @@ function ServerSettings({ onClose }: { onClose: () => void }) {
     <>
       <div className="flex items-center gap-3 px-6 pt-5 pb-4">
         <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-accent-soft text-accent-ink">
-          <HardDrivesIcon size={17} weight="duotone" />
+          <HardDrivesIcon size={17} weight="bold" />
         </span>
         <h2 id="server-title" className="flex-1 text-xl font-bold tracking-tight text-fg">Server settings</h2>
         <ModalClose onClick={onClose} />

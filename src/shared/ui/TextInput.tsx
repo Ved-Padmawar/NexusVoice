@@ -13,7 +13,7 @@ type Props = ComponentProps<'input'> & {
 export function TextInput({ icon, trailing, wrapperClassName, className, ...props }: Props) {
   return (
     <span className={cn('relative flex items-center', wrapperClassName)}>
-      {icon && <span className="pointer-events-none absolute left-3 flex text-sm text-muted">{icon}</span>}
+      {icon && <span className="pointer-events-none absolute left-3 flex text-sm text-fg-2">{icon}</span>}
       <input
         className={cn(
           'h-9 w-full rounded-lg bg-field px-3 text-sm text-fg ring-1 ring-line ring-inset outline-none transition-shadow placeholder:text-muted hover:ring-muted focus:ring-accent disabled:cursor-not-allowed disabled:opacity-50',

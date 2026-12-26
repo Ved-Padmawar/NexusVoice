@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowsClockwiseIcon, BroadcastIcon, EyeIcon, EyeSlashIcon, KeyIcon, LinkIcon, ShieldCheckIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { useSlice } from '../../app/mirror'
-import { useChoice } from '../../app/useChoice'
+import { useSlice } from '../../shared/mirror'
+import { useChoice } from '../../shared/useChoice'
 import { commands } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import { Button } from '../../shared/ui/Button'
@@ -37,18 +37,18 @@ export function SharePanel({ onClose }: { onClose: () => void }) {
         <p className="text-sm text-pretty text-fg-2">Let your other devices on this network transcribe here, with this PC’s model and graphics card.</p>
         <div className="divide-y divide-line-soft">
           <Line
-            icon={<BroadcastIcon size={18} weight="duotone" />}
+            icon={<BroadcastIcon size={18} weight="bold" />}
             title="Share this PC"
             note={note}
             noteClass={enabled && host.kind === 'failed' ? 'text-danger' : undefined}
           >
             <Switch checked={enabled} onChange={sharing.choose} aria-label="Share this PC" />
           </Line>
-          <Line icon={<LinkIcon size={18} weight="duotone" />} title="Address" off={!access} note={access?.address ?? 'Shown while sharing is on'}>
+          <Line icon={<LinkIcon size={18} weight="bold" />} title="Address" off={!access} note={access?.address ?? 'Shown while sharing is on'}>
             <CopyButton text={access?.address ?? ''} label="Copy address" />
           </Line>
           <Line
-            icon={<ShieldCheckIcon size={18} weight="duotone" />}
+            icon={<ShieldCheckIcon size={18} weight="bold" />}
             title="Require an API key"
             off={!enabled}
             note={requireKey ? 'Only devices with the key can connect' : 'Off: anyone who has the address can connect'}
@@ -81,12 +81,12 @@ function KeyLine({ apiKey }: { apiKey: string | null }) {
   else if (shown && apiKey) note = apiKey
 
   return (
-    <Line icon={<KeyIcon size={18} weight="duotone" />} title="API key" off={!apiKey} note={note} noteClass="text-clip">
+    <Line icon={<KeyIcon size={18} weight="bold" />} title="API key" off={!apiKey} note={note} noteClass="text-clip">
       {renewing ? (
         <Button variant="danger" size="sm" autoFocus className="bg-danger-soft" onBlur={() => setRenewing(false)} onClick={renew}>New key</Button>
       ) : (
         <span className="flex">
-          <Button variant="ghost" size="icon-sm" aria-label="Make a new key" className="text-muted" onClick={() => setRenewing(true)}><ArrowsClockwiseIcon size={15} /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Make a new key" className="text-muted" onClick={() => setRenewing(true)}><ArrowsClockwiseIcon size={15} weight="bold" /></Button>
           <Button variant="ghost" size="icon-sm" aria-label={shown ? 'Hide API key' : 'Show API key'} className="text-muted" onClick={() => setShown(s => !s)}><Eye size={15} /></Button>
           <CopyButton text={apiKey ?? ''} label="Copy API key" />
         </span>

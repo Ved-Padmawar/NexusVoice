@@ -1,7 +1,13 @@
 import { memo, useEffect, useState, type CSSProperties } from 'react'
+import { SETTINGS_TABS } from '../../app/routes'
+import { useOpenSettings } from '../../app/useOpenSettings'
 import { cn, fmtTime, plural } from '../../shared/utils'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
 import { SectionState } from '../../shared/ui/SectionState'
+import { VendorMark } from '../../shared/ui/VendorMark'
+import { vendorForFamily } from '../../shared/vendors'
+import { useCatalog, useModelInUse, useModelInUseName } from '../models/queries'
+import { useComputerName, useOnServer } from '../server/queries'
 import { useDailyWords, useStats, WAVE_DAYS } from './queries'
 
 const TYPING_WPM = 40
@@ -48,6 +54,32 @@ const DayWave = memo(function DayWave() {
   )
 })
 
+/** The model the next dictation uses, and the way to change it. Left out of a
+ *  narrow window, where the card has no room for it. */
+function ModelInUse() {
+  const id = useModelInUse()
+  const name = useModelInUseName()
+  const family = useCatalog().data?.find(model => model.id === id)?.family
+  const vendor = family ? vendorForFamily(family) : null
+  const onServer = useOnServer()
+  const computer = useComputerName()
+  const openSettings = useOpenSettings()
+  if (!name) return null
+  return (
+    <button
+      type="button"
+      onClick={() => openSettings(SETTINGS_TABS.VOICE)}
+      data-tip="Change the model"
+      data-tip-pos="bottom"
+      data-tip-align="end"
+      className="flex cursor-pointer items-center gap-1.5 border-muted/60 font-semibold text-fg-2 transition-colors not-first:border-l not-first:pl-4 hover:text-fg max-lg:hidden"
+    >
+      {vendor && <VendorMark vendor={vendor} className="size-3.5 shrink-0" />}
+      <span className="max-w-64 truncate">{onServer ? `${name} on ${computer}` : name}</span>
+    </button>
+  )
+}
+
 export function StatsHero({ stats, keys }: { stats: ReturnType<typeof useStats>; keys: string | null }) {
   const [settled] = useState(() => enteredThisSession)
   useEffect(() => { enteredThisSession = true }, [])
@@ -84,9 +116,10 @@ export function StatsHero({ stats, keys }: { stats: ReturnType<typeof useStats>;
             )}
           </div>
           <div className="flex shrink-0 flex-col items-end justify-between gap-5">
-          {keys && (
-            <p className="flex items-center gap-1.5 text-xs text-muted">Hold <HotkeyKeys keys={keys.split('+')} /> anywhere to dictate</p>
-          )}
+          <div className="flex items-center gap-4 text-xs text-muted">
+            {keys && <p className="flex items-center gap-1.5">Hold <HotkeyKeys keys={keys.split('+')} /> anywhere to dictate</p>}
+            <ModelInUse />
+          </div>
           <dl className="grid grid-cols-2 gap-x-9 gap-y-4 pb-1">
             <div><dt className={statLabel}>Words</dt><dd className={statValue}>{dash(s?.totalWords.toLocaleString())}</dd></div>
             <div><dt className={statLabel}>Speaking</dt><dd className={statValue}>{dash(s && fmtTime(s.speakingTimeSeconds))}</dd></div>

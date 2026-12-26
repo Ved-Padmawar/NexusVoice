@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::PLATFORM;
-use crate::models::downloader::describe_io;
+use crate::models::downloader::{copy_hashed, describe_io, verified};
 
 /// Written last, so its presence marks a complete pack.
 pub(super) const MANIFEST: &str = "manifest.json";
@@ -325,37 +325,6 @@ fn gunzip_hashed(gz: &Path, out: &Path, size: u64) -> std::io::Result<String> {
         return Err(std::io::Error::other("CUDA library size mismatch"));
     }
     Ok(hash)
-}
-
-/// A file left by an interrupted download, already complete and intact.
-pub(super) fn verified(path: &Path, sha256: &str) -> bool {
-    File::open(path)
-        .and_then(|f| copy_hashed(BufReader::new(f), std::io::sink()))
-        .is_ok_and(|hash| hash == sha256)
-}
-
-/// Copy `reader` into `writer`, returning the hex SHA-256 of the bytes.
-fn copy_hashed(mut reader: impl Read, mut writer: impl Write) -> std::io::Result<String> {
-    use sha2::{Digest, Sha256};
-    use std::fmt::Write as _;
-
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0; 1 << 20];
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-        writer.write_all(&buf[..n])?;
-    }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        }))
 }
 
 /// Load a library for the life of the process.

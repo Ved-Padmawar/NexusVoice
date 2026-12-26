@@ -52,6 +52,12 @@ export const commands = {
 	suspendHotkeys: (options?: InvokeOptions) => __TAURI_INVOKE<null>("suspend_hotkeys", undefined, options),
 	resumeHotkeys: (options?: InvokeOptions) => __TAURI_INVOKE<null>("resume_hotkeys", undefined, options),
 	setPillSetting: (change: PillSetting, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_pill_setting", { change }, options),
+	/**
+	 * Turning it on, also again, downloads its model if it isn't there. Turning
+	 * it off stops that.
+	 */
+	setCleanSpeech: (clean: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_clean_speech", { clean }, options),
+	deleteCleanupModel: (options?: InvokeOptions) => __TAURI_INVOKE<Committed>("delete_cleanup_model", undefined, options),
 	/** With `activate`, the model becomes the active one once it is on disk. */
 	startModelDownload: (id: string, activate: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("start_model_download", { id, activate }, options),
 	/**
@@ -84,7 +90,7 @@ export const commands = {
 	removeCudaPack: (options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_cuda_pack", undefined, options),
 	/**
 	 * Save a server; a new one also transcribes from then on. It must answer
-	 * first, unless only its name changed.
+	 * first, unless only its name or icon changed.
 	 */
 	saveServer: (draft: ServerDraft_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("save_server", { draft }, options),
 	/** Forget a saved server. This PC transcribes again if that one did. */
@@ -286,6 +292,10 @@ export type Change_Serialize = {
 	rev: number,
 	patches: Patch_Serialize[],
 };
+
+export type CleanupModel = { state: "absent" } | { state: "downloading"; value: number } |
+/**  Why, fit to show. */
+{ state: "failed"; value: string } | { state: "ready" };
 
 /**  What clearing the saved audio did; what is left is pinned. */
 export type ClearedAudio = {
@@ -761,7 +771,7 @@ export type Patch_Deserialize = { slice: "settings"; value: SettingsView_Deseria
 /**  Model downloads queued, running or failed. */
 { slice: "downloads"; value: Download_Deserialize[] } |
 /**  The CUDA pack; `None` until the GPU has been probed. */
-{ slice: "cuda"; value?: CudaStatus_Deserialize | null } |
+{ slice: "cuda"; value?: CudaStatus_Deserialize | null } | { slice: "cleanup"; value: CleanupModel } |
 /**  The self-hosted server, when one transcribes. */
 { slice: "server"; value: ServerStatus_Deserialize } |
 /**  This PC as a server for other devices. */
@@ -788,7 +798,7 @@ export type Patch_Serialize = { slice: "settings"; value: SettingsView_Serialize
 /**  Model downloads queued, running or failed. */
 { slice: "downloads"; value: Download_Serialize[] } |
 /**  The CUDA pack; `None` until the GPU has been probed. */
-{ slice: "cuda"; value: CudaStatus_Serialize | null } |
+{ slice: "cuda"; value: CudaStatus_Serialize | null } | { slice: "cleanup"; value: CleanupModel } |
 /**  The self-hosted server, when one transcribes. */
 { slice: "server"; value: ServerStatus_Serialize } |
 /**  This PC as a server for other devices. */
@@ -990,6 +1000,8 @@ export type SavedServer = SavedServer_Serialize | SavedServer_Deserialize;
 export type SavedServer_Deserialize = {
 	id: number,
 	name: string,
+	/**  Files from before icons have none. */
+	icon?: ServerIcon,
 	address: string,
 	/**  Whether a key is saved for it. */
 	hasKey: boolean,
@@ -1003,6 +1015,8 @@ export type SavedServer_Deserialize = {
 export type SavedServer_Serialize = {
 	id: number,
 	name: string,
+	/**  Files from before icons have none. */
+	icon: ServerIcon,
 	address: string,
 	/**  Whether a key is saved for it. */
 	hasKey: boolean,
@@ -1022,6 +1036,7 @@ export type ServerDraft_Deserialize = {
 	id?: number | null,
 	/**  Empty takes the name of that computer. */
 	name: string,
+	icon: ServerIcon,
 	address: string,
 	/**  `None` keeps the one saved for that address. */
 	apiKey?: string | null,
@@ -1033,10 +1048,13 @@ export type ServerDraft_Serialize = {
 	id: number | null,
 	/**  Empty takes the name of that computer. */
 	name: string,
+	icon: ServerIcon,
 	address: string,
 	/**  `None` keeps the one saved for that address. */
 	apiKey: string | null,
 };
+
+export type ServerIcon = "server" | "desktop" | "laptop" | "home" | "office" | "cloud";
 
 export type ServerSettings = ServerSettings_Serialize | ServerSettings_Deserialize;
 
@@ -1110,6 +1128,8 @@ export type SettingsView_Deserialize = {
 	keepMicOpen: boolean,
 	savedAudio: SavedAudio_Deserialize,
 	pasteMode: PasteMode,
+	/**  Take out fillers and false starts with the cleanup model. */
+	cleanSpeech: boolean,
 	formatter: FormatterView,
 	pill: PillSettings_Deserialize,
 };
@@ -1135,12 +1155,14 @@ export type SettingsView_Serialize = {
 	keepMicOpen: boolean,
 	savedAudio: SavedAudio_Serialize,
 	pasteMode: PasteMode,
+	/**  Take out fillers and false starts with the cleanup model. */
+	cleanSpeech: boolean,
 	formatter: FormatterView,
 	pill: PillSettings_Serialize,
 };
 
 /**  The name of a slice, for a window to say which ones it mirrors. */
-export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "server" | "host" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals";
+export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "cleanup" | "server" | "host" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals";
 
 /**  Where the capsule shows the live transcript. Other shapes have one place. */
 export type TranscriptPlacement =

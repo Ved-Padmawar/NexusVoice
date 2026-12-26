@@ -7,7 +7,7 @@ use crate::data::{history, History, HistoryWrite};
 /// Last row of a page — identifies a row, not an index.
 ///
 /// `created_at` must be `SQLite`'s `YYYY-MM-DD HH:MM:SS` text form, which is what
-/// [`TranscriptResponse`](crate::bridge::commands::dto::TranscriptResponse) emits, so a
+/// [`TranscriptResponse`](crate::recordings::TranscriptResponse) emits, so a
 /// cursor echoed back by the frontend compares lexicographically against the column.
 #[derive(Debug, Clone, Copy)]
 pub struct Cursor<'a> {

@@ -11,7 +11,7 @@ import { VoiceTab } from './VoiceTab'
 
 const tabLabel = (Icon: Icon, text: string) => (
   <>
-    <Icon size={13} weight="bold" />
+    <Icon size={15} weight="bold" />
     {text}
   </>
 )

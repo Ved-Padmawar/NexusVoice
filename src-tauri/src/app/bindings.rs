@@ -1,7 +1,16 @@
-use crate::bridge::{commands, events};
+use crate::bridge::commands;
+use crate::jobs;
+use crate::models::{cuda, language, library};
+use crate::session::events;
 
 /// The command and event registry, and the single source of the generated TS
-/// bindings. Adding one here is what puts it in `src/shared/bindings.ts`.
+/// bindings. Adding one here is what puts it in `src/shared/bindings.ts`, so
+/// the frontend never spells a name or payload by hand.
+///
+/// State reaches the windows one way: through its owner's `Store`, pushed by
+/// the `mirror`. Events, each declared beside its owner, are streams (the live
+/// transcript, the waveform) and notices of something that happened, for a
+/// toast or a one-off reaction. Neither carries state a window keeps.
 pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
@@ -31,6 +40,8 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::suspend_hotkeys,
             commands::resume_hotkeys,
             commands::set_pill_setting,
+            commands::set_clean_speech,
+            commands::delete_cleanup_model,
             commands::start_model_download,
             commands::cancel_model_download,
             commands::set_model_override,
@@ -80,11 +91,11 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
             events::TranscriptionError,
             events::TranscriptionWarning,
             events::PillWaveform,
-            events::ModelDownloadCancelled,
-            events::LanguageReset,
-            events::CudaDownloadComplete,
-            events::CudaDownloadError,
-            events::JobFinished,
+            library::ModelDownloadCancelled,
+            language::LanguageReset,
+            cuda::CudaDownloadComplete,
+            cuda::CudaDownloadError,
+            jobs::JobFinished,
         ])
 }
 

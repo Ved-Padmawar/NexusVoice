@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use rphonetic::DoubleMetaphone;
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use crate::data::rows::dictionary::DictionaryEntry;
 
@@ -31,7 +32,7 @@ fn stopwords() -> &'static HashSet<&'static str> {
     })
 }
 
-fn is_stopword(word: &str) -> bool {
+pub fn is_stopword(word: &str) -> bool {
     stopwords().contains(word)
 }
 
@@ -46,11 +47,11 @@ pub struct CorrectionResult {
     pub exact: bool,
 }
 
-/// A dictionary entry with the key it matches on: its term lowercased with
-/// spaces removed, so a term typed as "Next JS" matches "next js" as spoken.
+/// A dictionary entry with its [`match_key`], and how that sounds.
 #[derive(Clone)]
 struct Keyed {
     key: String,
+    sound: Option<Sound>,
     entry: DictionaryEntry,
 }
 
@@ -72,6 +73,43 @@ pub const MAX_SPAN: usize = 3;
 /// same entry.
 pub fn match_key(term: &str) -> String {
     term.split_whitespace().collect::<String>().to_lowercase()
+}
+
+/// How a lowercase word sounds. `None` outside the Latin alphabet, which the
+/// encoder cannot read, and for words so short that many sound alike.
+#[derive(Clone)]
+struct Sound {
+    /// The word without its accents.
+    letters: String,
+    code: String,
+}
+
+impl Sound {
+    const MIN_LETTERS: usize = 5;
+
+    fn of(lower: &str) -> Option<Self> {
+        let letters: String = lower.nfd().filter(|c| !is_combining_mark(*c)).collect();
+        if !letters.is_ascii() || letters.len() < Self::MIN_LETTERS {
+            return None;
+        }
+        let code = DoubleMetaphone::default()
+            .double_metaphone(&letters)
+            .primary();
+        (!code.is_empty()).then_some(Self { letters, code })
+    }
+
+    /// The letters in which `other` differs, if it could be this word misheard.
+    /// It must both sound the same and be spelled close: "received" is spelled
+    /// close to "recoiled", and "thought" sounds like "theta".
+    fn misheard_as(&self, other: &Self) -> Option<usize> {
+        if self.code != other.code || self.letters.as_bytes()[0] != other.letters.as_bytes()[0] {
+            return None;
+        }
+        let differ = strsim::levenshtein(&self.letters, &other.letters);
+        let longer = self.letters.len().max(other.letters.len());
+        let allowed = if longer > Self::MIN_LETTERS { 2 } else { 1 };
+        (differ <= allowed).then_some(differ)
+    }
 }
 
 /// One whitespace-separated token: the whitespace before it, then any
@@ -126,18 +164,27 @@ fn tokenize(text: &str) -> Vec<Token<'_>> {
 #[derive(Clone)]
 pub struct DictionaryCorrectionEngine {
     entries: Vec<Keyed>,
+    /// Leave words alone that only resemble a term.
+    exact_only: bool,
 }
 
 impl DictionaryCorrectionEngine {
-    pub fn new(entries: Vec<DictionaryEntry>) -> Self {
+    pub fn new(entries: Vec<DictionaryEntry>, exact_only: bool) -> Self {
         let entries = entries
             .into_iter()
-            .map(|entry| Keyed {
-                key: match_key(&entry.term),
-                entry,
+            .map(|entry| {
+                let key = match_key(&entry.term);
+                Keyed {
+                    sound: Sound::of(&key),
+                    key,
+                    entry,
+                }
             })
             .collect();
-        Self { entries }
+        Self {
+            entries,
+            exact_only,
+        }
     }
 
     /// Apply dictionary corrections to a full text string. Each position first
@@ -196,18 +243,21 @@ impl DictionaryCorrectionEngine {
 
     /// [`Self::correct`] that keeps a word's ending: "Docker's", "Dockers".
     fn correct_word(&self, word: &str) -> Option<CorrectionResult> {
-        let reattach = |ending: &str, c: CorrectionResult| CorrectionResult {
-            replacement: format!("{}{ending}", c.replacement),
-            ..c
-        };
-        for ending in ["'s", "’s"] {
-            if let Some(stem) = word.strip_suffix(ending) {
-                return self.correct(stem).map(|c| reattach(ending, c));
-            }
-        }
         let whole = self.correct(word);
         if whole.as_ref().is_some_and(|c| c.exact) {
             return whole;
+        }
+        let reattach = |ending: &str, mut c: CorrectionResult| {
+            // The replacement may be a possessive itself: "Levi's".
+            if !c.replacement.ends_with(ending) {
+                c.replacement.push_str(ending);
+            }
+            c
+        };
+        for ending in ["'s", "’s"] {
+            if let Some(stem) = word.strip_suffix(ending) {
+                return whole.or_else(|| self.correct(stem).map(|c| reattach(ending, c)));
+            }
         }
         // Plural only of an exact term spelled as its replacement; "postgress"
         // is a misspelling.
@@ -239,80 +289,26 @@ impl DictionaryCorrectionEngine {
         if let Some(exact) = self.exact(&lower) {
             return Some(exact);
         }
-        // Never fuzzy-correct common English words or very short ones.
-        if is_stopword(&lower) || lower.len() < 4 {
+        if self.exact_only || is_stopword(&lower) {
             return None;
         }
-        self.fuzzy(&lower).or_else(|| self.phonetic(&lower))
+        self.misheard(&lower)
     }
 
-    /// The one entry within a length-scaled edit distance, if it is a clear
-    /// winner; `lower` must already be lowercase.
-    fn fuzzy(&self, lower: &str) -> Option<CorrectionResult> {
-        // min(2, floor(len * 0.35)): len4→1, len5→1, len6→2, len7→2, len8→2, ...
-        #[allow(
-            clippy::cast_precision_loss,
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss
-        )]
-        let max_dist = 2.min((lower.len() as f32 * 0.35) as usize);
-        let first = lower.chars().next();
-
-        let mut best: Option<(usize, &Keyed)> = None;
-        let mut second_best_dist = usize::MAX;
-
-        for keyed in &self.entries {
-            if keyed.key.chars().next() != first {
-                continue;
-            }
-
-            let dist = strsim::levenshtein(lower, &keyed.key);
-            if dist > max_dist {
-                continue;
-            }
-
-            match best {
-                Some((best_dist, _)) if dist < best_dist => {
-                    second_best_dist = best_dist;
-                    best = Some((dist, keyed));
-                }
-                Some(_) if dist < second_best_dist => {
-                    second_best_dist = dist;
-                }
-                None => best = Some((dist, keyed)),
-                _ => {}
-            }
+    /// The one entry `lower` could be a mishearing of, if it is a clear winner.
+    fn misheard(&self, lower: &str) -> Option<CorrectionResult> {
+        let heard = Sound::of(lower)?;
+        let mut close: Vec<(usize, &Keyed)> = self
+            .entries
+            .iter()
+            .filter_map(|keyed| Some((keyed.sound.as_ref()?.misheard_as(&heard)?, keyed)))
+            .collect();
+        close.sort_by_key(|(differ, _)| *differ);
+        match close.as_slice() {
+            [(_, only)] => Some(only.result(false)),
+            [(best, keyed), (second, _), ..] if best + 1 < *second => Some(keyed.result(false)),
+            _ => None,
         }
-
-        let (best_dist, keyed) = best?;
-        (best_dist + 1 < second_best_dist).then(|| keyed.result(false))
-    }
-
-    /// Sound-alike fallback ("neksus" → "nexus"), unambiguous matches only.
-    /// ASCII (the encoder panics on other scripts), 5+ letters ("tory" ≠ "tauri").
-    fn phonetic(&self, lower: &str) -> Option<CorrectionResult> {
-        if !lower.is_ascii() || lower.len() < 5 {
-            return None;
-        }
-        let dm = DoubleMetaphone::default();
-        let input_codes = dm.double_metaphone(lower);
-        let ip = input_codes.primary();
-        let ia = input_codes.alternate();
-        if ip.is_empty() {
-            return None;
-        }
-        let first = lower.chars().next();
-        let mut matches = self.entries.iter().filter(|keyed| {
-            if !keyed.key.is_ascii() || keyed.key.chars().next() != first {
-                return false;
-            }
-            let entry_codes = dm.double_metaphone(&keyed.key);
-            let ep = entry_codes.primary();
-            let ea = entry_codes.alternate();
-            ep == ip || ea == ip || ep == ia || ea == ia
-        });
-        let keyed = matches.next()?;
-        matches.next().is_none().then(|| keyed.result(false))
     }
 }
 

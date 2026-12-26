@@ -157,7 +157,7 @@ export function Dictionary() {
           placeholder="Find a word…"
           aria-label="Search the dictionary"
           autoComplete="off"
-          icon={<MagnifyingGlassIcon size={14} />}
+          icon={<MagnifyingGlassIcon size={14} weight="bold" />}
           trailing={<Kbd>/</Kbd>}
           wrapperClassName="w-80"
           className="h-8.5"
@@ -171,7 +171,7 @@ export function Dictionary() {
           className="flex h-8.5 cursor-pointer items-center gap-2 rounded-lg bg-field pr-2.5 pl-3 text-sm text-fg-2 ring-1 ring-inset ring-line-soft hover:ring-line"
         >
           <span className="text-muted">Sort:</span>{SORTS.find(s => s.value === sort)?.label}
-          <CaretDownIcon size={12} weight="bold" className={cn('text-muted transition-[rotate] duration-150', sortOpen && 'rotate-180')} />
+          <CaretDownIcon size={12} weight="bold" className={cn('text-fg-2 transition-[rotate] duration-150', sortOpen && 'rotate-180')} />
         </button>
         <Popover open={sortOpen} onOpenChange={setSortOpen} anchorRef={sortRef} role="listbox" aria-label="Sort words" className="w-44 rounded-[10px]">
           {SORTS.map(s => (
@@ -236,7 +236,7 @@ export function Dictionary() {
                         className={cn(iconAction, 'hover:bg-accent-soft hover:text-accent-ink')}
                         onClick={e => { e.stopPropagation(); startEdit(entry.id, entry.term, entry.replacement) }}
                       >
-                        <PencilSimpleIcon size={15} />
+                        <PencilSimpleIcon size={15} weight="bold" />
                       </button>
                       <button
                         type="button"
@@ -244,7 +244,7 @@ export function Dictionary() {
                         className={cn(iconAction, 'hover:bg-danger-soft hover:text-danger')}
                         onClick={e => { e.stopPropagation(); deleteEntry(entry) }}
                       >
-                        <TrashIcon size={15} />
+                        <TrashIcon size={15} weight="bold" />
                       </button>
                     </div>
                   </td>

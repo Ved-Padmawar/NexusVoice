@@ -20,9 +20,9 @@ use tokio::time::{interval, timeout};
 use tokio_util::sync::CancellationToken;
 
 use crate::models::decode::Outcome;
-use crate::server::protocol::{
-    ClientMessage, ModelAction, ServerMessage, ServerState, PATH, PROTOCOL_VERSION,
-};
+use crate::models::library::LibraryState;
+use crate::models::Hints;
+use crate::server::protocol::{ClientMessage, ModelAction, ServerMessage, PATH, PROTOCOL_VERSION};
 
 use super::dictation::{Audio, Microphone};
 use super::Transcriber;
@@ -155,8 +155,8 @@ async fn send(
 async fn newer_state(
     changes: &mut watch::Receiver<u64>,
     transcriber: &impl Transcriber,
-    sent: Option<&ServerState>,
-) -> Option<ServerState> {
+    sent: Option<&LibraryState>,
+) -> Option<LibraryState> {
     while changes.changed().await.is_ok() {
         let state = transcriber.snapshot();
         if sent != Some(&state) {
@@ -209,7 +209,7 @@ impl<T: Transcriber> Connection<T> {
     fn handle(&mut self, request: ClientMessage) {
         match request {
             ClientMessage::Model { id, model, action } => self.change_model(id, model, action),
-            ClientMessage::Start { id, language, live } => self.start(id, language, live),
+            ClientMessage::Start { id, hints, live } => self.start(id, hints, live),
             ClientMessage::Finish { id } => {
                 if let Some(dictation) = self.dictations.get_mut(&id) {
                     dictation.microphone = None;
@@ -232,7 +232,7 @@ impl<T: Transcriber> Connection<T> {
         });
     }
 
-    fn start(&mut self, id: u32, language: Option<String>, live: bool) {
+    fn start(&mut self, id: u32, hints: Hints, live: bool) {
         // An answered dictation's decoder has let go of its audio.
         self.dictations
             .retain(|_, dictation| Arc::strong_count(&dictation.audio) > 1);
@@ -254,7 +254,7 @@ impl<T: Transcriber> Connection<T> {
             self.outbox.clone(),
             id,
             audio,
-            language,
+            hints,
         ));
     }
 
@@ -303,7 +303,7 @@ async fn transcribe(
     outbox: Outbox,
     id: u32,
     audio: Arc<Audio>,
-    language: Option<String>,
+    hints: Hints,
 ) {
     let partials = outbox.clone();
     let mut settled = String::new();
@@ -323,7 +323,7 @@ async fn transcribe(
         });
     };
     let heard = Arc::clone(&audio);
-    let answer = transcriber.transcribe(audio, language, on_partial).await;
+    let answer = transcriber.transcribe(audio, hints, on_partial).await;
     transcriber.report(format!(
         "Dictation: {:.1} s of audio, {} {} ms after it ended",
         heard.duration().as_secs_f32(),
@@ -341,12 +341,14 @@ async fn transcribe(
             complete,
             heard_speech,
             language,
+            hinted,
         })) => ServerMessage::Transcript {
             id,
             text,
             complete,
             heard_speech,
             language,
+            hinted,
         },
         Some(Err(message)) => ServerMessage::DictationFailed { id, message },
     };

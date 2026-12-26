@@ -15,7 +15,7 @@ import {
   NO_FILTERS,
 } from './queries'
 import { isFiltered, isNarrowed, type TranscriptFilters } from '../../shared/queryKeys'
-import { useSlice } from '../../app/mirror'
+import { useSlice } from '../../shared/mirror'
 import { useOpenSettings } from '../../app/useOpenSettings'
 import { cn, fmtTime, localDateKey, parseSqliteDate, plural } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
@@ -94,10 +94,10 @@ function ExportButton({ typedRef, filters }: { typedRef: RefObject<string>; filt
       </ToolbarButton>
       <Popover open={open} onOpenChange={setOpen} anchorRef={anchorRef} placement="bottom-end" className="min-w-44">
         <MenuItem onClick={() => doExport('txt')}>
-          <FileTextIcon size={16} className="text-muted" />Plain text<span className="ml-auto font-mono text-2xs text-muted">.txt</span>
+          <FileTextIcon size={16} weight="bold" className="text-muted" />Plain text<span className="ml-auto font-mono text-2xs text-muted">.txt</span>
         </MenuItem>
         <MenuItem onClick={() => doExport('json')}>
-          <BracketsCurlyIcon size={16} className="text-muted" />JSON<span className="ml-auto font-mono text-2xs text-muted">.json</span>
+          <BracketsCurlyIcon size={16} weight="bold" className="text-muted" />JSON<span className="ml-auto font-mono text-2xs text-muted">.json</span>
         </MenuItem>
       </Popover>
     </>
@@ -124,7 +124,7 @@ function SearchBox({ onSearch, typedRef }: { onSearch: (term: string) => void; t
       }}
       placeholder="Search transcripts…"
       aria-label="Search transcripts"
-      icon={<MagnifyingGlassIcon size={14} />}
+      icon={<MagnifyingGlassIcon size={14} weight="bold" />}
       wrapperClassName="w-56"
       className="h-8"
     />
@@ -178,7 +178,7 @@ function AudioBoundary({ keep, onChange }: { keep: number; onChange: () => void 
   return (
     <li className="flex items-center gap-3 py-2 pl-26 text-xs text-muted">
       <span className="h-px w-6 bg-line-soft" />
-      <WaveformIcon size={13} />
+      <WaveformIcon size={13} weight="bold" />
       <span>Audio is kept for your last {keep === 1 ? 'entry' : `${keep} entries`} and anything pinned. Older ones keep their text.</span>
       <button type="button" onClick={onChange} className="cursor-pointer font-semibold text-accent-ink hover:underline">Change</button>
       <span className="h-px flex-1 bg-line-soft" />
@@ -256,7 +256,7 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
           onClick={() => onDelete(item.id)}
           className={cn(ACTION_BUTTON, 'hover:bg-danger-soft hover:text-danger')}
         >
-          <TrashIcon size={15} />
+          <TrashIcon size={15} weight="bold" />
         </button>
       </div>
     </li>

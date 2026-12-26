@@ -15,7 +15,6 @@ use specta::Type;
 use tauri::ipc::Channel;
 use tokio::sync::watch;
 
-use crate::bridge::commands::dto::DictionaryResponse;
 use crate::host::HostStatus;
 use crate::jobs::JobSnapshot;
 use crate::models::cuda::CudaStatus;
@@ -25,6 +24,8 @@ use crate::server::ServerStatus;
 use crate::session::recorder::RecordingSnapshot;
 use crate::settings::{HotkeyBindings, SettingsView};
 use crate::sync::lock_recovering;
+use crate::text::cleanup::CleanupModel;
+use crate::text::dictionary::DictionaryResponse;
 
 /// One slice's whole value.
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
@@ -39,6 +40,7 @@ pub enum Patch {
     Downloads(Vec<Download>),
     /// The CUDA pack; `None` until the GPU has been probed.
     Cuda(Option<CudaStatus>),
+    Cleanup(CleanupModel),
     /// The self-hosted server, when one transcribes.
     Server(ServerStatus),
     /// This PC as a server for other devices.
@@ -66,6 +68,7 @@ pub enum SliceName {
     Models,
     Downloads,
     Cuda,
+    Cleanup,
     Server,
     Host,
     Recording,
@@ -84,6 +87,7 @@ impl Patch {
             Self::Models(_) => SliceName::Models,
             Self::Downloads(_) => SliceName::Downloads,
             Self::Cuda(_) => SliceName::Cuda,
+            Self::Cleanup(_) => SliceName::Cleanup,
             Self::Server(_) => SliceName::Server,
             Self::Host(_) => SliceName::Host,
             Self::Recording(_) => SliceName::Recording,

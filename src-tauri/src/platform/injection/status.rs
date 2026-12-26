@@ -1,77 +1,6 @@
-//! Serializable response types returned to the frontend, with `From` conversions
-//! from the database rows.
+//! What Settings shows about the tools that paste.
 
 use serde::Serialize;
-
-use crate::data::rows::{dictionary::DictionaryEntry, transcript::Transcript};
-use crate::recordings::Recordings;
-
-#[derive(Debug, Clone, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct TranscriptResponse {
-    pub id: i64,
-    pub content: String,
-    pub word_count: i64,
-    pub duration_seconds: Option<f64>,
-    /// App the transcript was dictated into; `None` when it wasn't determined.
-    pub target_app: Option<String>,
-    pub created_at: String,
-    /// Kept past the saved-audio limit.
-    pub pinned: bool,
-    /// Where the saved audio is, when the entry has some.
-    pub audio_path: Option<String>,
-    /// File name of the imported audio, for entries that were not dictated.
-    pub source_name: Option<String>,
-    /// Catalog id of the model that produced the text.
-    pub model: Option<String>,
-    /// An import whose text is still being transcribed.
-    pub pending: bool,
-    /// Changes with every rewrite of the text; Undo names the one it undoes.
-    pub revision: i64,
-}
-
-impl TranscriptResponse {
-    pub fn new(value: Transcript, recordings: &Recordings) -> Self {
-        Self {
-            id: value.id,
-            content: value.content,
-            word_count: value.word_count,
-            duration_seconds: value.duration_seconds,
-            target_app: value.target_app,
-            created_at: value.created_at.to_string(),
-            pinned: value.pinned,
-            audio_path: value
-                .has_audio
-                .then(|| recordings.path(value.id).to_string_lossy().into_owned()),
-            source_name: value.source_name,
-            model: value.model,
-            pending: value.pending,
-            revision: value.revision,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DictionaryResponse {
-    pub id: i64,
-    pub term: String,
-    pub replacement: String,
-    pub hits: i64,
-    pub created_at: String,
-}
-
-impl From<DictionaryEntry> for DictionaryResponse {
-    fn from(value: DictionaryEntry) -> Self {
-        Self {
-            id: value.id,
-            term: value.term,
-            replacement: value.replacement,
-            hits: value.hits,
-            created_at: value.created_at.to_string(),
-        }
-    }
-}
 
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -111,7 +40,7 @@ impl InjectionStatus {
 
     #[cfg(target_os = "linux")]
     pub async fn detect() -> Self {
-        use crate::platform::injection::{linux, session};
+        use super::{linux, session};
 
         let session = session::detect();
         let portal = linux::portal_available().await;

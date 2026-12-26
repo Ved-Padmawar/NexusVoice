@@ -97,7 +97,7 @@ async fn a_saved_hit_is_counted_and_sent() {
         .await
         .expect("save");
 
-    assert_eq!(dictionary.correct(&pool, "teh cat").await, "the cat");
+    assert_eq!(dictionary.correct(&pool, "teh cat", false).await, "the cat");
 
     assert_eq!(listed(&dictionary)[0].hits, 1);
     assert!(dictionary.entries.committed().rev > saved.rev);
@@ -114,8 +114,29 @@ async fn a_hit_the_database_refused_is_neither_counted_nor_sent() {
         .expect("save");
     pool.close().await;
 
-    assert_eq!(dictionary.correct(&pool, "teh cat").await, "the cat");
+    assert_eq!(dictionary.correct(&pool, "teh cat", false).await, "the cat");
 
     assert_eq!(listed(&dictionary)[0].hits, 0);
     assert_eq!(dictionary.entries.committed(), saved);
+}
+
+#[tokio::test]
+async fn a_model_expects_the_corrected_spellings_most_used_first() {
+    let pool = pool().await;
+    let dictionary = Dictionary::new();
+    for (term, replacement) in [
+        ("next js", "Next.js"),
+        ("zoom", "Zoom"),
+        ("zume", "Zoom"),
+        ("teh", "the"),
+        ("my address", "12 Long Street, Springfield"),
+    ] {
+        dictionary
+            .save(&pool, None, term, replacement)
+            .await
+            .expect("save");
+    }
+    dictionary.correct(&pool, "zume", false).await;
+
+    assert_eq!(dictionary.vocabulary(), ["Zoom", "Next.js"]);
 }

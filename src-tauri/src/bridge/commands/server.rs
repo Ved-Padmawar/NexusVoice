@@ -6,7 +6,9 @@ use tauri::{AppHandle, Manager};
 
 use crate::host::{self, Host};
 use crate::mirror::Committed;
-use crate::server::{announce_language, Server};
+use crate::models::language::announce_language;
+use crate::server::Server;
+use crate::settings::server::ServerIcon;
 use crate::settings::Settings;
 
 use super::error::ApiError;
@@ -19,17 +21,22 @@ pub struct ServerDraft {
     pub id: Option<u32>,
     /// Empty takes the name of that computer.
     pub name: String,
+    pub icon: ServerIcon,
     pub address: String,
     /// `None` keeps the one saved for that address.
     pub api_key: Option<String>,
 }
 
 /// Save a server; a new one also transcribes from then on. It must answer
-/// first, unless only its name changed.
+/// first, unless only its name or icon changed.
 #[tauri::command]
 pub async fn save_server(app: AppHandle, draft: ServerDraft) -> Result<Committed, ApiError> {
     let ServerDraft {
-        id, name, address, ..
+        id,
+        name,
+        icon,
+        address,
+        ..
     } = draft;
     let (name, address) = (name.trim().to_string(), address.trim().to_string());
     let typed_key = draft
@@ -43,8 +50,8 @@ pub async fn save_server(app: AppHandle, draft: ServerDraft) -> Result<Committed
         .filter(|server| server.address == address);
     let api_key = match (typed_key, same) {
         (None, Some(server)) if !name.is_empty() => {
-            let rename = move |settings: &Settings| settings.rename_server(server.id, name);
-            return Ok(with_settings(&app, rename).await??);
+            let relabel = move |settings: &Settings| settings.relabel_server(server.id, name, icon);
+            return Ok(with_settings(&app, relabel).await??);
         }
         (None, Some(server)) => {
             with_settings(&app, move |settings| settings.server_key(&server)).await?
@@ -56,7 +63,7 @@ pub async fn save_server(app: AppHandle, draft: ServerDraft) -> Result<Committed
         .map_err(|message| ApiError::new("connection_failed", message))?;
     let name = if name.is_empty() { computer } else { name };
     let (committed, reset) = with_settings(&app, move |settings| {
-        settings.save_server(id, &name, &address, api_key.as_deref())
+        settings.save_server(id, &name, icon, &address, api_key.as_deref())
     })
     .await?
     .map_err(|message| ApiError::new("settings_error", message))?;

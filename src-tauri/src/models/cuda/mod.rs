@@ -20,13 +20,12 @@ use tokio_util::sync::CancellationToken;
 use self::pack::PackFile;
 use self::pack::{
     archive_complete, authenticated_manifest, confined_file, files_verified, matches_engine,
-    preload, read_manifest, safe_directory, stamp_pack, unpack, verified, verify_installed,
-    Manifest, MANIFEST, MAX_MANIFEST_BYTES, REMOVE_MARKER, SIGNATURE, STAMPS,
+    preload, read_manifest, safe_directory, stamp_pack, unpack, verify_installed, Manifest,
+    MANIFEST, MAX_MANIFEST_BYTES, REMOVE_MARKER, SIGNATURE, STAMPS,
 };
-use crate::bridge::events::{CudaDownloadComplete, CudaDownloadError};
 use crate::mirror::{Committed, Patch, Slice, Store};
 use crate::models::downloader::{
-    describe_io, describe_request_error, download_file, DownloadError,
+    describe_io, describe_request_error, download_file, verified, DownloadError,
 };
 use crate::sync::lock_recovering;
 
@@ -48,6 +47,21 @@ const PLATFORM: Option<&str> = Some("windows-x86_64");
 const PLATFORM: Option<&str> = Some("linux-x86_64");
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 const PLATFORM: Option<&str> = None;
+
+#[derive(Debug, Clone, Serialize, specta::Type, Event)]
+pub struct CudaDownloadComplete {
+    pub attempt: u64,
+    pub after: Committed,
+}
+
+/// The CUDA download failed; `after` is the status revision that shows it
+/// ended, so the offer reopens on a status without the download.
+#[derive(Debug, Clone, Serialize, specta::Type, Event)]
+pub struct CudaDownloadError {
+    pub attempt: u64,
+    pub message: String,
+    pub after: Committed,
+}
 
 /// A platform we build the pack for, with a GPU and driver NVML says can run it.
 pub fn supported() -> bool {

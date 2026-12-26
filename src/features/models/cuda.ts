@@ -3,7 +3,7 @@ import { relaunchApp } from '../../shared/relaunch'
 import { toast } from 'sonner'
 import { commands, events } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
-import { latest, mirrored, useSlice } from '../../app/mirror'
+import { latest, mirrored, useSlice } from '../../shared/mirror'
 import { useAppStore } from '../../app/store/useAppStore'
 
 /** The CUDA pack and its download; null until Rust has probed the GPU. */

@@ -7,6 +7,7 @@ import { PasteModeSection } from './PasteModeSection'
 import { SavedAudioSection } from './SavedAudioSection'
 import { SettingsCard, SettingsGroup } from './SettingRow'
 import { TextInjectionSection } from './TextInjectionSection'
+import { CleanSpeechToggle } from './CleanSpeechToggle'
 import { FormattingToggle } from './FormattingToggle'
 import { StartSoundToggle } from './StartSoundToggle'
 
@@ -33,6 +34,7 @@ export const GeneralTab = memo(function GeneralTab() {
           <SettingsGroup title="Output" className="flex-1">
             <SettingsCard className="flex-1">
               <PasteModeSection />
+              <CleanSpeechToggle />
               <FormattingToggle />
             </SettingsCard>
           </SettingsGroup>

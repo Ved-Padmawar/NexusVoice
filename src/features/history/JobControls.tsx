@@ -3,6 +3,7 @@ import { ArrowsClockwiseIcon, FileAudioIcon, XIcon } from '@phosphor-icons/react
 import type { JobSnapshot } from '../../shared/bindings'
 import { cn, plural } from '../../shared/utils'
 import { Popover } from '../../shared/ui/Popover'
+import { ProgressBar } from '../../shared/ui/ProgressBar'
 import { cancelJob, useJob, useJobs } from './jobs'
 
 /** Share done, 0 to 1. A NaN arrives as `null` and counts as not started. */
@@ -18,9 +19,7 @@ const jobStatus = (job: JobSnapshot) => {
 function JobControls({ job, className }: { job: JobSnapshot; className?: string }) {
   return (
     <span className={cn('flex min-w-0 items-center gap-2.5 text-xs text-muted tabular-nums', className)}>
-      <span className="relative h-1 min-w-12 max-w-48 flex-1 overflow-hidden rounded-full bg-line-soft">
-        <span className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${progressOf(job) * 100}%` }} />
-      </span>
+      <ProgressBar value={progressOf(job) * 100} className="min-w-12 max-w-48 flex-1 bg-line-soft" />
       <span className="min-w-0 truncate">{jobStatus(job)}</span>
       <button type="button" onClick={() => void cancelJob(job.transcriptId)} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 font-semibold text-fg-2 hover:bg-surface-hover hover:text-fg">
         <XIcon size={11} weight="bold" />Cancel
@@ -69,8 +68,8 @@ function HiddenJobsChip({ jobs }: { jobs: JobSnapshot[] }) {
           {jobs.map(job => (
             <li key={job.transcriptId} className="flex h-10 items-center gap-3 pr-2 pl-3.5">
               {job.kind === 'import'
-                ? <FileAudioIcon size={14} weight="duotone" className="shrink-0 text-fg-2" />
-                : <ArrowsClockwiseIcon size={14} className="shrink-0 text-fg-2" />}
+                ? <FileAudioIcon size={14} weight="bold" className="shrink-0 text-fg-2" />
+                : <ArrowsClockwiseIcon size={14} weight="bold" className="shrink-0 text-fg-2" />}
               <span className="min-w-0 flex-1 truncate text-xs font-semibold text-fg-2">{job.label}</span>
               <JobControls job={job} className="w-72 shrink-0" />
             </li>

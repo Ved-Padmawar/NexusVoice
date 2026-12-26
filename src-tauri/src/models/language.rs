@@ -5,8 +5,12 @@
 //! [`AUTO`] is therefore offered but is not the default.
 
 use serde::Serialize;
+use tauri::{AppHandle, Manager};
+use tauri_specta::Event;
 
+use super::cache::EngineCache;
 use super::catalog::ModelEntry;
+use crate::settings::Settings;
 
 /// Sentinel for "detect per decode".
 pub const AUTO: &str = "auto";
@@ -188,6 +192,20 @@ pub fn is_spoken(code: &str) -> bool {
                 .iter()
                 .any(|offered| identity(offered) == identity(code))
         })
+}
+
+/// The new model cannot speak the saved dictation language, so it was reset.
+#[derive(Debug, Clone, Serialize, specta::Type, Event)]
+pub struct LanguageReset;
+
+/// Tell the engine and the user when a new model `reset` the saved language,
+/// which it doesn't speak.
+pub fn announce_language(app: &AppHandle, reset: bool) {
+    if reset {
+        app.state::<EngineCache>()
+            .apply_language(&app.state::<Settings>());
+        let _ = LanguageReset.emit(app);
+    }
 }
 
 #[cfg(test)]

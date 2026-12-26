@@ -10,7 +10,7 @@ use std::thread;
 
 use log::{LevelFilter, Log, Metadata, Record};
 use transcribe_cpp::{
-    Backend, BackendMask, CancelToken, DeviceType, Error, ErrorKind, Model, ModelOptions,
+    Backend, BackendMask, CancelToken, DeviceType, Error, ErrorKind, Feature, Model, ModelOptions,
     RunOptions, Session, SessionOptions, Stream, StreamOptions, StreamText,
 };
 
@@ -316,6 +316,7 @@ fn load(path: &Path, backend: Backend) -> Result<(Session, LoadedInfo), String> 
         capabilities: model
             .capabilities()
             .map_err(|e| format!("failed to read model capabilities: {e}"))?,
+        supports_vocabulary: model.supports(Feature::Vocabulary),
     };
     Ok((session, info))
 }

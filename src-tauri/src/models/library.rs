@@ -9,15 +9,14 @@ use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
-use crate::bridge::events::ModelDownloadCancelled;
 use crate::mirror::{self, Committed, Patch, Slice, Store};
-use crate::server::{announce_language, protocol::ServerState};
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 
 use super::cache::EngineCache;
 use super::catalog::{self, ModelEntry};
 use super::downloader::{download_model, DownloadError};
+use super::language::announce_language;
 
 /// How many models may transfer at once. Extras wait in `Queued` rather than
 /// being refused, so the user can line several up and walk away.
@@ -42,6 +41,21 @@ pub struct Download {
     pub status: DownloadStatus,
     pub progress: u8,
     pub error: Option<String>,
+}
+
+/// What the server has, in the shapes its own windows show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryState {
+    /// Catalog id of the model it transcribes with; `None` while it has none.
+    pub selected: Option<String>,
+    pub models: Vec<DownloadedModel>,
+    pub downloads: Vec<Download>,
+}
+
+/// A model download was cancelled, from any window.
+#[derive(Debug, Clone, Serialize, specta::Type, Event)]
+pub struct ModelDownloadCancelled {
+    pub id: String,
 }
 
 #[derive(Clone)]
@@ -313,8 +327,8 @@ impl ModelLibrary {
     }
 
     /// This PC's models as it tells them to others.
-    pub fn state(&self, settings: &Settings) -> ServerState {
-        ServerState {
+    pub fn state(&self, settings: &Settings) -> LibraryState {
+        LibraryState {
             selected: self.usable(settings).map(|entry| entry.id.clone()),
             models: self.on_disk.read(|on_disk| on_disk.0.clone()),
             downloads: self.downloads.entries.read(Entries::list),

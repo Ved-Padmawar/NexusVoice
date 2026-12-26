@@ -101,12 +101,9 @@ function DateFieldButton({ value, expanded, onClick }: {
       type="button"
       aria-expanded={expanded}
       onClick={onClick}
-      className={cn(
-        'flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-field px-2.5 text-left text-xs ring-1 ring-inset ring-line-soft transition-shadow hover:ring-line',
-        expanded && 'ring-accent hover:ring-accent',
-      )}
+      className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-field px-2.5 text-left text-xs ring-1 ring-inset ring-line-soft transition-shadow hover:ring-line"
     >
-      <CalendarBlankIcon size={14} className="shrink-0 text-muted" />
+      <CalendarBlankIcon size={14} weight="bold" className="shrink-0 text-muted" />
       <span className={cn('min-w-0 truncate', value ? 'text-fg' : 'text-muted')}>{value ? dateFmt.format(fromIso(value)) : 'Pick a date'}</span>
     </button>
   )

@@ -7,7 +7,7 @@ import { extractErrorMessage } from '../../shared/errors'
 import { cn } from '../../shared/utils'
 import { VENDOR_NAME, vendorForFamily } from '../../shared/vendors'
 import { VendorMark } from '../../shared/ui/VendorMark'
-import { useChoice } from '../../app/useChoice'
+import { useChoice } from '../../shared/useChoice'
 import { formatModelSize, isStreaming, PICK_LABEL, type CatalogModel, type ModelId, type PickRole } from './models'
 import {
   NO_MODELS, startDownload, useCatalog, useDownload, useHardwareProfile, useLanguages, useModelInUse,
@@ -20,6 +20,7 @@ import { ServerModal } from '../server/ServerModal'
 import { useAppStore } from '../../app/store/useAppStore'
 import { Button } from '../../shared/ui/Button'
 import { Modal } from '../../shared/ui/Modal'
+import { ProgressBar } from '../../shared/ui/ProgressBar'
 
 const NO_LANGUAGES: { code: string; name: string }[] = []
 
@@ -49,7 +50,7 @@ function Mark({ model }: { model: CatalogModel }) {
   const vendor = vendorForFamily(model.family)
   return (
     <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-field ring-1 ring-line-soft ring-inset">
-      {vendor ? <VendorMark vendor={vendor} className="size-4" /> : <CpuIcon size={14} className="text-muted" />}
+      {vendor ? <VendorMark vendor={vendor} className="size-4" /> : <CpuIcon size={14} weight="bold" className="text-muted" />}
     </span>
   )
 }
@@ -172,7 +173,7 @@ export function ModelPickerModal() {
         </div>
         {profile && (
           <span className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg bg-field px-2.5 text-2xs text-fg-2 ring-1 ring-line-soft ring-inset">
-            <GraphicsCardIcon size={12} className="shrink-0 text-muted" />
+            <GraphicsCardIcon size={12} weight="bold" className="shrink-0 text-muted" />
             <span className="truncate">{profile.gpuName} · {profile.executionProvider.toUpperCase()}</span>
           </span>
         )}
@@ -306,12 +307,7 @@ export function ModelPickerModal() {
                 {download?.progress ?? 100}%
               </span>
             </div>
-            <div className="h-0.75 rounded-full bg-line overflow-hidden">
-              <div
-                className="h-full rounded-full bg-accent transition-[width] duration-300 ease-linear starting:w-0"
-                style={{ width: `${download?.progress ?? 100}%` }}
-              />
-            </div>
+            <ProgressBar value={download?.progress ?? 100} className="h-0.75 bg-line" />
           </div>
         ) : (
           <div className="flex items-center justify-between gap-4 transition-opacity starting:opacity-0">

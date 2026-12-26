@@ -1,8 +1,9 @@
 //! The end of a recording: its transcript from whichever decode path ran, with
 //! one more try over the whole audio when that path failed.
 
-use crate::models::TranscriptionEngine;
+use crate::models::{Hints, TranscriptionEngine};
 
+use super::live::Live;
 use super::local_agreement::{self, contains_speech, FinalText, LocalAgreementSession};
 use super::streaming::Streamed;
 
@@ -18,26 +19,28 @@ pub struct Outcome {
     pub heard_speech: bool,
     /// The transcript's language, if known.
     pub language: Option<String>,
+    /// The model was listening for the vocabulary.
+    pub hinted: bool,
 }
 
-/// Turn a recording into its transcript: `streamed` if the native stream made
-/// one, else what `session` committed plus the audio it had not reached. No
-/// session decodes all of `samples`. Errors are fit to show.
+/// Turn a recording into its transcript, from what was decoded `live` plus the
+/// audio that had not reached. Errors are fit to show.
 pub fn finish(
     engine: &TranscriptionEngine,
-    session: Option<LocalAgreementSession>,
-    streamed: Option<Streamed>,
+    live: Live,
     samples: &[f32],
     sample_rate: u32,
-    language: Option<&str>,
+    hints: &Hints,
 ) -> Result<Outcome, &'static str> {
-    let run_buffer = |session| decode_buffer(engine, session, samples, sample_rate, language);
-    let first = match streamed {
-        Some(Streamed { text, truncated }) => Ok(FinalText {
+    let run_buffer = |session| decode_buffer(engine, session, samples, sample_rate, hints);
+    let hinted = !matches!(live, Live::Streamed(_)) && engine.supports_vocabulary();
+    let first = match live {
+        Live::Streamed(Streamed { text, truncated }) => Ok(FinalText {
             text,
             complete: !truncated,
         }),
-        None => run_buffer(session),
+        Live::Agreed(session) => run_buffer(Some(*session)),
+        Live::Nothing => run_buffer(None),
     };
     let speech = || contains_speech(samples, sample_rate);
     let FinalText { text, complete } = or_retry(first, speech, || run_buffer(None))?;
@@ -46,7 +49,8 @@ pub fn finish(
         heard_speech: !has_words(&text) && speech(),
         text,
         complete,
-        language: engine.output_language(language),
+        language: engine.output_language(hints),
+        hinted,
     })
 }
 
@@ -87,9 +91,9 @@ fn decode_buffer(
     session: Option<LocalAgreementSession>,
     samples: &[f32],
     sample_rate: u32,
-    language: Option<&str>,
+    hints: &Hints,
 ) -> Result<FinalText, &'static str> {
-    local_agreement::finalize(session, samples, sample_rate, engine, language).map_err(|e| {
+    local_agreement::finalize(session, samples, sample_rate, engine, hints).map_err(|e| {
         log::error!("finalize failed: {e}");
         AUDIO_FAILED
     })

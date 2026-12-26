@@ -3,8 +3,8 @@ import { MicrophoneIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
-import { useSlice } from '../../app/mirror'
-import { useChoice } from '../../app/useChoice'
+import { useSlice } from '../../shared/mirror'
+import { useChoice } from '../../shared/useChoice'
 import { Select } from '../../shared/ui/Select'
 import { SettingRow } from './SettingRow'
 import { InputHint } from './InputHint'
@@ -74,7 +74,7 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
 
   return (
     <SettingRow
-      icon={<MicrophoneIcon size={16} weight="duotone" />}
+      icon={<MicrophoneIcon size={16} weight="bold" />}
       title="Microphone"
       description={<InputHint input="microphone">The device that records your voice.</InputHint>}
     >

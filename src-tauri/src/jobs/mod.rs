@@ -18,33 +18,30 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
+use tokio_util::sync::CancellationToken;
 
-use crate::bridge::commands::dto::TranscriptResponse;
-use crate::bridge::events::JobFinished;
 use crate::data::dto::transcript::CreateTranscript;
 use crate::data::repositories::transcript::TranscriptRepository;
 use crate::data::rows::transcript::Transcript;
 use crate::data::Database;
-use crate::engine::{CancelMark, Canceller};
-use crate::host::Host;
+use crate::engine::CancelMark;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::catalog::{self, ModelEntry};
 use crate::models::decode::contains_speech;
 use crate::models::library::ModelLibrary;
 use crate::models::preprocess::normalize_level;
-use crate::models::transcript::{join_words, strip_leading_dashes, Word};
-use crate::models::{Pass, TranscriptionEngine};
-use crate::recordings::Recordings;
+use crate::models::transcript::{join_words, Word};
+use crate::models::{Hints, Pass, TranscriptionEngine};
+use crate::recordings::{Recordings, TranscriptResponse};
 use crate::server::Server;
-use crate::session::recorder::RecordingStatus;
-use crate::session::Recorder;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
+use crate::text::cleanup::{Cleanup, Spoken};
 use crate::text::dictionary::Dictionary;
-use crate::text::remove_fillers;
+use crate::turns::Turns;
 
 const RATE: u32 = 16_000;
-/// How often a waiting job looks again.
+/// How often a job waiting for the server looks again.
 const POLL: Duration = Duration::from_millis(250);
 /// How much of an entry's text labels its re-transcription.
 const LABEL_CHARS: usize = 80;
@@ -97,6 +94,10 @@ pub struct JobFinish {
     pub message: Option<String>,
 }
 
+/// A transcription job ended, by finishing, being cancelled or failing.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct JobFinished(pub JobFinish);
+
 /// An entry's text and model before a re-transcription.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -132,7 +133,11 @@ impl Job {
 /// A job's cancel switch. Once the job commits, a cancel is refused, so a
 /// cancelled job never saves.
 #[derive(Default)]
-struct Stop(AtomicU8);
+struct Stop {
+    state: AtomicU8,
+    /// Wakes the job where it waits.
+    cancelled: CancellationToken,
+}
 
 impl Stop {
     const RUNNING: u8 = 0;
@@ -141,11 +146,15 @@ impl Stop {
 
     /// False when the job already committed.
     fn cancel(&self) -> bool {
-        self.swap(Self::CANCELLED)
+        let cancelled = self.swap(Self::CANCELLED);
+        if cancelled {
+            self.cancelled.cancel();
+        }
+        cancelled
     }
 
     fn cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst) == Self::CANCELLED
+        self.cancelled.is_cancelled()
     }
 
     /// False when the job was cancelled first.
@@ -154,7 +163,7 @@ impl Stop {
     }
 
     fn swap(&self, to: u8) -> bool {
-        self.0
+        self.state
             .compare_exchange(Self::RUNNING, to, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
     }
@@ -163,8 +172,6 @@ impl Stop {
 struct Running {
     snapshot: JobSnapshot,
     stop: Arc<Stop>,
-    /// Reaches the jobs' engine from before its model loads.
-    canceller: Canceller,
 }
 
 #[derive(Default)]
@@ -230,15 +237,6 @@ impl Jobs {
                 .any(|job| job.transcript_id == transcript_id)
     }
 
-    /// A recording started, here or on another device: cut the running job's
-    /// model load or chunk, so it never competes with the recording. The job
-    /// redoes it afterwards.
-    pub fn yield_to_dictation(&self) {
-        if let Some(running) = &lock_recovering(&self.state).running {
-            running.canceller.cancel();
-        }
-    }
-
     /// Queue `job`, re-transcriptions ahead of imports: someone is waiting on
     /// those. False when the entry already has a job.
     fn enqueue(app: &AppHandle, job: Job) -> bool {
@@ -267,9 +265,8 @@ impl Jobs {
         true
     }
 
-    /// Start the next job on the engine `canceller` reaches. `None` once the
-    /// queue is empty.
-    fn next(app: &AppHandle, canceller: &Canceller) -> Option<(Job, Arc<Stop>)> {
+    /// Start the next job. `None` once the queue is empty.
+    fn next(app: &AppHandle) -> Option<(Job, Arc<Stop>)> {
         let stop = Arc::new(Stop::default());
         app.state::<Self>().edit(|state| {
             let Some(job) = state.queue.pop_front() else {
@@ -283,7 +280,6 @@ impl Jobs {
             state.running = Some(Running {
                 snapshot,
                 stop: Arc::clone(&stop),
-                canceller: canceller.clone(),
             });
             Some((job, stop))
         })
@@ -407,7 +403,7 @@ pub async fn cancel(app: &AppHandle, transcript_id: i64) {
         // A running job reports its own end.
         Some(running) if running.snapshot.transcript_id == transcript_id => {
             if running.stop.cancel() {
-                running.canceller.cancel();
+                app.state::<Turns>().jobs().cancel();
             }
             None
         }
@@ -432,19 +428,17 @@ pub async fn cancel(app: &AppHandle, transcript_id: i64) {
 /// Run queued jobs until there are none, on a blocking thread, keeping the
 /// engine loaded while the next job uses its model.
 fn work(app: &AppHandle) {
-    let canceller = Canceller::default();
     let mut engine = None;
-    while let Some((job, stop)) = Jobs::next(app, &canceller) {
+    while let Some((job, stop)) = Jobs::next(app) {
         // A panic fails this job only; the queue still has to move on, on a
         // fresh engine.
-        let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
-            run(app, &job, &stop, &canceller, &mut engine)
-        }))
-        .unwrap_or_else(|_| {
-            log::error!("transcription job {} panicked", job.transcript_id);
-            engine = None;
-            Outcome::Failed("The transcription stopped unexpectedly.".to_string())
-        });
+        let outcome =
+            std::panic::catch_unwind(AssertUnwindSafe(|| run(app, &job, &stop, &mut engine)))
+                .unwrap_or_else(|_| {
+                    log::error!("transcription job {} panicked", job.transcript_id);
+                    engine = None;
+                    Outcome::Failed("The transcription stopped unexpectedly.".to_string())
+                });
         let finish = finish_of(&job, outcome);
         if job.kind == JobKind::Import && finish.outcome != JobOutcome::Done {
             tauri::async_runtime::block_on(discard(app, job.transcript_id));
@@ -502,7 +496,6 @@ fn run(
     app: &AppHandle,
     job: &Job,
     stop: &Stop,
-    canceller: &Canceller,
     engine: &mut Option<TranscriptionEngine>,
 ) -> Outcome {
     let samples = match app.state::<Recordings>().read(job.transcript_id) {
@@ -516,6 +509,10 @@ fn run(
         }
     };
     let settings = app.state::<Settings>();
+    let hints = Hints {
+        language: job.language.clone(),
+        vocabulary: app.state::<Dictionary>().vocabulary(),
+    };
     let (model, transcribed) = loop {
         let server_id = settings.server_id();
         let model = match server_id {
@@ -534,9 +531,9 @@ fn run(
         });
         let transcribed = if let Some(id) = server_id {
             *engine = None;
-            transcribe_on_server(app, job, id, &samples, stop, canceller)
+            transcribe_on_server(app, model, &hints, id, &samples, stop)
         } else {
-            transcribe_here(app, job, model, &samples, stop, canceller, engine)
+            transcribe_here(app, model, &hints, &samples, stop, engine)
         };
         // Leaving a server ends its connection, and the job with it.
         if transcribed.is_err() && settings.server_id() != server_id {
@@ -545,18 +542,18 @@ fn run(
         }
         break (model, transcribed);
     };
-    let text = match transcribed {
-        Ok(Some(text)) => text,
+    let cleaned = match transcribed {
+        Ok(Some(cleaned)) => cleaned,
         Ok(None) => return Outcome::Cancelled,
         Err(message) => return Outcome::Failed(message),
     };
-    if text.is_empty() {
+    if cleaned.text.is_empty() {
         return Outcome::Failed("No speech was found in that audio.".to_string());
     }
     if !stop.commit() {
         return Outcome::Cancelled;
     }
-    match tauri::async_runtime::block_on(save(app, job, &text, &model.id)) {
+    match tauri::async_runtime::block_on(save(app, job, &cleaned, &model.id)) {
         Ok(done) => Outcome::Done(Box::new(done)),
         Err(message) => Outcome::Failed(message),
     }
@@ -582,18 +579,18 @@ fn wait_for_server(app: &AppHandle, id: u32, stop: &Stop) {
 /// Transcribe on the server with `id`, until another computer is chosen.
 fn transcribe_on_server(
     app: &AppHandle,
-    job: &Job,
+    model: &ModelEntry,
+    hints: &Hints,
     id: u32,
     samples: &[f32],
     stop: &Stop,
-    canceller: &Canceller,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Cleaned>, String> {
+    let turns = app.state::<Turns>();
     let server = app.state::<Server>();
     let settings = app.state::<Settings>();
-    let language = job.language.as_deref();
-    transcribe(app, samples, stop, canceller, |mark, pcm| {
-        decode_on_server(&server, pcm, language, || {
-            canceller.mark() != mark || !settings.is_using(id)
+    transcribe(app, model, hints, samples, stop, |mark, pcm| {
+        decode_on_server(&server, pcm, hints, || {
+            turns.jobs().mark() != mark || !settings.is_using(id)
         })
     })
 }
@@ -601,31 +598,37 @@ fn transcribe_on_server(
 /// Transcribe on `model`, loading it into `engine` unless it is there already.
 fn transcribe_here(
     app: &AppHandle,
-    job: &Job,
     model: &'static ModelEntry,
+    hints: &Hints,
     samples: &[f32],
     stop: &Stop,
-    canceller: &Canceller,
     engine: &mut Option<TranscriptionEngine>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Cleaned>, String> {
     // The previous model goes before the next one loads.
     let engine = match engine.take().filter(|loaded| loaded.entry.id == model.id) {
         Some(loaded) => engine.insert(loaded),
-        None => match load_engine(app, model, stop, canceller)? {
+        None => match load_engine(app, model, stop)? {
             Some(loaded) => engine.insert(loaded),
             None => return Ok(None),
         },
     };
-    let language = job.language.as_deref();
-    transcribe(app, samples, stop, canceller, |mark, pcm| {
-        decode(engine, mark, pcm, language)
+    transcribe(app, model, hints, samples, stop, |mark, pcm| {
+        decode(engine, mark, pcm, hints)
     })
 }
 
 /// Write the job's text, dictionary-corrected, into its entry.
-async fn save(app: &AppHandle, job: &Job, text: &str, model_id: &str) -> Result<Done, String> {
+async fn save(
+    app: &AppHandle,
+    job: &Job,
+    cleaned: &Cleaned,
+    model_id: &str,
+) -> Result<Done, String> {
     let pool = app.state::<Database>().pool().await.map_err(|e| e.0)?;
-    let text = app.state::<Dictionary>().correct(&pool, text).await;
+    let text = app
+        .state::<Dictionary>()
+        .correct(&pool, &cleaned.text, cleaned.hinted)
+        .await;
     let repo = TranscriptRepository::new(pool);
     let deleted = || "That entry was deleted.".to_string();
     let (old_text, old_model, mut entry) = repo
@@ -660,11 +663,11 @@ fn load_engine(
     app: &AppHandle,
     model: &'static ModelEntry,
     stop: &Stop,
-    canceller: &Canceller,
 ) -> Result<Option<TranscriptionEngine>, String> {
     let app_data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let models_dir = app.state::<ModelLibrary>().dir().to_path_buf();
-    let loaded = yielding(app, stop, canceller, |mark| {
+    let canceller = app.state::<Turns>().jobs().clone();
+    let loaded = yielding(app, stop, |mark| {
         TranscriptionEngine::new(&models_dir, &app_data_dir, model, canceller.clone(), mark)
     });
     loaded.transpose()
@@ -676,56 +679,67 @@ struct DecodedChunk {
     complete: bool,
     /// The text's language, if known.
     language: Option<String>,
+    /// The model was listening for the vocabulary.
+    hinted: bool,
+}
+
+struct Cleaned {
+    text: String,
+    hinted: bool,
 }
 
 fn decode(
     engine: &TranscriptionEngine,
     mark: CancelMark,
     pcm: &[f32],
-    language: Option<&str>,
+    hints: &Hints,
 ) -> Result<DecodedChunk, String> {
     let decoded =
-        engine.transcribe_segments(mark, &normalize_level(pcm), "", Pass::Final, language)?;
+        engine.transcribe_segments(mark, &normalize_level(pcm), "", Pass::Final, hints)?;
     Ok(DecodedChunk {
         words: decoded.segments.into_iter().flat_map(|s| s.words).collect(),
         complete: !decoded.truncated,
-        language: engine.output_language(language),
+        language: engine.output_language(hints),
+        hinted: engine.supports_vocabulary(),
     })
 }
 
 fn decode_on_server(
     server: &Server,
     pcm: &[f32],
-    language: Option<&str>,
+    hints: &Hints,
     cancelled: impl Fn() -> bool,
 ) -> Result<DecodedChunk, String> {
-    let transcript = server.transcribe(pcm, language, cancelled)?;
+    let transcript = server.transcribe(pcm, hints, cancelled)?;
     Ok(DecodedChunk {
         words: vec![Word {
             text: transcript.text,
-            end_cs: None,
+            start_cs: None,
         }],
         complete: transcript.complete,
         language: transcript.language,
+        hinted: transcript.hinted,
     })
 }
 
 /// Decode chunk by chunk, and clean up the text. `None` when cancelled.
 fn transcribe(
     app: &AppHandle,
+    model: &ModelEntry,
+    hints: &Hints,
     samples: &[f32],
     stop: &Stop,
-    canceller: &Canceller,
     decode: impl Fn(CancelMark, &[f32]) -> Result<DecodedChunk, String>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Cleaned>, String> {
     let mut words = Vec::new();
     let mut language = None;
+    let mut hinted = false;
     let mut start = 0;
     for end in chunks::ends(samples) {
         let chunk = &samples[start..end];
         start = end;
         if contains_speech(chunk, RATE) {
-            let decoded = yielding(app, stop, canceller, |mark| decode(mark, chunk));
+            let decoded = yielding(app, stop, |mark| decode(mark, chunk));
             let Some(decoded) = decoded.transpose()? else {
                 return Ok(None);
             };
@@ -738,6 +752,7 @@ fn transcribe(
             }
             words.extend(decoded.words);
             language = decoded.language;
+            hinted = decoded.hinted;
         } else if stop.cancelled() {
             return Ok(None);
         }
@@ -745,26 +760,27 @@ fn transcribe(
         let progress = end as f64 / samples.len() as f64;
         Jobs::update(app, |snapshot| snapshot.progress = progress);
     }
-    let text = join_words(&words);
-    Ok(Some(remove_fillers(
-        strip_leading_dashes(&text),
-        language.as_deref(),
-    )))
+    let spoken = Spoken {
+        text: &join_words(&words),
+        language: language.as_deref(),
+        family: &model.family,
+        vocabulary: &hints.vocabulary,
+    };
+    let settings = app.state::<Settings>();
+    let text = app.state::<Cleanup>().clean(&settings, &spoken);
+    Ok(Some(Cleaned { text, hinted }))
 }
 
-/// Run `work` while no recording is: one that starts cuts it
-/// ([`Jobs::yield_to_dictation`]), and it runs again once the recording is
-/// done. `None` when the job was cancelled.
+/// Run `work` on the jobs' turn: a recording that starts cuts it, and it runs
+/// again once the recording is done. `None` when the job was cancelled.
 fn yielding<T>(
     app: &AppHandle,
     stop: &Stop,
-    canceller: &Canceller,
     mut work: impl FnMut(CancelMark) -> Result<T, String>,
 ) -> Option<Result<T, String>> {
+    let turns = app.state::<Turns>();
     loop {
-        // Taken before the recording check, so a recording starting after it
-        // still cuts the work.
-        let mark = canceller.mark();
+        let mark = turns.jobs().mark();
         wait_for_recording(app, stop);
         if stop.cancelled() {
             return None;
@@ -773,7 +789,7 @@ fn yielding<T>(
         if stop.cancelled() {
             return None;
         }
-        if result.is_err() && canceller.mark() != mark {
+        if result.is_err() && turns.jobs().mark() != mark {
             log::info!("a recording cut background work short; running it again");
             continue;
         }
@@ -784,17 +800,12 @@ fn yielding<T>(
 /// Hold here while a recording, this PC's or another device's, is in progress
 /// or being finished.
 fn wait_for_recording(app: &AppHandle, stop: &Stop) {
-    let busy = || {
-        app.state::<Recorder>().status() != RecordingStatus::Idle
-            || app.state::<Host>().transcribing()
-    };
-    if !busy() {
+    let turns = app.state::<Turns>();
+    if turns.is_free() {
         return;
     }
     Jobs::update(app, |snapshot| snapshot.paused = true);
-    while busy() && !stop.cancelled() {
-        std::thread::sleep(POLL);
-    }
+    tauri::async_runtime::block_on(stop.cancelled.run_until_cancelled(turns.until_free()));
     Jobs::update(app, |snapshot| snapshot.paused = false);
 }
 

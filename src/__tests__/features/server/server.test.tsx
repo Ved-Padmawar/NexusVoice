@@ -1,16 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
-import type { Link } from '../../../shared/bindings'
+import type { Link, SavedServer_Serialize } from '../../../shared/bindings'
 import { ServerModal } from '../../../features/server/ServerModal'
 import { ServerUnreachable, TranscribeOn } from '../../../features/server/TranscribeOn'
 import { mirror, settingsAt, type PatchAt } from '../../utils'
 
 const mockInvoke = vi.mocked(invoke)
 const address = 'http://gpu:7870'
-const saved = [
-  { id: 1, name: 'Gaming PC', address, hasKey: true, model: null },
-  { id: 2, name: 'Office PC', address: 'http://office:7870', hasKey: false, model: null },
+const saved: SavedServer_Serialize[] = [
+  { id: 1, name: 'Gaming PC', icon: 'desktop', address, hasKey: true, model: null },
+  { id: 2, name: 'Office PC', icon: 'server', address: 'http://office:7870', hasKey: false, model: null },
 ]
 
 const linkAt = (rev: number, id: number, link: Link): PatchAt =>
@@ -27,10 +27,13 @@ describe('server settings', () => {
     mockInvoke.mockRejectedValue({ code: 'connection_failed', message: 'That computer asks for an API key.' })
 
     fireEvent.change(screen.getByLabelText('Address'), { target: { value: address } })
+    fireEvent.click(screen.getByRole('button', { name: 'Icon' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Laptop' }))
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('asks for an API key')
     expect(screen.getByLabelText('Address')).toHaveValue(address)
+    expect(screen.getByRole('button', { name: 'Icon' })).toHaveTextContent('Laptop')
   })
 
   it('does not show the last server’s connection as the newly chosen one’s', async () => {

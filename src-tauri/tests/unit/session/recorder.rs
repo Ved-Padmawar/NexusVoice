@@ -1,5 +1,21 @@
 use super::*;
 
+/// A recording decoded by `worker`.
+fn current(recorder: &Recorder, worker: impl FnOnce() + Send + 'static) -> Current {
+    Current {
+        take: Arc::new(Take::new(Arc::clone(&recorder.mic), Hints::default())),
+        decoder: Decoder::Server {
+            model: &crate::models::catalog::all()[0],
+            answer: tauri::async_runtime::spawn_blocking(move || {
+                worker();
+                Err(String::new())
+            }),
+        },
+        focus: None,
+        pause_gap: 0,
+    }
+}
+
 fn engine() -> EngineCache {
     EngineCache::new(std::env::temp_dir(), std::env::temp_dir())
 }
@@ -13,19 +29,20 @@ fn backend_owns_pause_resume_commit_and_finalizing_until_reset() {
         recorder.claim_finish(Mode::PushToTalk),
         Err(RecordError::DictationRunning)
     ));
+    *lock_recovering(&recorder.current) = Some(current(&recorder, || {}));
     recorder.pause().unwrap();
-    assert!(recorder.capture.paused.load(Ordering::SeqCst));
     let paused = recorder.snapshot(&engine());
     assert_eq!(paused.status, RecordingStatus::DictationPaused);
-    lock_recovering(&recorder.capture.audio).extend([0.5]);
+    recorder.mic.read(|audio| audio.extend([0.5]));
     recorder.resume().unwrap();
-    assert!(!recorder.capture.paused.load(Ordering::SeqCst));
-    assert!(
-        lock_recovering(&recorder.capture.audio).len() > 1,
-        "resuming leaves silence where the pause was"
-    );
+    let heard = recorder.mic.read(|audio| audio.len());
+    let gap = lock_recovering(&recorder.current)
+        .as_ref()
+        .unwrap()
+        .pause_gap;
+    assert!(heard > 1, "resuming leaves silence where the pause was");
     assert_eq!(
-        recorder.speaking_seconds(lock_recovering(&recorder.capture.audio).len(), 1),
+        speaking_seconds(heard, gap, 1),
         Some(1.0),
         "the silence is not speaking time"
     );
@@ -89,15 +106,15 @@ fn a_device_change_releases_the_mic_only_while_idle() {
     assert_eq!(deferred(), []);
 
     recorder.claim_start(Mode::PushToTalk).unwrap();
-    recorder.capture.mic.arm();
+    recorder.mic.arm();
     // The recording keeps its stream, and says so until it finishes.
     assert!(recorder.release_mic_or_defer());
-    assert!(recorder.capture.mic.is_armed());
+    assert!(recorder.mic.is_armed());
     assert_eq!(deferred(), [RecordingInput::Microphone]);
     // A second change while waiting is not news.
     assert!(!recorder.release_mic_or_defer());
 
-    recorder.capture.mic.disarm();
+    recorder.mic.disarm();
     recorder.reset();
     assert_eq!(deferred(), []);
     assert!(!recorder.release_mic_or_defer());
@@ -117,18 +134,12 @@ fn a_cancel_with_no_stream_worker_returns_at_once() {
 fn a_cancel_stays_busy_until_the_stream_worker_is_done() {
     let recorder = Recorder::new();
     recorder.claim_start(Mode::PushToTalk).unwrap();
-    let done = Arc::clone(&recorder.capture.stream_done);
-    *lock_recovering(&done.0) = false;
-    let worker = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        *lock_recovering(&done.0) = true;
-        done.1.notify_all();
-    });
+    let worker = || std::thread::sleep(Duration::from_millis(200));
+    *lock_recovering(&recorder.current) = Some(current(&recorder, worker));
     let started = Instant::now();
     tauri::async_runtime::block_on(recorder.cancel(&engine()));
     assert!(started.elapsed() >= Duration::from_millis(150));
     assert_eq!(recorder.status(), RecordingStatus::Idle);
-    worker.join().unwrap();
 }
 
 #[test]

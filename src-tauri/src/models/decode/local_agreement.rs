@@ -6,9 +6,10 @@
 //! earlier guess.
 //!
 //! Committing and trimming are separate. Words are committed once two
-//! consecutive hypotheses agree on them and are never revised; trimming only
-//! drops audio already behind the committed text, so a trim that finds no cut
-//! point costs compute, never text.
+//! consecutive hypotheses agree on them, and reworded by later decodes that
+//! still cover them: a word at the very end of the audio is often a guess.
+//! Trimming only drops audio already behind the committed text, so a trim that
+//! finds no cut point costs compute, never text.
 //!
 //! Based on ÚFAL's `whisper_streaming` (<https://github.com/ufal/whisper_streaming>;
 //! Macháček et al., 2023).
@@ -17,7 +18,7 @@ use crate::engine::CancelMark;
 use crate::models::preprocess::To16k;
 use crate::models::transcript::{join_words, Word};
 use crate::models::vad;
-use crate::models::{Decoded, Pass, TimedSegment, TranscriptionEngine};
+use crate::models::{Decoded, Hints, Pass, TimedSegment, TranscriptionEngine};
 
 const MIN_NEW_AUDIO_SECS: f64 = 1.0;
 const MAX_NEW_AUDIO_SECS: f64 = 5.0;
@@ -39,8 +40,9 @@ const MIN_WINDOW_SECS: f64 = 2.0;
 const PROMPT_TAIL_WORDS: usize = 30;
 /// One word edit allowed per this many restated words; shorter runs match exactly.
 const OVERLAP_WORDS_PER_EDIT: usize = 4;
-
-const VAD_PAD_FRAMES: usize = 2;
+/// Letters a decode may change in the committed text it covers: a wrong last
+/// word or a respelling. One that changes more often skipped speech.
+const MAX_LETTERS_REWORDED: usize = 8;
 
 pub struct FinalText {
     pub text: String,
@@ -68,7 +70,7 @@ impl FinalText {
 /// polled by the local-agreement worker, consumed by [`finalize`].
 #[derive(Default)]
 pub struct LocalAgreementSession {
-    /// Words confirmed by LocalAgreement-2, in order. Never revised.
+    /// Words confirmed by LocalAgreement-2, in order.
     committed: Vec<Word>,
     committed_norm: Vec<String>,
     /// Native-rate buffer index where the active window starts.
@@ -81,7 +83,7 @@ pub struct LocalAgreementSession {
     decoded_len: usize,
     last_decode_secs: f64,
     prev_norm: Vec<String>,
-    /// Leading hypothesis words that restate committed text.
+    /// Leading hypothesis words that are the last committed ones.
     hyp_committed: usize,
     /// The window was last cut at a pause, so how much committed text it
     /// still covers is unknown until the next decode.
@@ -138,15 +140,14 @@ impl LocalAgreementSession {
     }
 
     /// One local-agreement step over `new_audio`, the native-rate buffer from
-    /// [`Self::fed`] on, in the recording's saved `language`. Decodes
-    /// synchronously — call from a blocking thread.
+    /// [`Self::fed`] on. Decodes synchronously — call from a blocking thread.
     pub fn poll(
         &mut self,
         new_audio: &[f32],
         native_rate: u32,
         engine: &TranscriptionEngine,
         mark: CancelMark,
-        language: Option<&str>,
+        hints: &Hints,
     ) {
         if let Err(e) = self.ingest(new_audio, native_rate) {
             log::warn!("local-agreement pass skipped: {e}");
@@ -176,20 +177,15 @@ impl LocalAgreementSession {
 
         let prompt = self.prompt();
         let started = std::time::Instant::now();
-        let segments = match engine.transcribe_segments(
-            mark,
-            &leveled,
-            &prompt,
-            Pass::Provisional,
-            language,
-        ) {
-            Ok(decoded) => decoded.segments,
-            Err(e) => {
-                // A stop on release is normal; the engine logs real failures.
-                log::debug!("local-agreement decode dropped: {e}");
-                return;
-            }
-        };
+        let segments =
+            match engine.transcribe_segments(mark, &leveled, &prompt, Pass::Provisional, hints) {
+                Ok(decoded) => decoded.segments,
+                Err(e) => {
+                    // A stop on release is normal; the engine logs real failures.
+                    log::debug!("local-agreement decode dropped: {e}");
+                    return;
+                }
+            };
         self.last_decode_secs = started.elapsed().as_secs_f64();
         // Models return nothing for speech now and then: the last hypothesis
         // still stands.
@@ -203,8 +199,7 @@ impl LocalAgreementSession {
             segments.len(),
         );
 
-        self.segments = segments;
-        self.absorb();
+        self.absorb(segments);
 
         self.trim(total_len, native_rate);
     }
@@ -226,31 +221,51 @@ impl LocalAgreementSession {
         (self.text(), tentative)
     }
 
-    /// Align away what the hypothesis restates, then commit what two hypotheses
-    /// now agree on.
-    fn absorb(&mut self) {
-        let hyp: Vec<&Word> = self.segments.iter().flat_map(|s| &s.words).collect();
+    /// Take `segments` as the hypothesis: reword the committed text it covers,
+    /// then commit what it and the last one agree on.
+    fn absorb(&mut self, segments: Vec<TimedSegment>) {
+        let hyp: Vec<&Word> = segments.iter().flat_map(|s| &s.words).collect();
         let norm: Vec<String> = hyp.iter().map(|w| normalize_word(&w.text)).collect();
-
-        let overlap = trailing_overlap(&self.committed_norm, &norm, self.in_window());
-        let fresh_norm = &norm[overlap..];
-        let agreed = common_prefix_len(&self.prev_norm, fresh_norm);
-
-        for (word, n) in hyp[overlap..overlap + agreed]
-            .iter()
-            .zip(&fresh_norm[..agreed])
-        {
+        let seam = self.seam(&norm);
+        // It holds nothing past the committed text it lost: the last one stands.
+        if seam.skipped > 0 && seam.skipped == norm.len() {
+            return;
+        }
+        let agreed = common_prefix_len(&self.prev_norm, &norm[seam.restated..]);
+        let settled = seam.restated + agreed;
+        self.committed.truncate(seam.kept);
+        self.committed_norm.truncate(seam.kept);
+        for (word, n) in hyp.iter().zip(&norm).take(settled).skip(seam.skipped) {
             self.committed.push((*word).clone());
             self.committed_norm.push(n.clone());
         }
-        self.prev_norm = fresh_norm[agreed..].to_vec();
-        self.hyp_committed = overlap + agreed;
+        self.prev_norm = norm[settled..].to_vec();
+        self.hyp_committed = settled;
         self.pause_cut = false;
+        self.segments = segments;
     }
 
-    /// Committed words the window's audio still covers, if known.
-    fn in_window(&self) -> Option<usize> {
-        (!self.pause_cut).then_some(self.hyp_committed)
+    fn seam(&self, hypothesis: &[String]) -> Seam {
+        if self.pause_cut {
+            return trailing_overlap(&self.committed_norm, hypothesis);
+        }
+        let all = self.committed_norm.len();
+        let covered = &self.committed_norm[all - self.hyp_committed..];
+        let before = all - covered.len();
+        let (kept, skipped, restated) = match restated_words(covered, hypothesis) {
+            Some((n, edits)) if edits <= MAX_LETTERS_REWORDED => (before, 0, n),
+            Some((n, _)) => (all, n, n),
+            None if hypothesis.len() < covered.len() => (all, hypothesis.len(), hypothesis.len()),
+            // Other words altogether: a better reading while no audio was cut,
+            // else new speech, as the cut took the committed words.
+            None if before == 0 => (0, 0, 0),
+            None => (all, 0, 0),
+        };
+        Seam {
+            kept,
+            skipped,
+            restated,
+        }
     }
 
     fn text(&self) -> String {
@@ -263,7 +278,7 @@ impl LocalAgreementSession {
             .iter()
             .map(|t| Word {
                 text: (*t).to_string(),
-                end_cs: None,
+                start_cs: None,
             })
             .collect();
         self.committed_norm = words.iter().map(|t| normalize_word(t)).collect();
@@ -327,21 +342,22 @@ impl LocalAgreementSession {
         true
     }
 
-    /// Cut at the last pause between committed words. Their end times say
-    /// exactly which of them the cut drops.
+    /// Cut at the last pause between committed words, dropping those that start
+    /// before it. Parakeet stretches a word's end over the pause after it.
     fn trim_at_timed_pause(&mut self, native_rate: u32) -> bool {
-        let Some(ends) = self
+        let Some(starts) = self
             .segments
             .iter()
             .flat_map(|s| &s.words)
-            .map(|w| w.end_cs)
+            .map(|w| w.start_cs)
             .collect::<Option<Vec<i64>>>()
         else {
             return false;
         };
         let dropped = |cut: usize| {
-            ends.iter()
-                .take_while(|&&end| from_ms(end * 10, 16_000) <= cut)
+            starts
+                .iter()
+                .take_while(|&&start| from_ms(start * 10, 16_000) < cut)
                 .count()
         };
         let len = self.window_16k.len();
@@ -367,7 +383,7 @@ impl LocalAgreementSession {
 
     /// Last resort when nothing has usable times: cut at a pause the committed
     /// text covers (see [`PAUSE_COVERAGE_DIVISOR`]). Silence splits no word,
-    /// and restated committed text is aligned away by [`Self::absorb`]. The
+    /// and [`Self::absorb`] finds which committed words are restated. The
     /// hypothesis no longer matches the audio, so it is dropped, but
     /// `prev_norm` stays: resetting it at every cut would stop two hypotheses
     /// from ever agreeing.
@@ -384,14 +400,14 @@ impl LocalAgreementSession {
     }
 
     /// Decode the remaining window and append whatever follows the committed
-    /// text. This pass re-covers committed audio, which is aligned away. `Err`
-    /// means the audio could not be prepared, so the tail was never decoded.
+    /// text, rewording the committed words it covers. `Err` means the audio
+    /// could not be prepared, so the tail was never decoded.
     fn finish(
         mut self,
         new_audio: &[f32],
         native_rate: u32,
         engine: &TranscriptionEngine,
-        language: Option<&str>,
+        hints: &Hints,
     ) -> Result<FinalText, String> {
         if native_rate == 0 {
             return Ok(FinalText::complete(self.text()));
@@ -414,7 +430,7 @@ impl LocalAgreementSession {
             &leveled,
             &prompt,
             Pass::Final,
-            language,
+            hints,
         ) {
             Ok(Decoded {
                 segments,
@@ -422,17 +438,16 @@ impl LocalAgreementSession {
             }) => {
                 let hyp: Vec<Word> = segments.into_iter().flat_map(|s| s.words).collect();
                 let norm: Vec<String> = hyp.iter().map(|w| normalize_word(&w.text)).collect();
-                // As in `poll`: an empty decode leaves the last hypothesis standing.
-                if hyp.is_empty() {
-                    let pending = self.segments.into_iter().flat_map(|s| s.words);
-                    self.committed.extend(pending.skip(self.hyp_committed));
-                    return Ok(FinalText {
-                        text: join_words(&self.committed),
-                        complete: !truncated,
-                    });
+                let seam = self.seam(&norm);
+                if seam.skipped < hyp.len() {
+                    self.committed.truncate(seam.kept);
+                    self.committed.extend(hyp.into_iter().skip(seam.skipped));
+                } else {
+                    // As in `poll`: without the speech, the last hypothesis stands.
+                    let pending = self.segments.iter().flat_map(|s| &s.words);
+                    self.committed
+                        .extend(pending.skip(self.hyp_committed).cloned());
                 }
-                let overlap = trailing_overlap(&self.committed_norm, &norm, self.in_window());
-                self.committed.extend(hyp.into_iter().skip(overlap));
                 Ok(FinalText {
                     text: self.text(),
                     complete: !truncated,
@@ -446,76 +461,107 @@ impl LocalAgreementSession {
     }
 }
 
-/// Finalize a recording in the saved `language`: decode the audio the session
-/// hasn't committed yet and return the transcript. No session decodes the whole
-/// buffer in one pass. `Err` means the audio could not be prepared.
+/// Finalize a recording: decode the audio the session hasn't committed yet and
+/// return the transcript. No session decodes the whole buffer in one pass. `Err`
+/// means the audio could not be prepared.
 pub fn finalize(
     session: Option<LocalAgreementSession>,
     buffer: &[f32],
     native_rate: u32,
     engine: &TranscriptionEngine,
-    language: Option<&str>,
+    hints: &Hints,
 ) -> Result<FinalText, String> {
     let session = session.unwrap_or_default();
     let start = session.fed().min(buffer.len());
-    session.finish(&buffer[start..], native_rate, engine, language)
+    session.finish(&buffer[start..], native_rate, engine, hints)
 }
 
-/// How many leading words of `hypothesis` restate the tail of `committed`.
-/// Re-decodes may reword it slightly ("as" → "ask not"), so a run need only
-/// stay within [`OVERLAP_WORDS_PER_EDIT`].
-///
-/// `in_window` is how many committed words the window's audio still covers,
-/// which the hypothesis restates give or take a reworded word or two. A run
-/// that far from it is new speech repeating the last committed word, not the
-/// seam; with no run that close, the count itself is the best guess. Unknown,
-/// the longest run wins, each edit costing it the words that allow one: the
-/// last committed word itself may be the reworded one ("misses" → "Mrs.").
-fn trailing_overlap(
-    committed: &[String],
-    hypothesis: &[String],
-    in_window: Option<usize>,
-) -> usize {
-    let Some(last) = committed.last() else {
-        return 0;
-    };
-    let runs = (1..=hypothesis.len())
-        .filter_map(|end| Some((end, tail_edits(committed, &hypothesis[..end])?)));
-    match in_window {
-        Some(expected) => runs
-            .filter(|&(end, _)| hypothesis[end - 1] == *last)
-            .map(|(end, _)| (end.abs_diff(expected), end))
-            .filter(|&(off, _)| off <= expected / OVERLAP_WORDS_PER_EDIT)
-            .min_by_key(|&(off, end)| (off, std::cmp::Reverse(end)))
-            .map_or(expected.min(hypothesis.len()), |(_, end)| end),
-        None => runs
-            .max_by_key(|&(end, edits)| (end.saturating_sub(edits * OVERLAP_WORDS_PER_EDIT), end))
-            .map_or(0, |(end, _)| end),
+/// Where a hypothesis takes over from the committed text.
+#[derive(Debug, PartialEq, Eq)]
+struct Seam {
+    /// Committed words that stay.
+    kept: usize,
+    /// Leading hypothesis words left out, as the committed ones they restate stay.
+    skipped: usize,
+    /// Leading hypothesis words that restate committed ones.
+    restated: usize,
+}
+
+/// How many leading words of `hypothesis` restate `covered`, the committed words
+/// in its audio, and in how many letters they differ. `None` when none do.
+/// Compared by letters: a re-decode may split a word ("seagoing" → "sea going").
+/// Of equally close runs the shortest, so a real word is never taken for a guess
+/// it replaced.
+fn restated_words(covered: &[String], hypothesis: &[String]) -> Option<(usize, usize)> {
+    let letters: Vec<char> = covered.iter().flat_map(|w| w.chars()).collect();
+    let heard: Vec<char> = hypothesis.iter().flat_map(|w| w.chars()).collect();
+    let edits = edits_to_prefixes(letters.iter(), heard.iter());
+    let ends = hypothesis.iter().scan(0, |end, word| {
+        *end += word.chars().count();
+        Some(*end)
+    });
+    std::iter::once(0)
+        .chain(ends)
+        .enumerate()
+        // Punctuation on its own has no letters: it goes with the word before.
+        .min_by_key(|&(words, end)| (edits[end], end, std::cmp::Reverse(words)))
+        .map(|(words, end)| (words, edits[end]))
+        .filter(|&(_, edits)| edits * 2 <= letters.len())
+}
+
+/// The seam when it is unknown how much committed text the window covers: the
+/// longest run of leading `hypothesis` words that restates a tail of
+/// `committed`, each reworded word ("misses" → "Mrs.") costing it
+/// [`OVERLAP_WORDS_PER_EDIT`].
+fn trailing_overlap(committed: &[String], hypothesis: &[String]) -> Seam {
+    let (tail, restated) = (1..=hypothesis.len())
+        .filter_map(|end| {
+            let (tail, edits) = closest_tail(committed, &hypothesis[..end])?;
+            Some((
+                end.saturating_sub(edits * OVERLAP_WORDS_PER_EDIT),
+                end,
+                tail,
+            ))
+        })
+        .max()
+        .map_or((0, 0), |(_, end, tail)| (tail, end));
+    Seam {
+        kept: committed.len() - tail,
+        skipped: 0,
+        restated,
     }
 }
 
-/// Fewest word edits between `run` and a tail of `committed`, `None` over the
-/// allowance. Back to front, so one pass covers every tail length.
-fn tail_edits(committed: &[String], run: &[String]) -> Option<usize> {
-    let longest_tail = (run.len() + run.len() / OVERLAP_WORDS_PER_EDIT).min(committed.len());
-    let tail: Vec<&String> = committed.iter().rev().take(longest_tail).collect();
-    // `row[k]`: edits between the last `k` committed words and the run so far.
-    let mut row: Vec<usize> = (0..=tail.len()).collect();
-    for (done, word) in run.iter().rev().enumerate() {
+/// The tail of `committed` fewest word edits from `run`, as its length and
+/// those edits, `None` over the allowance.
+fn closest_tail(committed: &[String], run: &[String]) -> Option<(usize, usize)> {
+    let longest = (run.len() + run.len() / OVERLAP_WORDS_PER_EDIT).min(committed.len());
+    // Back to front, so one pass covers every tail length.
+    edits_to_prefixes(run.iter().rev(), committed.iter().rev().take(longest))
+        .into_iter()
+        .enumerate()
+        .skip(1)
+        .filter(|&(tail, edits)| edits * OVERLAP_WORDS_PER_EDIT <= tail.max(run.len()))
+        .min_by_key(|&(tail, edits)| (edits, tail.abs_diff(run.len())))
+}
+
+/// Edits between all of `items` and each prefix of `other`, by its length.
+fn edits_to_prefixes<'a, T: PartialEq + 'a>(
+    items: impl Iterator<Item = &'a T>,
+    other: impl Iterator<Item = &'a T>,
+) -> Vec<usize> {
+    let other: Vec<&T> = other.collect();
+    let mut row: Vec<usize> = (0..=other.len()).collect();
+    for item in items {
         let mut diagonal = row[0];
-        row[0] = done + 1;
-        for (k, committed_word) in tail.iter().enumerate() {
-            let substitute = diagonal + usize::from(*committed_word != word);
+        row[0] += 1;
+        for (k, other_item) in other.iter().enumerate() {
+            let substitute = diagonal + usize::from(*other_item != item);
             diagonal = row[k + 1];
             row[k + 1] = substitute.min(row[k] + 1).min(diagonal + 1);
         }
     }
-    row.iter()
-        .enumerate()
-        .skip(1)
-        .filter(|&(k, &edits)| edits * OVERLAP_WORDS_PER_EDIT <= k.max(run.len()))
-        .map(|(_, &edits)| edits)
-        .min()
+    row
 }
 
 /// Models flip "Okay," ↔ "okay" between decodes; agreement shouldn't reset over that.
@@ -569,7 +615,7 @@ impl LeadingSpeech {
             let start = self.scanned;
             self.scanned += vad::FRAME;
             if detector.predict(frame.as_slice()).as_f32() >= vad::SPEECH_ENTER {
-                self.found = Some(start.saturating_sub(VAD_PAD_FRAMES * vad::FRAME));
+                self.found = Some(start.saturating_sub(vad::KEEP_BEFORE * vad::FRAME));
                 self.detector = None;
                 break;
             }
@@ -579,7 +625,7 @@ impl LeadingSpeech {
 }
 
 /// First sample of confident speech in a 16 kHz buffer, padded back by
-/// [`VAD_PAD_FRAMES`].
+/// [`vad::KEEP_BEFORE`].
 ///
 /// Only the lead-in is ever trimmed — marking the *end* of speech this way
 /// silently truncates real dictation. Interior pauses are left alone.
@@ -587,7 +633,7 @@ fn lead_speech_offset(samples_16k: &[f32]) -> Option<usize> {
     // A trailing partial frame is ignored; at 16 ms it is below our padding.
     let first = vad::speech_frames(samples_16k).iter().position(|&s| s)?;
 
-    let start = first.saturating_sub(VAD_PAD_FRAMES) * vad::FRAME;
+    let start = first.saturating_sub(vad::KEEP_BEFORE) * vad::FRAME;
     (start < samples_16k.len()).then_some(start)
 }
 

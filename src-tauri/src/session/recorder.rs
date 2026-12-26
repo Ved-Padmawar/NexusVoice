@@ -1,31 +1,32 @@
 //! The recording lifecycle: arm the microphone, run the decoders while
 //! the user speaks, and on stop hand the captured audio to finalize.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-use crate::audio::{
-    chime::Chime, error::friendly_capture_error, MicStream, RecordingBuffer, WaveformMeter,
-};
-use crate::bridge::events::{TranscriptionComplete, TranscriptionError, TranscriptionWarning};
-use crate::host::Host;
-use crate::jobs::Jobs;
+use crate::audio::{chime::Chime, error::friendly_capture_error, MicStream, RecordingBuffer};
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::cache::{EngineCache, EngineLease};
 use crate::models::catalog::ModelEntry;
-use crate::models::decode::LocalAgreementSession;
+use crate::models::decode::Live;
 use crate::models::library::ModelLibrary;
+use crate::models::Hints;
 use crate::platform::focus::FocusTarget;
-use crate::server::Server;
+use crate::server::{dictation::Answer, Server};
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
+use crate::text::cleanup::Cleanup;
+use crate::text::dictionary::Dictionary;
+use crate::turns::{DictationTurn, Turns};
 
+use super::events::{TranscriptionComplete, TranscriptionError, TranscriptionWarning};
 use super::finalize::{self, Audio, Recording, Source};
-use super::workers::{self, Capture, Generation};
+use super::workers::{self, Take};
 
 /// The post-roll alone is 0.2 s, so this only drops a tap.
 const MIN_DURATION_SECS: f64 = 0.3;
@@ -34,8 +35,6 @@ const READY_TIMEOUT: Duration = Duration::from_secs(3);
 /// Silence left where a hands-free dictation was paused; long enough for the
 /// model to hear a sentence end.
 const PAUSE_GAP_MS: usize = 1000;
-/// How often work waiting on a recording looks again.
-const IDLE_POLL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -141,9 +140,36 @@ pub enum RecordError {
 /// Where a recording is decoded, fixed when it starts.
 enum Decoder {
     /// This PC, holding on to the model.
-    Local(EngineLease),
+    Local {
+        lease: EngineLease,
+        live: JoinHandle<Live>,
+    },
     /// The server, on the model it had then.
-    Server(&'static ModelEntry),
+    Server {
+        model: &'static ModelEntry,
+        answer: JoinHandle<Answer>,
+    },
+}
+
+enum Decoded {
+    Local {
+        lease: EngineLease,
+        live: Live,
+    },
+    Server {
+        model: &'static ModelEntry,
+        /// `None` if the decode died.
+        answer: Option<Answer>,
+    },
+}
+
+/// The recording in progress. All it needs goes away with it.
+struct Current {
+    take: Arc<Take>,
+    decoder: Decoder,
+    focus: Option<FocusTarget>,
+    /// Silence inserted at resumes: in the audio, but not speaking time.
+    pause_gap: usize,
 }
 
 pub struct Recorder {
@@ -156,26 +182,15 @@ pub struct Recorder {
     /// What the windows see; written only by `publish`.
     view: Store<RecordingSnapshot>,
     inputs: OnceLock<tokio::sync::mpsc::UnboundedSender<Request>>,
-    /// Silence inserted at resumes: in the buffer, but not speaking time.
-    pause_gap_samples: AtomicUsize,
-    capture: Capture,
+    mic: Arc<MicStream>,
     chime: Chime,
-    focus: Mutex<Option<FocusTarget>>,
-    decoder: Mutex<Option<Decoder>>,
+    current: Mutex<Option<Current>>,
+    /// The engine, from the start until the text is delivered.
+    turn: Mutex<Option<DictationTurn>>,
 }
 
 impl Recorder {
     pub fn new() -> Self {
-        let paused = Arc::new(AtomicBool::new(false));
-        let audio = Arc::new(Mutex::new(RecordingBuffer::default()));
-        let sample_rate = Arc::new(Mutex::new(44_100));
-        let waveform = Arc::new(WaveformMeter::new(44_100));
-        let mic = Arc::new(MicStream::new(
-            Arc::clone(&audio),
-            Arc::clone(&sample_rate),
-            Arc::clone(&waveform),
-            Arc::clone(&paused),
-        ));
         Self {
             phase: Mutex::new(Phase::Idle),
             restarting: AtomicBool::new(false),
@@ -185,37 +200,15 @@ impl Recorder {
                 deferred: Vec::new(),
             }),
             inputs: OnceLock::new(),
-            pause_gap_samples: AtomicUsize::new(0),
-            capture: Capture {
-                generation: Generation::default(),
-                capturing: Arc::new(AtomicBool::new(false)),
-                audio,
-                sample_rate,
-                waveform,
-                mic,
-                paused,
-                session: Arc::new(Mutex::new(None)),
-                language: Arc::new(Mutex::new(None)),
-                streamed: Arc::new(Mutex::new(None)),
-                answer: Arc::new(Mutex::new(None)),
-                discarded: Arc::new(AtomicBool::new(false)),
-                stream_done: Arc::new((Mutex::new(true), Condvar::new())),
-            },
+            mic: Arc::new(MicStream::new()),
             chime: Chime::new(),
-            focus: Mutex::new(None),
-            decoder: Mutex::new(None),
+            current: Mutex::new(None),
+            turn: Mutex::new(None),
         }
     }
 
     pub fn status(&self) -> RecordingStatus {
         status_of(*lock_recovering(&self.phase))
-    }
-
-    /// Wait out a recording, until its text is delivered.
-    pub async fn until_idle(&self) {
-        while self.status() != RecordingStatus::Idle {
-            tokio::time::sleep(IDLE_POLL).await;
-        }
     }
 
     /// `engine` owns the model and language a recording keeps.
@@ -321,23 +314,21 @@ impl Recorder {
     /// Runs `apply` as its own task, so a panic cannot end the request loop.
     async fn apply_supervised(&self, app: &AppHandle, action: Action) -> Result<(), RecordError> {
         let task_app = app.clone();
-        let outcome = tauri::async_runtime::spawn(async move {
+        let task = tauri::async_runtime::spawn(async move {
             task_app.state::<Self>().apply(&task_app, action).await
-        })
-        .await;
-        outcome.unwrap_or_else(|e| {
-            log::error!("recorder task failed: {e}");
-            self.recover(app);
-            Err(RecordError::Failed)
-        })
-    }
-
-    /// Back to idle after a task died holding the recording.
-    fn recover(&self, app: &AppHandle) {
-        self.capture.mic.disarm();
-        self.reset();
-        let _ = TranscriptionError("Recording failed unexpectedly. Please try again.".to_string())
-            .emit(app);
+        });
+        match task.await {
+            Ok(outcome) => outcome,
+            Err(e) => {
+                log::error!("recorder task failed: {e}");
+                self.abandon(&app.state::<EngineCache>()).await;
+                let _ = TranscriptionError(
+                    "Recording failed unexpectedly. Please try again.".to_string(),
+                )
+                .emit(app);
+                Err(RecordError::Failed)
+            }
+        }
     }
 
     async fn apply(&self, app: &AppHandle, action: Action) -> Result<(), RecordError> {
@@ -409,12 +400,11 @@ impl Recorder {
             ));
         }
         self.claim_start(mode)?;
-        app.state::<Jobs>().yield_to_dictation();
-        app.state::<Host>().yield_to_dictation();
+        *lock_recovering(&self.turn) = Some(app.state::<Turns>().dictate());
         self.publish(app);
         self.prepare(app, focus, on_server);
 
-        let ready = self.capture.mic.ready_signal();
+        let ready = self.mic.ready_signal();
         let timed_out = tauri::async_runtime::spawn_blocking(move || {
             let (lock, cvar) = &*ready;
             let (_guard, wait) = cvar
@@ -426,7 +416,6 @@ impl Recorder {
         .unwrap_or(false);
 
         let Some(e) = self
-            .capture
             .mic
             .take_error()
             .or_else(|| timed_out.then(|| "microphone is not responding".to_string()))
@@ -437,57 +426,53 @@ impl Recorder {
             }
             return Ok(());
         };
-        self.capture.mic.disarm();
-        self.reset();
+        self.abandon(&app.state::<EngineCache>()).await;
         let _ = TranscriptionError(friendly_capture_error(&e)).emit(app);
         Err(RecordError::Capture(e))
     }
 
-    /// Clear the previous recording's state, arm the mic and start the workers.
-    /// The mic is held open across recordings, so arming is an atomic store,
-    /// not a device open.
+    /// Arm the mic and start the workers. The mic is held open across
+    /// recordings, so arming is an atomic store, not a device open.
     fn prepare(&self, app: &AppHandle, focus: Option<FocusTarget>, on_server: bool) {
-        // First, so leftover workers go stale before their buffers are replaced.
-        let ticket = self.capture.generation.begin();
-        self.capture.paused.store(false, Ordering::SeqCst);
-        self.pause_gap_samples.store(0, Ordering::SeqCst);
-        {
-            let rate = *lock_recovering(&self.capture.sample_rate) as usize;
-            lock_recovering(&self.capture.audio).reset(rate);
-        }
-        *lock_recovering(&self.capture.session) = Some(LocalAgreementSession::new());
-        *lock_recovering(&self.capture.streamed) = None;
-        *lock_recovering(&self.capture.answer) = None;
-        self.capture.discarded.store(false, Ordering::SeqCst);
-        // The hotkey press is the moment the focused app means anything.
-        *lock_recovering(&self.focus) = focus;
         let settings = app.state::<Settings>();
-        let (language, decoder) = if on_server {
-            (
-                settings.language(),
-                Decoder::Server(settings.active_model()),
-            )
-        } else {
-            let lease = app.state::<EngineCache>().lease(&settings);
-            (lease.language().map(str::to_string), Decoder::Local(lease))
+        let lease = (!on_server).then(|| app.state::<EngineCache>().lease(&settings));
+        let language = lease.as_ref().map_or_else(
+            || settings.language(),
+            |lease| lease.language().map(str::to_string),
+        );
+        let hints = Hints {
+            language,
+            vocabulary: app.state::<Dictionary>().vocabulary(),
         };
-        *lock_recovering(&self.capture.language) = language;
-        *lock_recovering(&self.decoder) = Some(decoder);
+        Cleanup::warm(app);
 
-        self.capture.capturing.store(true, Ordering::SeqCst);
         // Arm first: it clears the previous error, which the open below may set.
-        self.capture.mic.arm();
-        if app.state::<Settings>().pill().start_sound {
+        self.mic.arm();
+        if settings.pill().start_sound {
             self.chime.warm();
         }
-        self.capture
-            .mic
-            .warm_up(app.state::<Settings>().input_device());
+        self.mic.warm_up(settings.input_device());
 
-        if !on_server {
+        let take = Arc::new(Take::new(Arc::clone(&self.mic), hints));
+        workers::spawn_waveform(app, &take);
+        let decoder = if let Some(lease) = lease {
             load_engine(app);
-        }
-        workers::spawn_all(app, &self.capture, &ticket, on_server);
+            Decoder::Local {
+                lease,
+                live: workers::spawn_here(app, &take),
+            }
+        } else {
+            Decoder::Server {
+                model: settings.active_model(),
+                answer: workers::spawn_on_server(app, &take),
+            }
+        };
+        *lock_recovering(&self.current) = Some(Current {
+            take,
+            decoder,
+            focus,
+            pause_gap: 0,
+        });
     }
 
     fn pause(&self) -> Result<(), RecordError> {
@@ -496,7 +481,7 @@ impl Recorder {
             Phase::Paused,
             RecordError::NotRecording,
         )?;
-        self.capture.paused.store(true, Ordering::SeqCst);
+        self.mic.pause();
         self.chime.cancel();
         Ok(())
     }
@@ -508,7 +493,7 @@ impl Recorder {
             RecordError::NotPaused,
         )?;
         self.mark_pause_in_audio();
-        self.capture.paused.store(false, Ordering::SeqCst);
+        self.mic.resume();
         Ok(())
     }
 
@@ -516,19 +501,17 @@ impl Recorder {
     /// together and the model would write them as one sentence. A stretch of
     /// silence keeps the pause audible to it.
     fn mark_pause_in_audio(&self) {
-        let rate = *lock_recovering(&self.capture.sample_rate) as usize;
-        let mut audio = lock_recovering(&self.capture.audio);
-        if !audio.is_empty() {
-            let gap = rate * PAUSE_GAP_MS / 1000;
-            audio.extend(std::iter::repeat_n(0.0, gap));
-            self.pause_gap_samples.fetch_add(gap, Ordering::SeqCst);
+        let gap = self.mic.sample_rate() as usize * PAUSE_GAP_MS / 1000;
+        let marked = self.mic.read(|audio| {
+            let marked = !audio.is_empty();
+            if marked {
+                audio.extend(std::iter::repeat_n(0.0, gap));
+            }
+            marked
+        });
+        if let Some(current) = lock_recovering(&self.current).as_mut().filter(|_| marked) {
+            current.pause_gap += gap;
         }
-    }
-
-    fn speaking_seconds(&self, recorded: usize, sample_rate: u32) -> Option<f64> {
-        let spoken = recorded.saturating_sub(self.pause_gap_samples.load(Ordering::SeqCst));
-        #[allow(clippy::cast_precision_loss)]
-        (sample_rate > 0 && spoken > 0).then(|| spoken as f64 / f64::from(sample_rate))
     }
 
     fn transition(
@@ -573,7 +556,7 @@ impl Recorder {
 
     async fn commit(&self, app: &AppHandle) -> Result<(), RecordError> {
         self.claim_finish(Mode::Dictation)?;
-        self.capture.paused.store(false, Ordering::SeqCst);
+        self.mic.resume();
         self.publish(app);
         self.finish(app).await;
         Ok(())
@@ -588,22 +571,31 @@ impl Recorder {
             }
             *phase = Phase::Finalizing;
         }
-        self.capture.discarded.store(true, Ordering::SeqCst);
-        self.capture.capturing.store(false, Ordering::SeqCst);
+        self.abandon(engine).await;
+    }
+
+    async fn abandon(&self, engine: &EngineCache) {
+        let current = lock_recovering(&self.current).take();
+        if let Some(current) = &current {
+            current.take.discard();
+        }
         self.chime.cancel();
-        self.capture.mic.disarm();
-        // Stops the decode in flight, so the workers below finish at once.
+        self.mic.disarm();
+        // Stops the decode in flight, so the wait below is short.
         if let Some(engine) = engine.loaded() {
             engine.cancel();
         }
-        // The next recording clears the buffer this worker still reads.
-        self.wait_for_stream_done().await;
-        lock_recovering(&self.capture.session).take();
+        // The next recording clears the audio this worker still reads.
+        match current.map(|current| current.decoder) {
+            Some(Decoder::Local { live, .. }) => drop(live.await),
+            Some(Decoder::Server { answer, .. }) => drop(answer.await),
+            None => {}
+        }
         self.reset();
     }
 
     pub fn set_keep_mic_open(&self, keep: bool) {
-        self.capture.mic.set_keep_open(keep);
+        self.mic.set_keep_open(keep);
         self.chime.set_keep_open(keep);
     }
 
@@ -620,7 +612,7 @@ impl Recorder {
     fn release_mic_or_defer(&self) -> bool {
         let phase = lock_recovering(&self.phase);
         if *phase == Phase::Idle {
-            self.capture.mic.close();
+            self.mic.close();
             return false;
         }
         !self.mic_change_pending.swap(true, Ordering::SeqCst)
@@ -628,20 +620,21 @@ impl Recorder {
 
     /// The app is exiting: stop everything and release the device.
     pub fn shutdown(&self) {
-        self.capture.capturing.store(false, Ordering::SeqCst);
+        if let Some(current) = lock_recovering(&self.current).take() {
+            current.take.stop();
+        }
         self.reset();
-        self.capture.mic.shutdown();
+        self.mic.shutdown();
     }
 
     fn reset(&self) {
-        self.capture.capturing.store(false, Ordering::SeqCst);
-        self.capture.paused.store(false, Ordering::SeqCst);
-        lock_recovering(&self.focus).take();
-        lock_recovering(&self.decoder).take();
-        let mut phase = lock_recovering(&self.phase);
-        // The next recording opens the saved device anyway.
-        self.mic_change_pending.store(false, Ordering::SeqCst);
-        *phase = Phase::Idle;
+        {
+            let mut phase = lock_recovering(&self.phase);
+            // The next recording opens the saved device anyway.
+            self.mic_change_pending.store(false, Ordering::SeqCst);
+            *phase = Phase::Idle;
+        }
+        lock_recovering(&self.turn).take();
     }
 
     /// Stop capturing and hand the audio to finalize. Every outcome reaches
@@ -650,10 +643,14 @@ impl Recorder {
         // Before capture stops: a long recording would otherwise look idle and
         // the watcher could unload the engine this stop is about to use.
         app.state::<EngineCache>().touch();
-        self.capture.capturing.store(false, Ordering::SeqCst);
+        let Some(current) = lock_recovering(&self.current).take() else {
+            self.reset();
+            return;
+        };
+        current.take.stop();
         self.chime.cancel();
 
-        let mic = Arc::clone(&self.capture.mic);
+        let mic = Arc::clone(&self.mic);
         tauri::async_runtime::spawn_blocking(move || mic.disarm_after_post_roll())
             .await
             .ok();
@@ -662,21 +659,27 @@ impl Recorder {
         if let Some(engine) = app.state::<EngineCache>().loaded() {
             engine.interrupt();
         }
-        self.wait_for_stream_done().await;
+        // The engine's deadlines, and the server connection's, bound the wait.
+        // A decode that died leaves finalize the whole recording.
+        let decoded = match current.decoder {
+            Decoder::Local { lease, live } => Decoded::Local {
+                lease,
+                live: live.await.unwrap_or_default(),
+            },
+            Decoder::Server { model, answer } => Decoded::Server {
+                model,
+                answer: answer.await.ok(),
+            },
+        };
 
-        // Session first, audio buffer second: the lock order the workers use.
-        // Taking the session waits for an interrupted decode to stop.
-        let session = lock_recovering(&self.capture.session).take();
-        let streamed = lock_recovering(&self.capture.streamed).take();
-        let answer = lock_recovering(&self.capture.answer).take();
-        let samples = lock_recovering(&self.capture.audio).take();
-        let sample_rate = *lock_recovering(&self.capture.sample_rate);
-
-        let duration_seconds = self.speaking_seconds(samples.len(), sample_rate);
+        let samples = self.mic.read(RecordingBuffer::take);
+        let sample_rate = self.mic.sample_rate();
+        let duration_seconds = speaking_seconds(samples.len(), current.pause_gap, sample_rate);
 
         // Set when the mic died mid-recording; what it captured first still counts.
-        let mic_error = self.capture.mic.take_error();
+        let mic_error = self.mic.take_error();
         if duration_seconds.is_none_or(|secs| secs < MIN_DURATION_SECS) {
+            drop(decoded);
             self.reset();
             let _ = match mic_error {
                 Some(e) => TranscriptionError(friendly_capture_error(&e)).emit(app),
@@ -697,30 +700,26 @@ impl Recorder {
             .emit(app);
         }
 
-        let focus = lock_recovering(&self.focus).take();
+        let focus = current.focus;
         let audio = Audio {
             samples,
             sample_rate,
             duration_seconds,
         };
-        let settings = app.state::<Settings>();
-        let Some(decoder) = lock_recovering(&self.decoder).take() else {
-            self.reset();
-            return;
-        };
-        let source = match decoder {
-            Decoder::Server(model) => Source::Server { answer, model },
-            Decoder::Local(lease) => {
+        let source = match decoded {
+            Decoded::Server { model, answer } => Source::Server { answer, model },
+            Decoded::Local { lease, live } => {
+                let settings = app.state::<Settings>();
                 match app.state::<EngineCache>().get_or_load(&settings).await {
                     Ok(engine) => Source::Local {
                         engine,
                         lease,
-                        session: session.map(Box::new),
-                        streamed,
+                        live,
                     },
                     Err(e) => {
                         log::error!("engine load failed: {e}");
                         finalize::keep_untranscribed(app, audio, focus).await;
+                        drop(lease);
                         self.reset();
                         let _ = TranscriptionError(e).emit(app);
                         return;
@@ -728,12 +727,11 @@ impl Recorder {
                 }
             }
         };
-        let language = lock_recovering(&self.capture.language).clone();
         finalize::run(
             app,
             Recording {
                 source,
-                language,
+                hints: current.take.hints.clone(),
                 audio,
                 focus,
             },
@@ -741,21 +739,14 @@ impl Recorder {
         .await;
         self.reset();
     }
+}
 
-    /// The worker that streams the audio has its transcript only after capture
-    /// stops, so reading it straight away would lose the tail. The engine's
-    /// deadlines, and the server connection's, bound how long it can take.
-    async fn wait_for_stream_done(&self) {
-        let done = Arc::clone(&self.capture.stream_done);
-        tauri::async_runtime::spawn_blocking(move || {
-            let (lock, cvar) = &*done;
-            let _done = cvar
-                .wait_while(lock_recovering(lock), |done| !*done)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-        })
-        .await
-        .ok();
-    }
+/// How long the user spoke, in `recorded` samples of which `pause_gap` stand for
+/// pauses.
+fn speaking_seconds(recorded: usize, pause_gap: usize, sample_rate: u32) -> Option<f64> {
+    let spoken = recorded.saturating_sub(pause_gap);
+    #[allow(clippy::cast_precision_loss)]
+    (sample_rate > 0 && spoken > 0).then(|| spoken as f64 / f64::from(sample_rate))
 }
 
 /// Whether this PC has a model to load, or one loaded already.

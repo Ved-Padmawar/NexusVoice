@@ -5,7 +5,7 @@ import { commands } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import type { HotkeyKind } from '../../shared/types'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
-import { mirrored, useSlice } from '../../app/mirror'
+import { mirrored, useSlice } from '../../shared/mirror'
 
 type HotkeyConfig = {
   kind: HotkeyKind
@@ -168,7 +168,7 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
   return (
     <div ref={hotkeyRef} className="flex items-center gap-3 px-4 py-2.5">
       <span className={`grid size-8 shrink-0 place-items-center rounded-[10px] ${currentHotkey ? 'bg-accent-soft text-accent-ink' : 'bg-field text-muted ring-1 ring-line-soft ring-inset'}`}>
-        <Icon size={16} weight="duotone" />
+        <Icon size={16} weight="bold" />
       </span>
 
       <span className="min-w-0 flex-1">
@@ -220,7 +220,7 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
               onClick={cancelListening}
               className={`${ACTION} hover:bg-field hover:text-fg`}
             >
-              <XIcon size={14} />
+              <XIcon size={14} weight="bold" />
             </button>
           </>
         ) : (
@@ -232,7 +232,7 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
               onClick={startListening}
               className={`${ACTION} hover:bg-accent-soft hover:text-accent-ink`}
             >
-              <PencilSimpleIcon size={14} />
+              <PencilSimpleIcon size={14} weight="bold" />
             </button>
             <button
               type="button"
@@ -241,7 +241,7 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
               onClick={handleRemoveHotkey}
               className={`${ACTION} hover:bg-danger-soft hover:text-danger`}
             >
-              <XIcon size={14} />
+              <XIcon size={14} weight="bold" />
             </button>
           </>
         )}

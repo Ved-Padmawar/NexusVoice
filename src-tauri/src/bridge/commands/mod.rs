@@ -2,11 +2,10 @@
 #![allow(clippy::needless_pass_by_value)]
 
 //! Thin `#[tauri::command]` endpoints, grouped by domain. Business logic lives
-//! in the owners they call; shared response/error types in `dto` and `error`.
+//! in the owners they call; shared error type in `error`.
 
 mod cuda;
 mod data;
-pub(crate) mod dto;
 pub mod error;
 mod hotkey;
 mod injection;

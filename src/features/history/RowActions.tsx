@@ -18,7 +18,7 @@ export function RetranscribeButton({ id }: { id: number }) {
       onClick={() => void startRetranscribe(id)}
       className={ACTION_BUTTON}
     >
-      <ArrowsClockwiseIcon size={15} />
+      <ArrowsClockwiseIcon size={15} weight="bold" />
     </button>
   )
 }

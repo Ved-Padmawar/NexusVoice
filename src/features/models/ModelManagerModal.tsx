@@ -6,7 +6,7 @@ import { extractErrorMessage } from '../../shared/errors'
 import { plural } from '../../shared/utils'
 import { formatModelSize } from './models'
 import { VENDORS, vendorForFamily, isRaster } from '../../shared/vendors'
-import { mirrored } from '../../app/mirror'
+import { mirrored } from '../../shared/mirror'
 import { NO_MODELS, rescanModels, useCatalog, useDownloadedModels, useModelInUse } from './queries'
 import { useComputerName, useOnServer } from '../server/queries'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
@@ -107,7 +107,7 @@ export function ModelManagerModal({ open, onClose }: Props) {
                       onClick={() => setConfirming(model.variant)}
                       className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition-[color,background-color] hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <TrashIcon size={14} />
+                      <TrashIcon size={14} weight="bold" />
                     </button>
                   )}
                 </span>

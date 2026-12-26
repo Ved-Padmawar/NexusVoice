@@ -1,16 +1,4 @@
-use std::sync::{atomic::AtomicBool, Arc, Mutex};
-
 use super::{collapse_devices, grant_arm, InputDevice, MicStream};
-use crate::audio::{RecordingBuffer, WaveformMeter};
-
-fn mic() -> MicStream {
-    MicStream::new(
-        Arc::new(Mutex::new(RecordingBuffer::default())),
-        Arc::new(Mutex::new(44_100)),
-        Arc::new(WaveformMeter::new(44_100)),
-        Arc::new(AtomicBool::new(false)),
-    )
-}
 
 fn entry(id: &str, name: &str) -> (String, String) {
     (id.to_string(), name.to_string())
@@ -99,18 +87,24 @@ fn every_sample_format_stays_within_range() {
 
 #[test]
 fn a_new_recording_ignores_the_old_stream_until_its_device_is_open() {
-    let mic = mic();
+    let mic = MicStream::new();
     mic.arm();
     // The supervisor may still be swapping a stale "Default" device.
     assert!(!mic.shared.captures());
     assert!(mic.is_armed());
     grant_arm(&mic.shared);
     assert!(mic.shared.captures());
+
+    mic.pause();
+    assert!(!mic.shared.captures());
+    assert!(mic.is_armed(), "a paused recording keeps its device");
+    mic.resume();
+    assert!(mic.shared.captures());
 }
 
 #[test]
 fn a_disarm_while_the_device_opens_stays_disarmed() {
-    let mic = mic();
+    let mic = MicStream::new();
     mic.arm();
     mic.disarm();
     grant_arm(&mic.shared);

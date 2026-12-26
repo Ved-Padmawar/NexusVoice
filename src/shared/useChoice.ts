@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import type { Committed } from '../shared/bindings'
+import type { Committed } from './bindings'
 import { mirrored, type SliceName } from './mirror'
 
 type Pick = { value: unknown; save: (value: never) => Promise<Committed>; onError: (error: unknown) => void }

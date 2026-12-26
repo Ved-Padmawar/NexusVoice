@@ -4,7 +4,7 @@ import App, { StartupLoader } from './App.tsx'
 import { useAppStore } from './store/useAppStore'
 import { showMainWindow } from './showMainWindow'
 import { bootstrapMirror } from './mirrorBootstrap'
-import { ALL_SLICES } from './mirror'
+import { ALL_SLICES } from '../shared/mirror'
 
 attachConsole().catch(() => {})
 

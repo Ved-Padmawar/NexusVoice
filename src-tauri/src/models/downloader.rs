@@ -129,6 +129,39 @@ pub async fn download_file(
         .map_err(|e| describe_io(&e).into())
 }
 
+pub fn verified(path: &Path, sha256: &str) -> bool {
+    std::fs::File::open(path)
+        .and_then(|f| copy_hashed(std::io::BufReader::new(f), std::io::sink()))
+        .is_ok_and(|hash| hash == sha256)
+}
+
+/// Copy `reader` into `writer`, returning the hex SHA-256 of the bytes.
+pub fn copy_hashed(
+    mut reader: impl std::io::Read,
+    mut writer: impl std::io::Write,
+) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0; 1 << 20];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        writer.write_all(&buf[..n])?;
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        }))
+}
+
 /// Shown when a response carries more bytes than the catalog says.
 const TOO_LARGE: &str = "The download is larger than expected. Try again later.";
 
@@ -198,7 +231,9 @@ async fn transfer(
         .map_err(|e| describe_io(&e))?;
 
     let mut written = have;
-    let mut last_pct = pct_of(written, total);
+    let mut last_pct = pct_of(written, size);
+    // A resumed download starts where it stopped, not at 0.
+    on_progress(last_pct);
     let mut stream = response.bytes_stream();
 
     loop {
@@ -220,7 +255,7 @@ async fn transfer(
         file.write_all(&chunk).await.map_err(|e| describe_io(&e))?;
         written += chunk.len() as u64;
 
-        let pct = pct_of(written, total);
+        let pct = pct_of(written, size);
         if pct != last_pct {
             last_pct = pct;
             on_progress(pct);
@@ -328,13 +363,10 @@ fn parse_range_start(header: &str) -> Option<u64> {
         .ok()
 }
 
-/// Percentage of `total` that `written` represents, saturating at 100. A `total`
-/// of 0 (no Content-Length) reports 0 rather than dividing by zero.
-fn pct_of(written: u64, total: u64) -> u8 {
-    if total == 0 {
-        return 0;
-    }
-    u8::try_from((written * 100 / total).min(100)).unwrap_or(100)
+/// How much of `size` is `written`. There is always something to download, and
+/// never more than `size`.
+fn pct_of(written: u64, size: u64) -> u8 {
+    u8::try_from(written * 100 / size).unwrap_or(100)
 }
 
 /// Held for a download's length. Shared on the folder, so downloads overlap and

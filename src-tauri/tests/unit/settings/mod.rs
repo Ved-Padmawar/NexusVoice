@@ -19,11 +19,13 @@ fn a_fresh_install_starts_from_defaults_and_writes_the_file() {
 }
 
 #[test]
-fn a_file_from_before_saved_audio_and_paste_modes_keeps_its_choices() {
+fn a_file_from_before_newer_settings_keeps_its_choices() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join(FILE_NAME),
-        r#"{ "version": 1, "model": "whisper-small", "keepMicOpen": true }"#,
+        r#"{ "version": 1, "model": "whisper-small", "keepMicOpen": true, "server": { "saved": [
+            { "id": 1, "name": "GPU", "address": "http://gpu:7870", "hasKey": false, "model": null }
+        ] } }"#,
     )
     .unwrap();
     let settings = load(dir.path());
@@ -32,6 +34,7 @@ fn a_file_from_before_saved_audio_and_paste_modes_keeps_its_choices() {
     assert!(settings.keep_mic_open());
     assert_eq!(settings.saved_audio(), SavedAudio::default());
     assert_eq!(settings.read(|f| f.paste_mode), PasteMode::Auto);
+    assert_eq!(settings.saved_server(1).unwrap().icon, ServerIcon::Server);
 }
 
 #[test]
@@ -305,6 +308,23 @@ fn only_an_explicit_model_change_resets_an_incompatible_language() {
 }
 
 #[test]
+fn speech_is_english_only_when_nothing_else_can_come_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = load(dir.path());
+    let whisper = catalog::find("whisper-small");
+    settings.select_model(whisper).unwrap();
+    assert!(settings.speaks_english(), "the default language");
+    for other in [language::AUTO, "ja"] {
+        settings.set_language(Some(other.into())).unwrap();
+        assert!(!settings.speaks_english(), "{other}");
+    }
+    settings
+        .select_model(catalog::find("parakeet-tdt-0.6b-v2"))
+        .unwrap();
+    assert!(settings.speaks_english(), "a model of only English");
+}
+
+#[test]
 fn a_setup_language_drops_a_model_that_cannot_speak_it() {
     let dir = tempfile::tempdir().unwrap();
     let settings = load(dir.path());
@@ -330,10 +350,22 @@ fn each_server_keeps_its_own_key_until_it_is_removed() {
     let settings = load(dir.path());
     let key_in_use = || settings.server_access().and_then(|(_, key)| key);
     settings
-        .save_server(None, "GPU", "http://gpu:7870", Some("secret"))
+        .save_server(
+            None,
+            "GPU",
+            ServerIcon::Server,
+            "http://gpu:7870",
+            Some("secret"),
+        )
         .unwrap();
     settings
-        .save_server(None, "Office", "http://office:7870", None)
+        .save_server(
+            None,
+            "Office",
+            ServerIcon::Server,
+            "http://office:7870",
+            None,
+        )
         .unwrap();
     assert_eq!(key_in_use(), None);
 
@@ -345,7 +377,7 @@ fn each_server_keeps_its_own_key_until_it_is_removed() {
     // A later server that takes the number must not inherit the key.
     settings.remove_server(2).unwrap();
     settings
-        .save_server(None, "Other", "http://other:7870", None)
+        .save_server(None, "Other", ServerIcon::Server, "http://other:7870", None)
         .unwrap();
     assert_eq!(settings.secrets.api_key(ApiKey::Server(1)), None);
 }
@@ -368,7 +400,7 @@ fn sharing_takes_transcribing_back_to_this_pc() {
     let settings = load(dir.path());
     settings.set_sharing(true).unwrap();
     settings
-        .save_server(None, "GPU", "http://gpu:7870", None)
+        .save_server(None, "GPU", ServerIcon::Server, "http://gpu:7870", None)
         .unwrap();
     assert!(!settings.shares());
     settings.set_sharing(true).unwrap();
@@ -384,7 +416,7 @@ fn the_servers_model_is_active_only_while_it_transcribes() {
         .unwrap();
     settings.set_language(Some("fr".into())).unwrap();
     settings
-        .save_server(None, "GPU", "http://gpu:7870", None)
+        .save_server(None, "GPU", ServerIcon::Server, "http://gpu:7870", None)
         .unwrap();
 
     let english = Some("parakeet-unified-en-0.6b".to_string());

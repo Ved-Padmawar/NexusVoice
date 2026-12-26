@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
+import { useAppStore } from '../../../app/store/useAppStore'
 import { Dashboard } from '../../../features/history/Dashboard'
 import { invoke } from '@tauri-apps/api/core'
 import { mirror, renderWithQuery, settingsAt, type Send } from '../../utils'
@@ -56,6 +57,7 @@ type Backend = {
 function mockBackend({ transcripts = [], search = [], stats = null, pushToTalk = 'Ctrl+Space' }: Backend = {}) {
   mockInvoke.mockImplementation((cmd) => {
     if (cmd === 'get_transcripts') return Promise.resolve(transcripts)
+    if (cmd === 'get_model_catalog') return Promise.resolve([])
     if (cmd === 'search_transcripts') return Promise.resolve(search)
     if (cmd === 'get_usage_stats') return Promise.resolve(stats)
     if (cmd === 'get_daily_words') return Promise.resolve([])
@@ -177,12 +179,17 @@ describe('Dashboard — search', () => {
 })
 
 describe('Dashboard — stats', () => {
-  it('shows stat values when stats available', async () => {
+  it('shows the totals, and the model in use as the way to its settings', async () => {
     mockBackend({ stats: { totalWords: 1234, speakingTimeSeconds: 60, totalSessions: 5, avgPaceWpm: 120 } })
+    await send(settingsAt(1, { activeModel: 'whisper-tiny' }))
+    await send({ slice: 'models', rev: 1, value: [{ variant: 'whisper-tiny', displayName: 'Whisper Tiny', sizeBytes: 1 }] })
     renderDashboard()
     expect(await screen.findByText('1,234')).toBeInTheDocument()
     expect(screen.getByText('1m')).toBeInTheDocument()
     expect(screen.getByText('Dictations').closest('div')).toHaveTextContent('5')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Whisper Tiny' }))
+    expect(useAppStore.getState().activeSettingsTab).toBe('voice')
   })
 
   it('shows dash when stats are empty', async () => {

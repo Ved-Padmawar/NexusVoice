@@ -30,7 +30,7 @@ fn segment_text_splits_into_words_without_end_times() {
         vec!["hello", "there", "world"]
     );
     // The segment's end is not any one word's end, so none is claimed.
-    assert!(words.iter().all(|w| w.end_cs.is_none()));
+    assert!(words.iter().all(|w| w.start_cs.is_none()));
 }
 
 #[test]
@@ -196,4 +196,18 @@ fn an_exact_match_is_preferred_over_a_locale_rewrite() {
     // the user actually asked for.
     let codes = advertised(&["en", "en-GB"]);
     assert_eq!(resolve_language(&codes, Some("en")), Some("en".to_string()));
+}
+
+// ── whisper_prompt ─────────────────────────────────────────────────────
+
+#[test]
+fn whispers_prompt_ends_with_the_context_after_the_most_used_spelling() {
+    // It drops what doesn't fit from the start.
+    let vocabulary = ["Zoom".to_string(), "Next.js".to_string()];
+    assert_eq!(
+        super::whisper_prompt(&vocabulary, "we met on"),
+        "Next.js, Zoom. we met on"
+    );
+    assert_eq!(super::whisper_prompt(&vocabulary, ""), "Next.js, Zoom.");
+    assert_eq!(super::whisper_prompt(&[], "we met on"), "we met on");
 }

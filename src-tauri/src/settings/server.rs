@@ -4,11 +4,26 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ServerIcon {
+    #[default]
+    Server,
+    Desktop,
+    Laptop,
+    Home,
+    Office,
+    Cloud,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedServer {
     pub id: u32,
     pub name: String,
+    /// Files from before icons have none.
+    #[serde(default)]
+    pub icon: ServerIcon,
     pub address: String,
     /// Whether a key is saved for it.
     pub has_key: bool,

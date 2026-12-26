@@ -25,7 +25,7 @@ use crate::text::llm::FormatConfig;
 use formatter::{FormatterDraft, FormatterSettings, FormatterView};
 use secrets::ApiKey;
 pub use secrets::Secrets;
-use server::{HostSettings, SavedServer, ServerSettings};
+use server::{HostSettings, SavedServer, ServerIcon, ServerSettings};
 
 const FILE_NAME: &str = "settings.json";
 const VERSION: u32 = 1;
@@ -267,6 +267,7 @@ struct SettingsFile {
     keep_mic_open: bool,
     saved_audio: SavedAudio,
     paste_mode: PasteMode,
+    clean_speech: bool,
     formatter: FormatterSettings,
     pill: PillSettings,
 }
@@ -354,6 +355,8 @@ pub struct SettingsView {
     pub keep_mic_open: bool,
     pub saved_audio: SavedAudio,
     pub paste_mode: PasteMode,
+    /// Take out fillers and false starts with the cleanup model.
+    pub clean_speech: bool,
     pub formatter: FormatterView,
     pub pill: PillSettings,
 }
@@ -374,6 +377,7 @@ impl Slice for Saved {
             keep_mic_open: file.keep_mic_open,
             saved_audio: file.saved_audio,
             paste_mode: file.paste_mode,
+            clean_speech: file.clean_speech,
             formatter: file.formatter.view(&self.keyed),
             pill: file.pill,
         }))
@@ -537,10 +541,16 @@ impl Settings {
         self.read(|f| f.server.using == Some(id))
     }
 
-    pub fn rename_server(&self, id: u32, name: String) -> std::io::Result<Committed> {
+    pub fn relabel_server(
+        &self,
+        id: u32,
+        name: String,
+        icon: ServerIcon,
+    ) -> std::io::Result<Committed> {
         self.update(|saved| {
             if let Some(server) = saved.file.server.get_mut(id) {
                 server.name = name;
+                server.icon = icon;
             }
         })
     }
@@ -565,6 +575,7 @@ impl Settings {
         &self,
         id: Option<u32>,
         name: &str,
+        icon: ServerIcon,
         address: &str,
         api_key: Option<&str>,
     ) -> Result<(Committed, bool), String> {
@@ -582,6 +593,7 @@ impl Settings {
             let server = SavedServer {
                 id: id.unwrap_or(new_id),
                 name: name.to_string(),
+                icon,
                 address: address.to_string(),
                 has_key: api_key.is_some(),
                 model,
@@ -717,6 +729,23 @@ impl Settings {
 
     pub fn set_paste_mode(&self, mode: PasteMode) -> std::io::Result<Committed> {
         self.update(|s| s.file.paste_mode = mode)
+    }
+
+    pub fn clean_speech(&self) -> bool {
+        self.read(|f| f.clean_speech)
+    }
+
+    pub fn set_clean_speech(&self, clean: bool) -> std::io::Result<Committed> {
+        self.update(|s| s.file.clean_speech = clean)
+    }
+
+    /// Whether transcripts are known to be English before there is one.
+    pub fn speaks_english(&self) -> bool {
+        self.saved.read(|saved| {
+            let language = language::resolve(saved.file.language.as_deref());
+            !saved.active_model().multilingual
+                || language.is_some_and(|code| language::primary_of(code) == language::DEFAULT)
+        })
     }
 
     pub fn pill(&self) -> PillSettings {

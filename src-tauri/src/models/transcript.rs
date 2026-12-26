@@ -4,9 +4,9 @@
 #[derive(Debug, Clone, PartialEq)]
 pub struct Word {
     pub text: String,
-    /// End timestamp in centiseconds, `None` when the model reports no
+    /// Start timestamp in centiseconds, `None` when the model reports no
     /// per-word timing.
-    pub end_cs: Option<i64>,
+    pub start_cs: Option<i64>,
 }
 
 /// One decoded segment: its cleaned words plus where it ends on the decode's

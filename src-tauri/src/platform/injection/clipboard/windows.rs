@@ -56,8 +56,8 @@ use super::caret;
 use super::chord::{self, Chord};
 use super::settle::{Landing, Step, Timeline};
 use super::spacing::needs_space;
-use crate::bridge::events::TranscriptionWarning;
 use crate::platform::focus;
+use crate::session::events::TranscriptionWarning;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
 

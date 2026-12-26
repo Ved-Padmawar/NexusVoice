@@ -15,7 +15,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::library::{Download, DownloadedModel};
+use crate::models::library::LibraryState;
+use crate::models::Hints;
 
 /// Raised by any change an older client or server would misread.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -35,8 +36,8 @@ pub enum ClientMessage {
     /// Begin a dictation.
     Start {
         id: u32,
-        /// The saved language: a code, `auto`, or `None` for the default.
-        language: Option<String>,
+        #[serde(flatten)]
+        hints: Hints,
         /// Spoken as it is sent: decode along, and tell the text so far.
         /// Otherwise it is already recorded, and decoded once it is all in.
         live: bool,
@@ -73,7 +74,7 @@ pub enum ServerMessage {
         /// What its computer is called.
         name: String,
     },
-    State(ServerState),
+    State(LibraryState),
     /// The dictation's text so far. Only what is new of the settled part, so a
     /// long dictation doesn't send its beginning again with every word.
     Partial {
@@ -94,6 +95,8 @@ pub enum ServerMessage {
         heard_speech: bool,
         /// The transcript's language, if known.
         language: Option<String>,
+        #[serde(default)]
+        hinted: bool,
     },
     DictationFailed {
         id: u32,
@@ -107,13 +110,4 @@ pub enum ServerMessage {
         id: u32,
         message: String,
     },
-}
-
-/// What the server has, in the shapes its own windows show.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ServerState {
-    /// Catalog id of the model it transcribes with; `None` while it has none.
-    pub selected: Option<String>,
-    pub models: Vec<DownloadedModel>,
-    pub downloads: Vec<Download>,
 }

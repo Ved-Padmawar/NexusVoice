@@ -3,14 +3,14 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { queryClient } from '../../app/queryClient'
+import { queryClient } from '../../shared/queryClient'
 import { queryKeys } from '../../shared/queryKeys'
 import { NO_FILTERS, PAGE_SIZE, useDeleteTranscript, useHistoryFeed } from '../../features/history/queries'
 import { useDeleteDictionaryEntry, useDictionary, useUpdateDictionary } from '../../features/dictionary/queries'
 import type { DictionaryResponse } from '../../shared/bindings'
 import type { Transcript } from '../../shared/types'
 import { mirror, type Send } from '../utils'
-import { revisionOf, setWindowShown } from '../../app/mirror'
+import { revisionOf, setWindowShown } from '../../shared/mirror'
 
 type ToastOptions = { onAutoClose?: () => void; onDismiss?: () => void; action?: { onClick: () => void } }
 const toasts = vi.hoisted(() => [] as ToastOptions[])

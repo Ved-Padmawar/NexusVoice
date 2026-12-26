@@ -1,14 +1,14 @@
 use super::{
     common_prefix_len, from_ms, last_covered_pause, lead_speech_offset, normalize_word,
-    trailing_overlap, LeadingSpeech, LocalAgreementSession, VAD_PAD_FRAMES,
+    restated_words, trailing_overlap, LeadingSpeech, LocalAgreementSession, Seam,
 };
 use crate::models::transcript::{TimedSegment, Word};
 use crate::models::vad::{self, tests::voiced};
 
-fn word(text: &str, end_cs: i64) -> Word {
+fn word(text: &str, start_cs: i64) -> Word {
     Word {
         text: text.to_string(),
-        end_cs: Some(end_cs),
+        start_cs: Some(start_cs),
     }
 }
 
@@ -63,7 +63,7 @@ fn lead_speech_offset_trims_leading_silence_back_by_the_pad() {
     // still inside the silence rather than back at zero.
     let onset = lead_frames * vad::FRAME;
     assert!(offset < onset, "offset {offset} must not clip the onset");
-    assert!(onset - offset <= VAD_PAD_FRAMES * vad::FRAME);
+    assert!(onset - offset <= vad::KEEP_BEFORE * vad::FRAME);
 }
 
 #[test]
@@ -113,113 +113,132 @@ fn prompt_keeps_only_the_last_words() {
     assert!(tail.ends_with(" 39"));
 }
 
-// ── trailing_overlap ───────────────────────────────────────────────────
-// The alignment that replaced counting words. Getting this wrong either drops
-// the words a hypothesis did not restate or repeats the ones it did.
+// ── where a hypothesis meets the committed text ────────────────────────
+// Getting this wrong either drops words that were said or repeats them.
 
-#[test]
-fn overlap_is_zero_when_the_hypothesis_restates_nothing() {
-    assert_eq!(
-        trailing_overlap(&words(&["one", "two"]), &words(&["three"]), Some(0)),
-        0
-    );
+fn split(text: &str) -> Vec<String> {
+    words(&text.split(' ').collect::<Vec<_>>())
 }
 
 #[test]
-fn overlap_covers_a_hypothesis_that_restates_the_whole_window() {
-    let committed = words(&["one", "two", "three"]);
-    let hyp = words(&["two", "three", "four"]);
-    assert_eq!(trailing_overlap(&committed, &hyp, Some(2)), 2);
+fn restated_words_ends_where_the_covered_text_does() {
+    for (covered, hypothesis, restated) in [
+        ("two three", "two three four", Some(2)),
+        // jfk.wav: the re-decode said "ask not" where the committed text said "as".
+        (
+            "americans as what your country",
+            "ask not what your country can",
+            Some(5),
+        ),
+        // parakeet-tdt: one committed word came back as two.
+        (
+            "her seagoing qualities",
+            "her sea going qualities were",
+            Some(4),
+        ),
+        // whisper-small: a later "the" is no reason to skip "migration step".
+        (
+            "failure comes from the",
+            "failure comes from the migration step the",
+            Some(4),
+        ),
+        // parakeet-tdt: "but" was a guess at the end of the audio, "they" was said.
+        (
+            "highly of paul but",
+            "highly of paul they informed",
+            Some(3),
+        ),
+        // The cut took the committed word: nothing is restated.
+        ("heard", "and thus her", None),
+    ] {
+        assert_eq!(
+            restated_words(&split(covered), &split(hypothesis)).map(|(words, _)| words),
+            restated,
+            "{covered} / {hypothesis}"
+        );
+    }
 }
 
 #[test]
 fn overlap_prefers_the_longest_match_when_the_window_is_unknown() {
     // "the" alone also matches, but the four-word run is the likelier seam.
-    let committed = words(&["and", "the", "cat", "sat", "the"]);
-    let hyp = words(&["the", "cat", "sat", "the", "mat"]);
-    assert_eq!(trailing_overlap(&committed, &hyp, None), 4);
-}
-
-#[test]
-fn overlap_survives_a_hypothesis_one_word_short() {
-    // The old count-based skip shifted every later word for exactly this case.
-    let committed = words(&["alpha", "beta", "gamma"]);
     assert_eq!(
-        trailing_overlap(&committed, &words(&["gamma", "delta"]), Some(1)),
-        1
+        trailing_overlap(&split("and the cat sat the"), &split("the cat sat the mat")),
+        Seam {
+            kept: 1,
+            skipped: 0,
+            restated: 4
+        }
     );
-}
-
-#[test]
-fn overlap_tolerates_a_reworded_restatement() {
-    // jfk.wav: the re-decode said "ask not" where the committed text said "as".
-    let committed = words(&[
-        "americans",
-        "as",
-        "what",
-        "your",
-        "country",
-        "can",
-        "do",
-        "for",
-        "you",
-    ]);
-    let hyp = words(&[
-        "ask", "not", "what", "your", "country", "can", "do", "for", "you", "ask", "what", "you",
-    ]);
-    assert_eq!(trailing_overlap(&committed, &hyp, Some(9)), 9);
 }
 
 #[test]
 fn overlap_survives_a_reworded_last_word_after_a_pause_cut() {
     // parakeet-tdt, replayed: "misses" became "Mrs.", nothing matched, and the
     // whole window was committed again.
-    let committed = words(&["health", "is", "not", "good", "said", "misses"]);
-    let hyp = words(&["health", "is", "not", "good", "said", "mrs", "horton", "a"]);
-    assert_eq!(trailing_overlap(&committed, &hyp, None), 6);
+    assert_eq!(
+        trailing_overlap(
+            &split("health is not good said misses"),
+            &split("health is not good said mrs horton a")
+        ),
+        Seam {
+            kept: 0,
+            skipped: 0,
+            restated: 6
+        }
+    );
 }
 
 #[test]
 fn overlap_needs_an_exact_match_for_a_short_run() {
     // New speech that echoes the last words must not be dropped.
-    let committed = words(&["it", "was", "red"]);
-    let hyp = words(&["it", "is", "red", "now"]);
-    assert_eq!(trailing_overlap(&committed, &hyp, None), 0);
-}
-
-#[test]
-fn overlap_ends_where_the_window_says_not_at_a_later_repeat() {
-    // whisper-small, live: the later "the" passed the edit budget and dropped
-    // "migration step the" from the transcript.
-    let said = "i looked at the build logs this morning and the failure comes from the";
-    let committed = words(&said.split(' ').collect::<Vec<_>>());
-    let heard = format!("{said} migration step the database schema");
-    let hyp = words(&heard.split(' ').collect::<Vec<_>>());
-    assert_eq!(trailing_overlap(&committed, &hyp, Some(14)), 14);
-}
-
-#[test]
-fn a_restatement_too_reworded_to_match_is_not_committed_twice() {
-    // parakeet-110m, live: the re-decode fixed words the committed text got
-    // wrong, matched nothing, and the whole restatement was committed again.
-    let committed = words(&["the", "old", "column", "names"]);
-    let hyp = words(&[
-        "the", "seed", "script", "writes", "the", "old", "column", "names", "i",
-    ]);
-    assert_eq!(trailing_overlap(&committed, &hyp, Some(8)), 8);
+    assert_eq!(
+        trailing_overlap(&split("it was red"), &split("it is red now")),
+        Seam {
+            kept: 3,
+            skipped: 0,
+            restated: 0
+        }
+    );
 }
 
 #[test]
 fn new_speech_repeating_the_last_committed_word_is_kept_after_a_trim() {
     // "I like it. It works." cut after "it": the window holds no committed words.
-    let committed = words(&["i", "like", "it"]);
-    let hyp = words(&["it", "works"]);
-    assert_eq!(trailing_overlap(&committed, &hyp, Some(0)), 0);
+    let mut session = LocalAgreementSession::new();
+    session.set_committed(&["i", "like", "it"]);
+    for _ in 0..2 {
+        session.absorb(hypothesis(&["it", "works"], 800));
+    }
+    assert_eq!(session.text(), "i like it it works");
 }
 
 #[test]
-fn overlap_is_zero_against_empty_committed_text() {
-    assert_eq!(trailing_overlap(&[], &words(&["one"]), Some(0)), 0);
+fn a_word_guessed_at_the_end_of_the_audio_is_taken_back() {
+    // parakeet-tdt, live: two decodes agreed on a "but" nobody said, which
+    // stayed in the transcript and cost it the next real word.
+    let mut session = LocalAgreementSession::new();
+    for _ in 0..2 {
+        session.absorb(hypothesis(&["of", "paul", "but"], 1200));
+    }
+    for _ in 0..2 {
+        session.absorb(hypothesis(&["of", "paul", "they", "informed"], 1600));
+    }
+    assert_eq!(session.text(), "of paul they informed");
+}
+
+#[test]
+fn a_decode_that_skipped_speech_does_not_take_it_back() {
+    // whisper-base, live: one decode skipped "suggests his son may soon pass away".
+    let said = "violence to which a father suggests his son may soon pass away";
+    let said: Vec<&str> = said.split(' ').collect();
+    let mut session = LocalAgreementSession::new();
+    for _ in 0..2 {
+        session.absorb(hypothesis(&said, 9_000));
+    }
+    let skipped = [&said[..8], &["but", "the"]].concat();
+    session.absorb(hypothesis(&skipped, 9_000));
+    assert_eq!(session.text(), said.join(" "));
 }
 
 #[test]
@@ -245,8 +264,7 @@ fn hypothesis(texts: &[&str], end_ms: i64) -> Vec<TimedSegment> {
 fn nothing_is_committed_from_a_single_hypothesis() {
     // LocalAgreement-2 needs two decodes to agree before anything is confirmed.
     let mut session = LocalAgreementSession::new();
-    session.segments = hypothesis(&[" hello", " world"], 800);
-    session.absorb();
+    session.absorb(hypothesis(&[" hello", " world"], 800));
 
     assert_eq!(session.text(), "");
     assert_eq!(session.hyp_committed, 0);
@@ -255,12 +273,10 @@ fn nothing_is_committed_from_a_single_hypothesis() {
 #[test]
 fn agreeing_hypotheses_commit_their_shared_prefix() {
     let mut session = LocalAgreementSession::new();
-    session.segments = hypothesis(&[" the", " quick", " brown"], 1200);
-    session.absorb();
+    session.absorb(hypothesis(&[" the", " quick", " brown"], 1200));
 
     // Second decode agrees on "the quick" but revises the third word.
-    session.segments = hypothesis(&[" the", " quick", " brownish", " fox"], 1600);
-    session.absorb();
+    session.absorb(hypothesis(&[" the", " quick", " brownish", " fox"], 1600));
 
     assert_eq!(session.text(), "the quick");
     assert_eq!(session.hyp_committed, 2);
@@ -269,15 +285,12 @@ fn agreeing_hypotheses_commit_their_shared_prefix() {
 #[test]
 fn committed_text_survives_a_disagreeing_decode() {
     let mut session = LocalAgreementSession::new();
-    session.segments = hypothesis(&[" one", " two"], 800);
-    session.absorb();
-    session.segments = hypothesis(&[" one", " two"], 800);
-    session.absorb();
+    session.absorb(hypothesis(&[" one", " two"], 800));
+    session.absorb(hypothesis(&[" one", " two"], 800));
     assert_eq!(session.text(), "one two");
 
     // A later hypothesis that disagrees entirely past the committed prefix.
-    session.segments = hypothesis(&[" one", " two", " zebra"], 1200);
-    session.absorb();
+    session.absorb(hypothesis(&[" one", " two", " zebra"], 1200));
 
     assert_eq!(
         session.text(),
@@ -297,8 +310,7 @@ fn commits_accumulate_across_successive_agreements() {
         &[" alpha", " beta", " gamma", " delta"][..],
     ] {
         let end_ms = i64::try_from(texts.len()).expect("test length") * 400;
-        session.segments = hypothesis(texts, end_ms);
-        session.absorb();
+        session.absorb(hypothesis(texts, end_ms));
     }
 
     // Each decode confirms the previous one's new word.
@@ -309,10 +321,8 @@ fn commits_accumulate_across_successive_agreements() {
 #[test]
 fn punctuation_attaches_to_the_committed_word() {
     let mut session = LocalAgreementSession::new();
-    session.segments = hypothesis(&[" hello", ",", " world"], 1200);
-    session.absorb();
-    session.segments = hypothesis(&[" hello", ",", " world"], 1200);
-    session.absorb();
+    session.absorb(hypothesis(&[" hello", ",", " world"], 1200));
+    session.absorb(hypothesis(&[" hello", ",", " world"], 1200));
 
     assert_eq!(session.text(), "hello, world");
 }
@@ -372,7 +382,7 @@ fn committing_continues_across_a_trim() {
 
     // Two identical decodes commit the whole hypothesis.
     for _ in 0..2 {
-        session.segments = vec![
+        session.absorb(vec![
             TimedSegment {
                 words: vec![word(" one", 400), word(" two", 800)],
                 end_ms: Some(800),
@@ -381,8 +391,7 @@ fn committing_continues_across_a_trim() {
                 words: vec![word(" three", 1200)],
                 end_ms: Some(1200),
             },
-        ];
-        session.absorb();
+        ]);
     }
     assert_eq!(session.text(), "one two three");
     assert_eq!(session.hyp_committed, 3);
@@ -395,8 +404,7 @@ fn committing_continues_across_a_trim() {
     // Post-trim hypotheses are relative to the new window start, so "three"
     // leads and must not be committed twice.
     for _ in 0..2 {
-        session.segments = hypothesis(&[" three", " four"], 800);
-        session.absorb();
+        session.absorb(hypothesis(&[" three", " four"], 800));
     }
 
     assert_eq!(session.text(), "one two three four");
@@ -422,11 +430,11 @@ fn untimed_session() -> LocalAgreementSession {
         words: vec![
             Word {
                 text: " one".to_string(),
-                end_cs: None,
+                start_cs: None,
             },
             Word {
                 text: " two".to_string(),
-                end_cs: None,
+                start_cs: None,
             },
         ],
         end_ms: None,
@@ -441,15 +449,15 @@ fn untimed_session() -> LocalAgreementSession {
 fn a_timed_pause_cut_drops_exactly_the_words_before_it() {
     let mut session = untimed_session();
     session.segments = vec![TimedSegment {
-        words: vec![word(" one", 200), word(" two", 390), word(" three", 700)],
+        words: vec![word(" one", 0), word(" two", 200), word(" three", 500)],
         end_ms: Some(7000),
     }];
 
     assert!(session.trim_at_timed_pause(16_000));
 
     assert!((4 * 16_000..5 * 16_000).contains(&session.window_start));
-    assert_eq!(session.segments[0].words, [word(" three", 700)]);
-    assert_eq!(session.in_window(), Some(0), "the count stays known");
+    assert_eq!(session.segments[0].words, [word(" three", 500)]);
+    assert_eq!(session.hyp_committed, 0, "the count stays known");
     assert_eq!(session.text(), "one two", "a buffer cut never touches text");
 }
 
@@ -457,7 +465,7 @@ fn a_timed_pause_cut_drops_exactly_the_words_before_it() {
 fn a_timed_pause_cut_never_drops_an_unconfirmed_word() {
     let mut session = untimed_session();
     session.segments = vec![TimedSegment {
-        words: vec![word(" one", 100), word(" two", 200), word(" three", 390)],
+        words: vec![word(" one", 0), word(" two", 100), word(" three", 200)],
         end_ms: Some(3900),
     }];
 
@@ -466,14 +474,14 @@ fn a_timed_pause_cut_never_drops_an_unconfirmed_word() {
 }
 
 #[test]
-fn a_timed_pause_cut_needs_every_word_to_have_an_end_time() {
+fn a_timed_pause_cut_needs_every_word_to_have_a_start_time() {
     let mut session = untimed_session();
     session.segments = vec![TimedSegment {
         words: vec![
             word(" one", 200),
             Word {
                 text: " two".to_string(),
-                end_cs: None,
+                start_cs: None,
             },
             word(" three", 700),
         ],
@@ -612,8 +620,7 @@ fn would_decode_is_false_before_the_sample_rate_is_known() {
 fn partial_reports_an_undecided_hypothesis_as_entirely_tentative() {
     // One decode commits nothing, so the pill shows it all as provisional.
     let mut session = LocalAgreementSession::new();
-    session.segments = hypothesis(&[" hello", " world"], 800);
-    session.absorb();
+    session.absorb(hypothesis(&[" hello", " world"], 800));
 
     let (committed, tentative) = session.partial();
     assert_eq!(committed, "");
@@ -623,10 +630,8 @@ fn partial_reports_an_undecided_hypothesis_as_entirely_tentative() {
 #[test]
 fn partial_splits_confirmed_text_from_the_revisable_tail() {
     let mut session = LocalAgreementSession::new();
-    session.segments = hypothesis(&[" the", " quick", " brown"], 1200);
-    session.absorb();
-    session.segments = hypothesis(&[" the", " quick", " brownish", " fox"], 1600);
-    session.absorb();
+    session.absorb(hypothesis(&[" the", " quick", " brown"], 1200));
+    session.absorb(hypothesis(&[" the", " quick", " brownish", " fox"], 1600));
 
     let (committed, tentative) = session.partial();
     assert_eq!(committed, "the quick");
@@ -640,8 +645,7 @@ fn partial_splits_confirmed_text_from_the_revisable_tail() {
 fn partial_has_no_tentative_tail_when_the_whole_hypothesis_is_committed() {
     let mut session = LocalAgreementSession::new();
     for _ in 0..2 {
-        session.segments = hypothesis(&[" one", " two"], 800);
-        session.absorb();
+        session.absorb(hypothesis(&[" one", " two"], 800));
     }
 
     let (committed, tentative) = session.partial();

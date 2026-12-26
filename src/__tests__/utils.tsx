@@ -3,8 +3,8 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { act, render } from '@testing-library/react'
 import { invoke, type Channel } from '@tauri-apps/api/core'
 import { vi } from 'vitest'
-import { queryClient } from '../app/queryClient'
-import { ALL_SLICES, mirrorRust } from '../app/mirror'
+import { queryClient } from '../shared/queryClient'
+import { ALL_SLICES, mirrorRust } from '../shared/mirror'
 import type {
   Change_Serialize as Change,
   Patch_Serialize as Patch,
@@ -34,6 +34,7 @@ const DEFAULT_SETTINGS: SettingsView = {
   keepMicOpen: false,
   savedAudio: { enabled: true, keep: 10 },
   pasteMode: 'auto',
+  cleanSpeech: false,
   formatter: { enabled: false, provider: 'ollama', profiles: {} },
   pill: {
     theme: 'steel', look: 'capsule', waveformStyle: 'bars', orbVoice: 'liquid', islandVoice: 'timeline', displayVoice: 'matrix',
@@ -58,6 +59,7 @@ const FRESH: PatchAt[] = [
   { slice: 'hotkeys', rev: 0, value: DEFAULT_SETTINGS.hotkeys },
   { slice: 'models', rev: 0, value: [] },
   { slice: 'downloads', rev: 0, value: [] },
+  { slice: 'cleanup', rev: 0, value: { state: 'absent' } },
   { slice: 'cuda', rev: 0, value: null },
   { slice: 'server', rev: 0, value: { id: null, link: { kind: 'off' }, selected: null, models: [], downloads: [] } },
   { slice: 'host', rev: 0, value: { kind: 'off' } },

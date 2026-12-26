@@ -2,9 +2,9 @@
 
 use tauri::State;
 
-use super::dto::InjectionStatus;
 use super::error::ApiError;
 use crate::mirror::Committed;
+use crate::platform::injection::InjectionStatus;
 use crate::settings::{PasteMode, Settings};
 
 /// Linux-only; the clipboard platforms have nothing to configure.

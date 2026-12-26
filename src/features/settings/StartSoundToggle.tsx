@@ -9,7 +9,7 @@ export function StartSoundToggle() {
 
   return (
     <SettingRow
-      icon={<SpeakerHighIcon size={16} weight="duotone" />}
+      icon={<SpeakerHighIcon size={16} weight="bold" />}
       title="Sound when recording starts"
       description={<p className="text-xs text-pretty text-muted">A short chime once the microphone is listening.</p>}
     >

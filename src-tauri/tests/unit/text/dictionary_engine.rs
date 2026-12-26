@@ -12,7 +12,7 @@ fn entry(id: i64, term: &str, replacement: &str) -> DictionaryEntry {
 }
 
 fn engine(entries: Vec<DictionaryEntry>) -> DictionaryCorrectionEngine {
-    DictionaryCorrectionEngine::new(entries)
+    DictionaryCorrectionEngine::new(entries, false)
 }
 
 // ── Exact matches ─────────────────────────────────────────────────────
@@ -25,101 +25,38 @@ fn exact_match_wins() {
 }
 
 #[test]
-fn exact_short_match() {
-    let e = engine(vec![entry(1, "ui", "UI"), entry(2, "api", "API")]);
-    assert_eq!(e.correct("ui").unwrap().replacement, "UI");
-    assert_eq!(e.correct("api").unwrap().replacement, "API");
-}
-
-#[test]
 fn mixed_case_input_exact_matches() {
     let e = engine(vec![entry(1, "api", "API"), entry(2, "python", "Python")]);
     assert_eq!(e.correct("Api").unwrap().replacement, "API");
     assert_eq!(e.correct("Python").unwrap().replacement, "Python");
 }
 
-// ── Fuzzy matches ──────────────────────────────────────────────────────
-#[test]
-fn fuzzy_one_edit_deletion() {
-    let e = engine(vec![entry(1, "recieve", "receive")]);
-    assert_eq!(e.correct("recive").unwrap().replacement, "receive");
-}
-
-#[test]
-fn fuzzy_transposition() {
-    let e = engine(vec![entry(1, "docker", "Docker")]);
-    assert_eq!(e.correct("dcoker").unwrap().replacement, "Docker");
-}
-
 // ── Guards ────────────────────────────────────────────────────────────
 #[test]
 fn stopwords_never_corrected() {
-    // Every word here is 4+ chars and sits one edit from a dictionary term, so
-    // only the stopword guard can reject them — the length and max-distance
-    // guards do not apply. With the guard gone, "i went home" would be
-    // rewritten to "i won't home".
-    let e = engine(vec![
-        entry(1, "wont", "won't"),
-        entry(2, "thier", "their"),
-        entry(3, "wich", "which"),
-    ]);
-    for word in &["went", "their", "which"] {
-        assert!(
-            e.correct(word).is_none(),
-            "stopword \"{word}\" should not correct"
-        );
-    }
-}
-
-#[test]
-fn short_stopwords_are_also_left_alone() {
-    let e = engine(vec![entry(1, "api", "API"), entry(2, "ui", "UI")]);
-    for word in &["am", "on", "my", "the", "and", "in", "us", "go"] {
-        assert!(
-            e.correct(word).is_none(),
-            "stopword \"{word}\" should not correct"
-        );
-    }
+    // Both names sound the same as the everyday word, one letter apart.
+    let e = engine(vec![entry(1, "smale", "Smale"), entry(2, "fyrst", "Fyrst")]);
+    assert!(e.correct("small").is_none());
+    assert!(e.correct("first").is_none());
 }
 
 #[test]
 fn short_words_no_fuzzy() {
-    // "api" is 3 chars and exactly one edit from "apis", which the ratio-based
-    // max distance would otherwise allow (len 3 -> max_dist 1). Only the
-    // min-length guard rejects it, so this pins that guard specifically.
-    let e = engine(vec![entry(1, "apis", "APIs"), entry(2, "pdfs", "PDFs")]);
-    for word in &["api", "pdf"] {
-        assert!(
-            e.correct(word).is_none(),
-            "short \"{word}\" should not fuzzy"
-        );
-    }
-    // Sanity: the same entry does match once the input clears the length floor.
-    assert_eq!(e.correct("apia").unwrap().replacement, "APIs");
+    // One letter apart and the same sound, as many short words are.
+    let e = engine(vec![entry(1, "john", "John")]);
+    assert!(e.correct("jon").is_none());
 }
 
 #[test]
 fn digit_tokens_skipped() {
-    let e = engine(vec![entry(1, "api", "API")]);
-    assert!(e.correct("v2").is_none());
-    assert!(e.correct("mp3").is_none());
-    assert!(e.correct("gpt4").is_none());
+    let e = engine(vec![entry(1, "gemma", "Gemma")]);
+    assert!(e.correct("gemma4").is_none());
 }
 
 #[test]
 fn all_uppercase_tokens_skipped() {
     let e = engine(vec![entry(1, "python", "Python")]);
     assert!(e.correct("PYTHON").is_none());
-}
-
-#[test]
-fn ambiguous_match_skipped() {
-    let e = engine(vec![
-        entry(1, "docker", "Docker"),
-        entry(2, "dockex", "Dockex"),
-    ]);
-    // "docke" is distance 1 from both — ambiguous
-    assert!(e.correct("docke").is_none());
 }
 
 // ── apply_to_text ──────────────────────────────────────────────────────
@@ -142,13 +79,6 @@ fn apply_to_text_preserves_line_breaks() {
     let e = engine(vec![entry(1, "teh", "the")]);
     let (text, _) = e.apply_to_text("Notes:\n- teh dog\n\n- a  cat");
     assert_eq!(text, "Notes:\n- the dog\n\n- a  cat");
-}
-
-#[test]
-fn apply_to_text_stopwords_unchanged() {
-    let e = engine(vec![entry(1, "api", "API"), entry(2, "ui", "UI")]);
-    let (text, _) = e.apply_to_text("i am on my way");
-    assert_eq!(text, "i am on my way");
 }
 
 #[test]
@@ -175,13 +105,12 @@ fn apply_to_text_returns_matched_terms() {
 }
 
 // ── Phonetic fallback (Double Metaphone) ───────────────────────────────
-// Catches sound-alike ASR errors Levenshtein misses. Fires only when no
-// edit-distance match was found, and only on an unambiguous phonetic hit.
+// Catches sound-alike ASR errors that are spelled close, and only when one
+// entry is the clear winner.
 
 #[test]
 fn a_sound_alike_misrecognition_is_corrected() {
-    // "neksus" is 3 edits from "nexus" — well past max_dist — but the same
-    // phonetically, which is exactly how ASR gets proper nouns wrong.
+    // This is exactly how ASR gets proper nouns wrong.
     let e = engine(vec![entry(1, "nexus", "Nexus")]);
     let r = e.correct("neksus").expect("phonetic hit");
     assert_eq!(r.replacement, "Nexus");
@@ -198,31 +127,28 @@ fn an_ambiguous_phonetic_match_is_skipped() {
 
 #[test]
 fn the_phonetic_fallback_respects_the_first_letter_constraint() {
-    // "fone"/"phone" sound identical, but a first-letter jump is too risky a
-    // rewrite to make automatically.
-    let e = engine(vec![entry(1, "phone", "phone")]);
-    assert!(e.correct("fone").is_none());
+    // They sound identical, but a first-letter jump is too risky a rewrite to
+    // make automatically.
+    let e = engine(vec![entry(1, "phonics", "Phonics")]);
+    assert!(e.correct("fonics").is_none());
 }
 
 #[test]
-fn a_word_unlike_every_entry_is_left_alone() {
-    // Neither Levenshtein nor Double Metaphone should reach for a match here.
+fn a_real_word_only_spelled_or_only_sounding_like_a_term_stays() {
     let e = engine(vec![
-        entry(1, "nexus", "Nexus"),
-        entry(2, "docker", "Docker"),
+        entry(1, "recoiled", "Recoiled"),
+        entry(2, "theta", "Theta"),
+        entry(3, "claude", "Claude"),
+        entry(4, "Привет", "Привет"),
     ]);
-    assert!(e.correct("elephant").is_none());
-    assert!(e.correct("zebra").is_none());
+    let spoken = "I thought the clause was received, приветы";
+    assert_eq!(e.apply_to_text(spoken).0, spoken);
 }
 
-// ── First-letter constraint on fuzzy matching ─────────────────────────
-
 #[test]
-fn fuzzy_matching_will_not_change_the_first_letter() {
-    // "bocker" is one edit from "docker", but correcting across the first letter
-    // turns an unrelated word into a dictionary term.
-    let e = engine(vec![entry(1, "docker", "Docker")]);
-    assert!(e.correct("bocker").is_none());
+fn a_model_that_knew_the_terms_is_only_corrected_on_exact_ones() {
+    let e = DictionaryCorrectionEngine::new(vec![entry(1, "nexus", "Nexus")], true);
+    assert_eq!(e.apply_to_text("nexus's neksus").0, "Nexus's neksus");
 }
 
 // ── apply_to_text edges ───────────────────────────────────────────────
@@ -321,6 +247,15 @@ fn a_possessive_keeps_its_ending() {
     let e = engine(vec![entry(1, "docker", "Docker")]);
     assert_eq!(e.apply_to_text("docker's daemon").0, "Docker's daemon");
     assert_eq!(e.apply_to_text("dokker’s daemon").0, "Docker’s daemon");
+
+    let e = engine(vec![
+        entry(1, "levi", "Levi's"),
+        entry(2, "balaam's", "Balaam's"),
+    ]);
+    assert_eq!(
+        e.apply_to_text("levi's and balaam's").0,
+        "Levi's and Balaam's"
+    );
 }
 
 #[test]

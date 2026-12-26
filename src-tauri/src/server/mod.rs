@@ -16,25 +16,25 @@ use serde::Serialize;
 use specta::Type;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager};
-use tauri_specta::Event;
 use tokio::sync::{mpsc as async_mpsc, oneshot, Notify};
 use tokio::time::{sleep_until, timeout, Instant};
 use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_util::sync::CancellationToken;
 
-use crate::bridge::events::LanguageReset;
 use crate::mirror::{self, Committed, Patch, Slice, Store};
 use crate::models::cache::EngineCache;
 use crate::models::catalog::{self, ModelEntry};
 use crate::models::decode::Outcome;
-use crate::models::library::{Download, DownloadedModel};
-use crate::session::Recorder;
+use crate::models::language::announce_language;
+use crate::models::library::{Download, DownloadedModel, LibraryState};
+use crate::models::Hints;
 use crate::settings::server::SavedServer;
 use crate::settings::Settings;
 use crate::sync::lock_recovering;
+use crate::turns::Turns;
 
 use dictation::{Answer, Dictation, Heard};
-use protocol::{ClientMessage, ServerMessage, ServerState};
+use protocol::{ClientMessage, ServerMessage};
 
 pub use protocol::ModelAction;
 
@@ -91,7 +91,7 @@ impl ServerStatus {
     }
 
     /// Models this version of the app doesn't know are left out.
-    fn online(id: u32, mut state: ServerState) -> Self {
+    fn online(id: u32, mut state: LibraryState) -> Self {
         state
             .models
             .retain(|model| catalog::find(&model.variant).is_some());
@@ -164,7 +164,7 @@ impl Server {
         let stop = CancellationToken::new();
         let (app, stopped) = (app.clone(), stop.clone());
         let task = tauri::async_runtime::spawn(async move {
-            app.state::<Recorder>().until_idle().await;
+            app.state::<Turns>().until_delivered().await;
             if let Some(previous) = previous {
                 previous.stop.cancel();
                 let _ = previous.task.await;
@@ -281,6 +281,7 @@ impl Server {
                 complete,
                 heard_speech,
                 language,
+                hinted,
             } => self.answer(
                 id,
                 Ok(Outcome {
@@ -288,6 +289,7 @@ impl Server {
                     complete,
                     heard_speech,
                     language,
+                    hinted,
                 }),
             ),
             ServerMessage::DictationFailed { id, message } => self.answer(id, Err(message)),
@@ -298,7 +300,7 @@ impl Server {
     }
 
     /// Publish the server's state in one commit with the model it switched to.
-    fn show(&self, app: &AppHandle, server: u32, state: ServerState) {
+    fn show(&self, app: &AppHandle, server: u32, state: LibraryState) {
         let settings = app.state::<Settings>();
         let selected = state.selected.clone();
         let saved = mirror::atomic(|| {
@@ -388,9 +390,8 @@ impl Server {
         })
     }
 
-    /// Begin a dictation in the saved `language`, spoken `live` or already
-    /// recorded.
-    pub fn start(&self, language: Option<&str>, live: bool) -> Result<Dictation<'_>, String> {
+    /// Begin a dictation, spoken `live` or already recorded.
+    pub fn start(&self, hints: &Hints, live: bool) -> Result<Dictation<'_>, String> {
         let opus = dictation::encoder()?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, heard) = mpsc::channel();
@@ -400,7 +401,7 @@ impl Server {
             connection.dictations.insert(id, sender);
             let _ = connection.outbox.send(frame_of(&ClientMessage::Start {
                 id,
-                language: language.map(str::to_string),
+                hints: hints.clone(),
                 live,
             }));
         }
@@ -412,7 +413,7 @@ impl Server {
     pub fn transcribe(
         &self,
         samples_16k: &[f32],
-        language: Option<&str>,
+        hints: &Hints,
         cancelled: impl Fn() -> bool,
     ) -> Answer {
         let deadline = Instant::now() + RECONNECT_WAIT;
@@ -423,7 +424,7 @@ impl Server {
         {
             std::thread::sleep(RECONNECT_POLL);
         }
-        let mut dictation = self.start(language, false)?;
+        let mut dictation = self.start(hints, false)?;
         dictation.push(samples_16k)?;
         dictation.finish(cancelled)
     }
@@ -442,16 +443,6 @@ impl Server {
 
 fn frame_of(message: &ClientMessage) -> Frame {
     Frame::text(serde_json::to_string(message).expect("client messages serialize"))
-}
-
-/// Tell the engine and the user when a new model `reset` the saved language,
-/// which it doesn't speak.
-pub fn announce_language(app: &AppHandle, reset: bool) {
-    if reset {
-        app.state::<EngineCache>()
-            .apply_language(&app.state::<Settings>());
-        let _ = LanguageReset.emit(app);
-    }
 }
 
 #[cfg(test)]

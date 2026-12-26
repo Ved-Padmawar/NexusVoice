@@ -5,7 +5,7 @@ import {
   WaveformIcon, XIcon,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { useSlice } from '../../app/mirror'
+import { useSlice } from '../../shared/mirror'
 import { useAppStore } from '../../app/store/useAppStore'
 import logoUrl from '../../assets/logo.png'
 import { commands } from '../../shared/bindings'
@@ -19,21 +19,12 @@ import { cancelCudaDownload, downloadCuda, removeCuda, useCuda } from '../models
 import { formatModelSize } from '../models/models'
 import { NO_MODELS, useCatalog, useHardwareProfile, useModelsOnDisk } from '../models/queries'
 import { useComputerName, useOnServer } from '../server/queries'
-import { SettingRow, SettingsCard, SettingsGroup } from './SettingRow'
+import { Progress, SettingRow, SettingsCard, SettingsGroup } from './SettingRow'
 
-const BACKEND: Record<string, string> = { cuda: 'CUDA', vulkan: 'Vulkan', metal: 'Metal', cpu: 'Processor' }
+const BACKEND: Record<string, string> = { cuda: 'CUDA', vulkan: 'Vulkan', metal: 'Metal', cpu: 'CPU' }
 
 const Detail = ({ children, danger = false }: { children: ReactNode; danger?: boolean }) => (
   <p className={cn('text-xs text-pretty tabular-nums', danger ? 'text-danger' : 'text-muted')}>{children}</p>
-)
-
-const Progress = ({ value }: { value: number }) => (
-  <span className="flex items-center gap-2.5">
-    <span className="h-1 w-24 overflow-hidden rounded-full bg-fg/10">
-      <span className="block h-full rounded-full bg-accent transition-[width] duration-300 ease-linear" style={{ width: `${value}%` }} />
-    </span>
-    <span className="w-8 text-right text-xs font-semibold text-fg-2 tabular-nums">{value}%</span>
-  </span>
 )
 
 /** The installed version, and checking, downloading and restarting into the next. */
@@ -54,20 +45,20 @@ function UpdateRow() {
     </Button>
   )
 
-  const [icon, detail, action] = ((): [ReactNode, string, ReactNode] => {
+  const [icon, detail, action] = ((): [ReactNode, ReactNode, ReactNode] => {
     switch (status) {
       case 'checking': return [arrows, 'Looking for updates…', check]
       case 'up-to-date': return [<CheckCircleIcon key="i" size={16} weight="fill" className="text-success" />, 'You’re up to date', check]
       case 'available': return [arrowUp, `Version ${next} is available`, <Button key="a" variant="primary" onClick={downloadUpdate}><DownloadSimpleIcon size={12} weight="bold" />Install update</Button>]
-      case 'downloading': return [arrowUp, `Downloading version ${next}`, <Progress key="a" value={progress} />]
-      case 'ready': return [arrowUp, `Version ${next} is ready. Restart to finish updating.`, <Button key="a" variant="primary" onClick={restartForUpdate}><ArrowClockwiseIcon size={12} weight="bold" />Restart</Button>]
+      case 'downloading': return [arrowUp, <Progress key="d" value={progress} />, null]
+      case 'ready': return [arrowUp, `Version ${next} is ready. Restart to finish updating.`, <Button key="a" variant="outline" onClick={restartForUpdate}><ArrowClockwiseIcon size={12} weight="bold" />Restart</Button>]
       case 'error': return [<WarningCircleIcon key="i" size={16} weight="bold" className="text-danger" />, error ?? 'Update failed. Check your network connection.', check]
       default: return [arrows, 'See if there is a newer version', check]
     }
   })()
 
   return (
-    <SettingRow icon={icon} tone="accent" title={`Version ${__APP_VERSION__}`} description={<Detail danger={status === 'error'}>{detail}</Detail>}>
+    <SettingRow icon={icon} title={`Version ${__APP_VERSION__}`} description={<Detail danger={status === 'error'}>{detail}</Detail>}>
       {action}
     </SettingRow>
   )
@@ -82,14 +73,12 @@ function CudaRow({ backend }: { backend: string | null }) {
   const download = <Button variant="tinted" onClick={downloadCuda}><DownloadSimpleIcon size={12} weight="bold" />Download</Button>
   const restart = <Button variant="outline" onClick={relaunchApp}><ArrowClockwiseIcon size={12} weight="bold" />Restart</Button>
 
-  const [detail, action] = ((): [string, ReactNode] => {
+  const [detail, action] = ((): [ReactNode, ReactNode] => {
     if (cuda.downloadProgress !== null) {
-      return [cuda.verifying ? 'Verifying' : 'Downloading', (
-        <span key="a" className="flex items-center gap-1">
-          <Progress value={cuda.downloadProgress} />
-          <Button variant="ghost" size="icon" aria-label="Cancel download" onClick={cancelCudaDownload} className="hover:bg-danger-soft hover:text-danger"><XIcon size={12} weight="bold" /></Button>
-        </span>
-      )]
+      return [
+        cuda.verifying ? 'Verifying' : <Progress key="d" value={cuda.downloadProgress} />,
+        <Button key="a" variant="ghost" size="icon" aria-label="Cancel download" onClick={cancelCudaDownload} className="hover:bg-danger-soft hover:text-danger"><XIcon size={12} weight="bold" /></Button>,
+      ]
     }
     switch (cuda.pack) {
       case 'pendingInstall': return ['Downloaded. Restart to start using it.', restart]
@@ -108,7 +97,7 @@ function CudaRow({ backend }: { backend: string | null }) {
   })()
 
   return (
-    <SettingRow icon={<LightningIcon size={16} weight="duotone" />} title="CUDA acceleration" description={<Detail danger={!!error}>{error ?? detail}</Detail>}>
+    <SettingRow icon={<LightningIcon size={16} weight="bold" />} title="CUDA acceleration" description={<Detail danger={!!error}>{error ?? detail}</Detail>}>
       {action}
     </SettingRow>
   )
@@ -136,10 +125,10 @@ function Storage() {
         id: variant,
         name: model?.displayName ?? variant,
         bytes: sizeBytes,
-        mark: vendor ? <VendorMark vendor={vendor} className="size-3.5" /> : <CpuIcon size={14} />,
+        mark: vendor ? <VendorMark vendor={vendor} className="size-3.5" /> : <CpuIcon size={14} weight="bold" />,
       }
     }),
-    { id: 'audio', name: 'Saved audio', bytes: audioBytes, mark: <WaveformIcon size={14} className="text-accent-ink" /> },
+    { id: 'audio', name: 'Saved audio', bytes: audioBytes, mark: <WaveformIcon size={14} weight="bold" className="text-accent-ink" /> },
   ].filter(p => p.bytes > 0).sort((a, b) => b.bytes - a.bytes)
 
   if (parts.length === 0) {
@@ -196,14 +185,14 @@ export function AboutTab() {
         <SettingsGroup title="This PC">
           <SettingsCard className="flex-1 *:last:flex-none">
             <Fact
-              icon={<GraphicsCardIcon size={16} weight="duotone" />}
+              icon={<GraphicsCardIcon size={16} weight="bold" />}
               label="Graphics"
               value={profile?.gpuName}
               detail={profile?.vramGb ? `${profile.vramGb} GB VRAM` : undefined}
             />
-            <Fact icon={<MemoryIcon size={16} weight="duotone" />} label="Memory" value={profile && `${profile.ramGb} GB`} />
+            <Fact icon={<MemoryIcon size={16} weight="bold" />} label="Memory" value={profile && `${profile.ramGb} GB`} />
             <Fact
-              icon={<CpuIcon size={16} weight="duotone" />}
+              icon={<CpuIcon size={16} weight="bold" />}
               label="Transcribes with"
               value={onServer ? computer : profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())}
             />
@@ -215,7 +204,7 @@ export function AboutTab() {
           <SettingsCard className="flex-1 *:last:flex-none">
             <Storage />
             <SettingRow
-              icon={<FileTextIcon size={16} weight="duotone" />}
+              icon={<FileTextIcon size={16} weight="bold" />}
               title="Logs"
               description={<Detail>Attach them when you report a problem</Detail>}
             >

@@ -38,7 +38,7 @@ export function TextInjectionSection() {
               ready ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger'
             }`}
           >
-            {ready ? <KeyboardIcon size={16} weight="duotone" /> : <WarningIcon size={16} weight="duotone" />}
+            {ready ? <KeyboardIcon size={16} weight="bold" /> : <WarningIcon size={16} weight="bold" />}
           </span>
 
           <div className="min-w-0 flex-1">
@@ -68,7 +68,7 @@ export function TextInjectionSection() {
             >
               {tool.available
                 ? <CheckIcon size={12} weight="bold" className={tool.preferred ? 'text-accent-ink' : 'text-success'} />
-                : <MinusIcon size={12} className="text-muted" />}
+                : <MinusIcon size={12} weight="bold" className="text-muted" />}
               <code className={`min-w-0 flex-1 truncate text-xs font-semibold ${tool.preferred ? 'text-accent-ink' : 'text-fg-2'}`}>{tool.name}</code>
               {!tool.available && <InstallInfo tool={tool} />}
             </li>
@@ -95,7 +95,7 @@ function InstallInfo({ tool }: { tool: InjectionTool }) {
         onClick={() => setOpen(o => !o)}
         className={`grid size-7 shrink-0 cursor-pointer place-items-center rounded-md transition-colors hover:text-fg ${open ? 'text-fg' : 'text-muted'}`}
       >
-        <InfoIcon size={14} />
+        <InfoIcon size={14} weight="bold" />
       </button>
       <Popover open={open} onOpenChange={setOpen} anchorRef={anchorRef} placement="bottom-end" aria-label={`Install ${tool.name}`} className="w-72">
         {tool.install.length > 0 && (

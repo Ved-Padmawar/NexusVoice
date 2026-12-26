@@ -6,8 +6,9 @@ use std::collections::VecDeque;
 pub const FRAME: usize = 256;
 /// Mic hiss with no one speaking scores up to ~0.67; quiet speech ~0.8+.
 pub const SPEECH_ENTER: f32 = 0.7;
-/// Silence kept before speech: earshot scores a word's soft onset late.
-const KEEP_BEFORE: usize = 19; // ~300 ms
+/// Silence kept before speech: earshot scores a word's soft onset late, and
+/// Parakeet garbles or drops words when the audio opens right on one.
+pub const KEEP_BEFORE: usize = 19; // ~300 ms
 /// Silence kept after speech: a word's fading end scores low too.
 const KEEP_AFTER: usize = 28; // ~450 ms
 

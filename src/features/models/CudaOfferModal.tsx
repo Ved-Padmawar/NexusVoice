@@ -3,6 +3,7 @@ import { relaunchApp } from '../../shared/relaunch'
 import { WarningCircleIcon, CheckCircleIcon, DownloadSimpleIcon, HardDrivesIcon, ArrowsClockwiseIcon, ArrowCounterClockwiseIcon, ShieldCheckIcon, XIcon, LightningIcon } from '@phosphor-icons/react'
 import { Button } from '../../shared/ui/Button'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
+import { ProgressBar } from '../../shared/ui/ProgressBar'
 import { useAppStore } from '../../app/store/useAppStore'
 import { cancelCudaDownload, downloadCuda, useCuda } from './cuda'
 import { useHardwareProfile } from './queries'
@@ -129,12 +130,7 @@ function Transfer({ progress, verifying, onCancel }: { progress: number; verifyi
           <XIcon size={12} weight="bold" />
         </button>
       </div>
-      <div className="h-1 mb-0.5 rounded-full bg-line overflow-hidden">
-        <div
-          className="h-full rounded-full bg-accent transition-[width] duration-300 ease-linear"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
+      <ProgressBar value={progress} className="mb-0.5 bg-line" />
     </div>
   )
 }
@@ -142,8 +138,8 @@ function Transfer({ progress, verifying, onCancel }: { progress: number; verifyi
 function PackFacts() {
   return (
     <div className="flex gap-3.5 mt-3.5 text-[11px] text-fg-2">
-      <span className="flex items-center gap-1.25"><HardDrivesIcon size={11} className="text-muted" />About 500 MB download</span>
-      <span className="flex items-center gap-1.25"><ArrowCounterClockwiseIcon size={11} className="text-muted" />Applies after a restart</span>
+      <span className="flex items-center gap-1.25"><HardDrivesIcon size={11} weight="bold" className="text-muted" />About 500 MB download</span>
+      <span className="flex items-center gap-1.25"><ArrowCounterClockwiseIcon size={11} weight="bold" className="text-muted" />Applies after a restart</span>
     </div>
   )
 }

@@ -1,6 +1,7 @@
-//! Turning a raw transcript into the text that is pasted: filler removal,
+//! Turning a raw transcript into the text that is pasted: speech cleanup,
 //! optional LLM formatting, and dictionary corrections.
 
+pub mod cleanup;
 pub mod dictionary;
 pub mod dictionary_engine;
 pub mod fillers;

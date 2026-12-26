@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
-import { useSlice } from '../../app/mirror'
-import { useChoice } from '../../app/useChoice'
+import { useSlice } from '../../shared/mirror'
+import { useChoice } from '../../shared/useChoice'
 import { commands, type Link } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 

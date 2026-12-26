@@ -5,7 +5,7 @@ import { FileAudioIcon, UploadSimpleIcon, WaveformIcon } from '@phosphor-icons/r
 import { toast } from 'sonner'
 import { commands, type AudioFileInfo_Serialize as AudioFileInfo } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
-import { useSlice } from '../../app/mirror'
+import { useSlice } from '../../shared/mirror'
 import { fmtClock, formatBytes } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
@@ -153,7 +153,7 @@ function ImportModal({ file, reading, onReading, onClose }: ImportModalProps) {
       </div>
       <div className="flex flex-col gap-4 px-5 pt-4 pb-5">
         <div className="flex items-center gap-3 rounded-xl bg-surface p-3 ring-1 ring-line-soft ring-inset">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-ink"><FileAudioIcon size={18} weight="duotone" /></span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-ink"><FileAudioIcon size={18} weight="bold" /></span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-fg">{file?.name}</p>
             <p className="text-xs text-muted tabular-nums">

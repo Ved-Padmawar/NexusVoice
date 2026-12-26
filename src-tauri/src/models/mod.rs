@@ -15,5 +15,5 @@ pub mod provider;
 pub mod transcript;
 pub mod vad;
 
-pub use engine::{Decoded, Pass, TranscriptionEngine};
+pub use engine::{Decoded, Hints, Pass, TranscriptionEngine};
 pub use transcript::TimedSegment;

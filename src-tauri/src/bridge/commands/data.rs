@@ -8,10 +8,9 @@ use crate::data::export::{export, ExportFormat, Selection};
 use crate::data::repositories::transcript::{Cursor, Filter, TranscriptRepository};
 use crate::data::Database;
 use crate::mirror::Committed;
-use crate::recordings::Recordings;
+use crate::recordings::{Recordings, TranscriptResponse};
 use crate::text::dictionary::{Dictionary, DictionaryError};
 
-use super::dto::TranscriptResponse;
 use super::error::ApiError;
 
 #[derive(Debug, Serialize, specta::Type)]

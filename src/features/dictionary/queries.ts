@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { commands, type DictionaryResponse } from '../../shared/bindings'
 import { createPendingDeletes, deleteWithUndo } from '../../shared/deleteWithUndo'
 import { extractErrorMessage } from '../../shared/errors'
-import { mirrored, useSlice } from '../../app/mirror'
+import { mirrored, useSlice } from '../../shared/mirror'
 
 export type UpdateDictionaryArgs = {
   term: string

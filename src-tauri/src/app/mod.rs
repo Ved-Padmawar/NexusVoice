@@ -14,7 +14,9 @@ use crate::recordings::Recordings;
 use crate::server::Server;
 use crate::session::Recorder;
 use crate::settings::{Secrets, Settings};
+use crate::text::cleanup::Cleanup;
 use crate::text::dictionary::Dictionary;
+use crate::turns::Turns;
 
 const LOG_MAX_SIZE: u128 = 10 * 1024 * 1024;
 
@@ -154,9 +156,12 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     reset_input_device_saved_by_name(&app.state::<Settings>());
     app.manage(Database::default());
     app.manage(Dictionary::new());
+    app.manage(Cleanup::new(&models_dir));
+    Cleanup::follow_setting(app.handle());
     app.manage(EngineCache::new(models_dir, app_data_dir.clone()));
     app.manage(CudaPack::new(app_data_dir.clone(), cuda_damaged));
     CudaPack::check_at_start(app.handle());
+    app.manage(Turns::new());
     app.manage(Server::new());
     app.manage(Host::new());
     app.manage(Recorder::new());

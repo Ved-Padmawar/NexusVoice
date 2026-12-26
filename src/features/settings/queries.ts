@@ -9,8 +9,8 @@ import {
   type SettingsView_Serialize as SettingsView,
 } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
-import { useSlice } from '../../app/mirror'
-import { useChoice } from '../../app/useChoice'
+import { useSlice } from '../../shared/mirror'
+import { useChoice } from '../../shared/useChoice'
 import { queryKeys } from '../../shared/queryKeys'
 import type { PillSettings } from '../../shared/types'
 

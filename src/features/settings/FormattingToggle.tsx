@@ -14,8 +14,8 @@ import { Switch } from '../../shared/ui/Switch'
 import { TextInput } from '../../shared/ui/TextInput'
 import type { VendorId } from '../../shared/vendors'
 import { toast } from 'sonner'
-import { mirrored, useSlice } from '../../app/mirror'
-import { useChoice } from '../../app/useChoice'
+import { mirrored, useSlice } from '../../shared/mirror'
+import { useChoice } from '../../shared/useChoice'
 import { SettingRow } from './SettingRow'
 import { isConfigured } from './formatConfig'
 import type { FormatterDraft, FormatterView, ProfileView } from '../../shared/types'
@@ -84,8 +84,7 @@ export function FormattingToggle() {
 
   return (
     <SettingRow
-      tone="accent"
-      icon={<SparkleIcon size={16} weight="duotone" />}
+      icon={<SparkleIcon size={16} weight="bold" />}
       title="Smart formatting"
       tip="Each transcript goes to the endpoint below. If it fails or times out, the raw transcript is pasted. Pick a small instruct model, not a reasoning one."
       description={<p className="text-xs text-pretty text-muted">Your LLM fixes punctuation and spoken lists.</p>}
@@ -94,7 +93,7 @@ export function FormattingToggle() {
           <span className="grid size-7 shrink-0 place-items-center rounded-md bg-panel ring-1 ring-line-soft ring-inset">
             {configured
               ? <VendorMark vendor={config.provider as VendorId} className="size-4" />
-              : <PlugIcon size={14} className="text-muted" />}
+              : <PlugIcon size={14} weight="bold" className="text-muted" />}
           </span>
           <span className="min-w-0 flex-1 truncate text-xs text-muted">
             {configured ? (
@@ -267,7 +266,7 @@ function ProviderForm({
         {showBaseUrl && (
           <Field label="Base URL">
             <TextInput
-              icon={<LinkIcon size={14} />}
+              icon={<LinkIcon size={14} weight="bold" />}
               name="format-base-url"
               autoComplete="off"
               spellCheck={false}
@@ -281,7 +280,7 @@ function ProviderForm({
 
         <Field label="Model">
           <TextInput
-            icon={<CubeIcon size={14} />}
+            icon={<CubeIcon size={14} weight="bold" />}
             name="format-model"
             autoComplete="off"
             spellCheck={false}
@@ -297,7 +296,7 @@ function ProviderForm({
 
         <Field label={preset.needsKey ? 'API key' : 'API key (optional)'}>
           <TextInput
-            icon={<KeyIcon size={14} />}
+            icon={<KeyIcon size={14} weight="bold" />}
             name="format-api-key"
             type="password"
             autoComplete="off"
@@ -323,7 +322,7 @@ function ProviderForm({
 
       <div className="flex items-center justify-end gap-2 border-t border-line-soft px-6 py-3.5">
         <span className="mr-auto flex items-center gap-1.5 text-2xs text-muted">
-          <LockSimpleIcon size={12} />
+          <LockSimpleIcon size={12} weight="bold" />
           Stored on this device only
         </span>
         <Button variant="outline" onClick={handleTest} disabled={!canSubmit || testing}>

@@ -14,7 +14,7 @@ export function KeepMicOpenToggle() {
 
   return (
     <SettingRow
-      icon={<LightningIcon size={16} weight="duotone" />}
+      icon={<LightningIcon size={16} weight="bold" />}
       title="Keep the microphone ready"
       tip="Keeps the microphone open between recordings, so your system's microphone indicator stays on. Off, it closes after 60 seconds without a recording."
       description={<p className="text-xs text-muted">The first word is never clipped.</p>}

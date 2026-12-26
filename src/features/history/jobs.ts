@@ -6,7 +6,7 @@ import {
   type Previous_Serialize as Previous,
 } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
-import { useSlice } from '../../app/mirror'
+import { useSlice } from '../../shared/mirror'
 
 /** The running transcription job, then the queued ones. */
 export function useJobs() {

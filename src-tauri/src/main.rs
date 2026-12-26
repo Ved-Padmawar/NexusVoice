@@ -17,6 +17,7 @@ mod session;
 mod settings;
 mod sync;
 mod text;
+mod turns;
 
 fn main() {
     // Before Tauri and single-instance handling: a worker is not the app.

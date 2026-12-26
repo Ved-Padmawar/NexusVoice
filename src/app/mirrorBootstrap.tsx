@@ -4,8 +4,8 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { extractErrorMessage } from '../shared/errors'
 import { logger } from '../shared/logger'
 import { ErrorBoundary, ErrorScreen } from './ErrorBoundary'
-import { mirrorRust, type SliceName } from './mirror'
-import { queryClient } from './queryClient'
+import { mirrorRust, type SliceName } from '../shared/mirror'
+import { queryClient } from '../shared/queryClient'
 
 type Fallback = (message: string, retry: () => void) => ReactNode
 
