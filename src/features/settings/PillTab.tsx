@@ -88,7 +88,7 @@ function ShapeSwitcher({ pill }: { pill: PillSettings }) {
             onClick={() => { void chooseLook(l.id) }}
             className={cn(
               'relative cursor-pointer py-1.5 text-[12px] font-semibold transition-opacity duration-150',
-              on ? 'opacity-100' : 'opacity-55 hover:opacity-85',
+              on ? 'opacity-100' : 'opacity-75 hover:opacity-90',
             )}
             style={{ color: theme.brand }}
           >

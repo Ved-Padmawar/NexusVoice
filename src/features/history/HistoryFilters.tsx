@@ -1,25 +1,14 @@
-import { useRef, useState, type MouseEvent, type ComponentProps } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { ArrowCounterClockwiseIcon, CalendarBlankIcon, CaretLeftIcon, CaretRightIcon, FunnelSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { Button } from '../../shared/ui/Button'
+import { Chip } from '../../shared/ui/Chip'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Popover } from '../../shared/ui/Popover'
 import { Segmented } from '../../shared/ui/Segmented'
 import { Select } from '../../shared/ui/Select'
 import { cn, localDateKey as toIso } from '../../shared/utils'
 import { isFiltered, type TranscriptFilters } from '../../shared/queryKeys'
 import { NO_FILTERS, useHistoryApps } from './queries'
-
-export function ToolbarButton({ className, ...props }: ComponentProps<'button'>) {
-  return (
-    <button
-      type="button"
-      className={cn(
-        'grid size-8 cursor-pointer place-items-center rounded-lg bg-panel text-fg-2 ring-1 ring-inset ring-line-soft transition hover:text-fg hover:ring-muted disabled:opacity-50',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
 
 type DateMode = 'range' | 'on'
 type DateKey = 'from' | 'to' | 'on'
@@ -29,8 +18,6 @@ const fromIso = (s: string) => { const [y, m, d] = s.split('-').map(Number); ret
 const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' })
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
-
-const calFootButton = 'h-6.5 cursor-pointer rounded-[7px] px-2 text-xs font-semibold text-fg-2 transition-colors hover:bg-surface-hover hover:text-fg'
 
 type CalendarProps = {
   today: string
@@ -47,18 +34,17 @@ function Calendar({ today, view, onView, picked, band, onPick }: CalendarProps) 
   const m = view.getMonth()
   const lead = new Date(y, m, 1).getDay()
   const shift = (by: number) => onView(new Date(y, m + by, 1))
-  const navButton = 'grid size-7 cursor-pointer place-items-center rounded-[7px] text-fg-2 transition-colors hover:bg-surface-hover hover:text-fg'
 
   return (
     <>
       <div className="mb-2 flex items-center justify-between">
-        <button type="button" aria-label="Previous month" className={navButton} onClick={() => shift(-1)}><CaretLeftIcon size={14} weight="bold" /></button>
+        <IconButton aria-label="Previous month" onClick={() => shift(-1)}><CaretLeftIcon size={14} weight="bold" /></IconButton>
         <b className="text-sm font-semibold">{monthFmt.format(view)}</b>
-        <button type="button" aria-label="Next month" className={navButton} onClick={() => shift(1)}><CaretRightIcon size={14} weight="bold" /></button>
+        <IconButton aria-label="Next month" onClick={() => shift(1)}><CaretRightIcon size={14} weight="bold" /></IconButton>
       </div>
       <div className="grid grid-cols-7 gap-0.5">
         {WEEKDAYS.map(d => (
-          <span key={d} className="grid h-6 place-items-center text-2xs font-semibold tracking-wider text-muted uppercase">{d}</span>
+          <span key={d} className="grid h-6 place-items-center text-xs font-semibold tracking-wider text-muted uppercase">{d}</span>
         ))}
         {Array.from({ length: 42 }, (_, i) => {
           const d = new Date(y, m, 1 - lead + i)
@@ -84,8 +70,8 @@ function Calendar({ today, view, onView, picked, band, onPick }: CalendarProps) 
         })}
       </div>
       <div className="mt-2 flex justify-between border-t border-line-soft pt-2">
-        <button type="button" className={calFootButton} onClick={() => onPick('')}>Clear</button>
-        <button type="button" className={cn(calFootButton, 'text-accent-ink')} onClick={() => onPick(toIso(new Date()))}>Today</button>
+        <Button variant="ghost" size="xs" onClick={() => onPick('')}>Clear</Button>
+        <Button variant="ghost" size="xs" className="text-accent-ink" onClick={() => onPick(toIso(new Date()))}>Today</Button>
       </div>
     </>
   )
@@ -111,14 +97,25 @@ function DateFieldButton({ value, expanded, onClick }: {
 
 const fieldLabel = 'text-xs font-semibold text-fg-2'
 
-type Range = { from: string; to: string }
+const daysBefore = (today: Date, days: number) => toIso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days))
 
-/** Ranges ending today, in local days. */
-const PRESETS: { label: string; range: (today: Date) => Range }[] = [
-  { label: '7 days', range: today => ({ from: toIso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6)), to: toIso(today) }) },
-  { label: '30 days', range: today => ({ from: toIso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)), to: toIso(today) }) },
-  { label: 'This month', range: today => ({ from: toIso(new Date(today.getFullYear(), today.getMonth(), 1)), to: toIso(today) }) },
-]
+/** Quick picks. One row in each mode, so switching never moves what is below. */
+const PRESETS: Record<DateMode, { label: string; pick: (today: Date) => Partial<Dates> }[]> = {
+  range: [
+    { label: '7 days', pick: today => ({ from: daysBefore(today, 6), to: toIso(today) }) },
+    { label: '30 days', pick: today => ({ from: daysBefore(today, 29), to: toIso(today) }) },
+    { label: 'This month', pick: today => ({ from: toIso(new Date(today.getFullYear(), today.getMonth(), 1)), to: toIso(today) }) },
+  ],
+  on: [
+    { label: 'Today', pick: today => ({ on: toIso(today) }) },
+    { label: 'Yesterday', pick: today => ({ on: daysBefore(today, 1) }) },
+  ],
+}
+
+const FIELDS: Record<DateMode, { key: DateKey; label: string }[]> = {
+  range: [{ key: 'from', label: 'From' }, { key: 'to', label: 'To' }],
+  on: [{ key: 'on', label: 'On' }],
+}
 
 /** The editor's state for applied filters: a range whose ends match is one day. */
 function datesOf({ from, to }: TranscriptFilters): { mode: DateMode; dates: Dates } {
@@ -195,17 +192,12 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
     handleOpenChange(false)
   }
 
-  const field = (key: DateKey) => (
-    <DateFieldButton value={dates[key]} expanded={calField === key} onClick={event => {
-      calTrigger.current = event.currentTarget
-      toggleField(key)
-    }} />
-  )
-
   return (
     <>
-      <ToolbarButton
+      <IconButton
         ref={anchorRef}
+        tone={hasActive ? 'tinted' : 'outlined'}
+        size="lg"
         aria-label="Filter"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -213,10 +205,9 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
         data-tip-pos="bottom"
         data-tip-align="end"
         onClick={() => handleOpenChange(!open)}
-        className={hasActive ? 'bg-accent-soft text-accent-ink ring-accent-line hover:text-accent-ink hover:ring-accent' : undefined}
       >
         <FunnelSimpleIcon size={14} weight="bold" />
-      </ToolbarButton>
+      </IconButton>
       <Popover open={open} onOpenChange={handleOpenChange} anchorRef={anchorRef} placement="bottom-end" className="w-72 rounded-2xl p-4">
         <div ref={bodyRef} className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-1.5">
@@ -228,36 +219,35 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
               options={[{ value: 'range', label: 'Range' }, { value: 'on', label: 'One day' }]}
             />
           </div>
-          {dateMode === 'on' ? (
-            <div className="flex flex-col gap-1.5"><span className={fieldLabel}>On</span>{field('on')}</div>
-          ) : (
-            <>
-              <div className="grid grid-cols-3 gap-1.5">
-                {PRESETS.map(({ label, range }) => {
-                  const { from, to } = range(today)
-                  const picked = dates.from === from && dates.to === to
-                  return (
-                    <button
-                      key={label}
-                      type="button"
-                      aria-pressed={picked}
-                      onClick={() => setDates({ ...dates, from, to })}
-                      className={cn(
-                        'h-7 cursor-pointer rounded-lg bg-field text-xs font-semibold text-fg-2 ring-1 ring-inset ring-line-soft transition-shadow hover:text-fg hover:ring-line',
-                        picked && 'bg-accent-soft text-accent-ink ring-accent-line hover:text-accent-ink hover:ring-accent',
-                      )}
-                    >
-                      {label}
-                    </button>
-                  )
-                })}
+          <div className="grid auto-cols-fr grid-flow-col gap-1.5">
+            {PRESETS[dateMode].map(({ label, pick }) => {
+              const next = { ...dates, ...pick(today) }
+              const picked = FIELDS[dateMode].every(({ key }) => dates[key] === next[key])
+              return (
+                <Button
+                  key={label}
+                  variant={picked ? 'tinted' : 'secondary'}
+                  size="sm"
+                  aria-pressed={picked}
+                  onClick={() => setDates(next)}
+                  className="px-0"
+                >
+                  {label}
+                </Button>
+              )
+            })}
+          </div>
+          <div className="flex gap-2">
+            {FIELDS[dateMode].map(({ key, label }) => (
+              <div key={key} className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span className={fieldLabel}>{label}</span>
+                <DateFieldButton value={dates[key]} expanded={calField === key} onClick={event => {
+                  calTrigger.current = event.currentTarget
+                  toggleField(key)
+                }} />
               </div>
-              <div className="flex gap-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5"><span className={fieldLabel}>From</span>{field('from')}</div>
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5"><span className={fieldLabel}>To</span>{field('to')}</div>
-              </div>
-            </>
-          )}
+            ))}
+          </div>
           {apps.length > 0 && (
             <div className="flex flex-col gap-1.5">
               <span className={fieldLabel}>App</span>
@@ -280,8 +270,6 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
               options={[{ value: 'desc', label: 'Newest first' }, { value: 'asc', label: 'Oldest first' }]}
             />
           </div>
-          {/* Holds the presets row's place, so switching modes never changes the panel's height. */}
-          {dateMode === 'on' && <div aria-hidden="true" className="h-7" />}
           <div className="flex items-center gap-2 border-t border-line-soft pt-3">
             <Button size="sm" variant="ghost" onClick={reset}><ArrowCounterClockwiseIcon size={12} weight="bold" />Reset</Button>
             <Button size="sm" variant="tinted" onClick={apply} className="ml-auto px-4">Apply</Button>
@@ -327,14 +315,9 @@ function describeFilters({ from, to, app, sortAsc }: TranscriptFilters) {
 /** Shows that the feed is filtered, and clears it in one click. */
 export function FilterChip({ filters, onClear }: { filters: TranscriptFilters; onClear: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClear}
-      aria-label={`Clear filters: ${describeFilters(filters)}`}
-      className="flex h-6.5 cursor-pointer items-center gap-1.5 rounded-full bg-accent-soft pr-2 pl-2.5 text-xs font-semibold text-accent-ink ring-1 ring-inset ring-accent-line transition-shadow hover:ring-accent"
-    >
+    <Chip active onClick={onClear} aria-label={`Clear filters: ${describeFilters(filters)}`}>
       {describeFilters(filters)}
       <XIcon size={11} weight="bold" />
-    </button>
+    </Chip>
   )
 }

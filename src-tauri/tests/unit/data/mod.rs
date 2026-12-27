@@ -1,8 +1,8 @@
 use sqlx::sqlite::SqlitePoolOptions;
 
 use super::connection::init_database;
-use super::dto::{dictionary::CreateDictionaryEntry, transcript::CreateTranscript};
-use super::repositories::{dictionary::DictionaryRepository, transcript::TranscriptRepository};
+use super::dictionary::{CreateDictionaryEntry, DictionaryRepository};
+use super::transcript::{CreateTranscript, TranscriptRepository};
 
 #[tokio::test]
 async fn database_roundtrip() {

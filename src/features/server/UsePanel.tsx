@@ -7,6 +7,7 @@ import { mirrored, useSlice } from '../../shared/mirror'
 import { commands, type Committed, type SavedServer_Serialize as SavedServer, type ServerIcon } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Field } from '../../shared/ui/Field'
 import { Select } from '../../shared/ui/Select'
 import { TextInput } from '../../shared/ui/TextInput'
@@ -81,9 +82,9 @@ function ServerRow({ server, onEdit }: { server: SavedServer; onEdit: () => void
         <p className="truncate text-sm font-semibold text-fg">{server.name}</p>
         <p className={cn('truncate text-xs', offline ? 'text-danger' : 'text-muted')}>{note}</p>
       </div>
-      <Button variant="ghost" size="icon-sm" aria-label={`Edit ${server.name}`} className="text-muted" onClick={onEdit}>
+      <IconButton aria-label={`Edit ${server.name}`} onClick={onEdit}>
         <PencilSimpleIcon size={15} weight="bold" />
-      </Button>
+      </IconButton>
       <Button variant={using ? 'secondary' : 'tinted'} size="sm" className="w-26" onClick={() => choose(using ? null : server.id)}>
         {using ? <PlugsIcon size={13} weight="bold" /> : <PlugsConnectedIcon size={13} weight="bold" />}
         {using ? 'Disconnect' : 'Connect'}
@@ -176,7 +177,7 @@ function ServerForm({ saved, backLabel, onBack, onSaved }: FormProps) {
       </div>
       <div className="flex gap-2 border-t border-line-soft px-6 py-2">
         {saved && (removing ? (
-          <Button variant="danger" autoFocus className="w-32 bg-danger-soft" disabled={busy} onBlur={() => setRemoving(false)} onClick={() => remove(saved.id)}>
+          <Button variant="danger-confirm" autoFocus className="w-32" disabled={busy} onBlur={() => setRemoving(false)} onClick={() => remove(saved.id)}>
             Yes, remove it
           </Button>
         ) : (

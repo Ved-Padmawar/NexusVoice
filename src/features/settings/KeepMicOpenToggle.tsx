@@ -1,13 +1,12 @@
 import { LightningIcon } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { Switch } from '../../shared/ui/Switch'
 import { SettingRow } from './SettingRow'
 import { useSetting } from './queries'
 
 const saveKeepOpen = (keep: boolean) => commands.setKeepMicOpen(keep)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not save the microphone setting'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not save the microphone setting')
 
 export function KeepMicOpenToggle() {
   const [keepOpen, choose] = useSetting('keepMicOpen', saveKeepOpen, saveFailed)

@@ -1,7 +1,6 @@
 import { ClipboardTextIcon } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { isWindows } from '../../shared/platform'
 import { Select } from '../../shared/ui/Select'
 import { SettingRow } from './SettingRow'
@@ -19,7 +18,7 @@ const MODES: { value: PasteMode; label: string; about: string }[] = [
 const TIP = MODES.map(m => `${m.label}: ${m.about}`).join('\n')
 
 const savePasteMode = (mode: PasteMode) => commands.setPasteMode(mode)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not save the paste setting'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not save the paste setting')
 
 /** How the transcript gets into the focused app. Only the Windows clipboard
  *  route has a choice: macOS always sends Cmd+V and Linux types the text. */

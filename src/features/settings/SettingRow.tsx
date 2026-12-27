@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { InfoIcon, TrashIcon } from '@phosphor-icons/react'
-import { cn } from '../../shared/utils'
+import { IconButton } from '../../shared/ui/IconButton'
 import { ProgressBar } from '../../shared/ui/ProgressBar'
 
 /** An ⓘ beside a title: the longer explanation, on hover or focus. */
@@ -55,17 +55,17 @@ export function DeleteFiles({ label, tip = label, disabled, hidden, onClick }: {
   onClick: () => void
 }) {
   return (
-    <button
-      type="button"
+    <IconButton
+      tone="danger"
       aria-label={label}
       data-tip={tip}
       data-tip-align="end"
       disabled={disabled}
       onClick={onClick}
-      className={cn('grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-muted enabled:hover:bg-danger-soft enabled:hover:text-danger disabled:cursor-default disabled:text-muted/40', hidden && 'invisible')}
+      className={hidden ? 'invisible' : undefined}
     >
       <TrashIcon size={14} weight="bold" />
-    </button>
+    </IconButton>
   )
 }
 

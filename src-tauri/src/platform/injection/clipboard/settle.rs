@@ -3,11 +3,17 @@
 
 use std::time::{Duration, Instant};
 
-use super::CHORD_DELAY;
+/// Longest the chord waits for held modifiers, which would turn Ctrl+V into
+/// another shortcut, and for other apps to close the clipboard.
+const CHORD_PATIENCE: Duration = Duration::from_secs(1);
 
 /// After the target's last read, how long before the clipboard is restored.
 /// Some apps read more than once per paste: a probe, then the real read.
 const QUIET_PERIOD: Duration = Duration::from_millis(200);
+
+/// The same after a read that may not be the target's. Windows reports only the
+/// first, so a slow target may still be about to read.
+const UNSURE_QUIET_PERIOD: Duration = Duration::from_millis(750);
 
 /// Settle even without a read. Long enough for a busy target to get there;
 /// a paste into a window with no text field never reads at all.
@@ -20,6 +26,8 @@ const FAILED_CHORD_TIMEOUT: Duration = Duration::from_millis(500);
 pub enum Step {
     Wait,
     SendChord,
+    /// Blocked past `CHORD_PATIENCE`: no chord goes out.
+    GiveUp,
     /// Done: hand the clipboard back if it is still ours and the paste landed.
     Settle,
 }
@@ -40,7 +48,10 @@ enum Reads {
     /// A clipboard watcher reacting to the change, not the paste.
     BeforeChord,
     /// The latest read after the chord.
-    After(Instant),
+    After {
+        at: Instant,
+        by_target: bool,
+    },
 }
 
 /// One paste, from publishing the transcript to restoring the clipboard.
@@ -79,7 +90,7 @@ impl Timeline {
             return Landing::NotRead;
         }
         match self.reads {
-            Reads::After(_) => Landing::Landed,
+            Reads::After { .. } => Landing::Landed,
             Reads::BeforeChord => Landing::Unknown,
             Reads::None => Landing::NotRead,
         }
@@ -90,9 +101,10 @@ impl Timeline {
         self.chord_failed = !ok;
     }
 
-    pub fn record_read(&mut self, at: Instant) {
+    /// `by_target`: the reader is surely the app being pasted into.
+    pub fn record_read(&mut self, at: Instant, by_target: bool) {
         self.reads = if self.chord_sent_at.is_some_and(|sent| at >= sent) {
-            Reads::After(at)
+            Reads::After { at, by_target }
         } else {
             Reads::BeforeChord
         };
@@ -108,24 +120,35 @@ impl Timeline {
         self.ownership_lost
     }
 
-    pub fn next_step(&self, now: Instant) -> Step {
+    pub const fn awaits_chord(&self) -> bool {
+        self.chord_sent_at.is_none()
+    }
+
+    /// `blocked`: a chord sent now would not paste.
+    pub fn next_step(&self, now: Instant, blocked: bool) -> Step {
         if self.ownership_lost || self.copy_only {
             return Step::Settle;
         }
         let Some(sent) = self.chord_sent_at else {
-            return if now.duration_since(self.published_at) >= CHORD_DELAY {
+            return if !blocked {
                 Step::SendChord
+            } else if now.duration_since(self.published_at) >= CHORD_PATIENCE {
+                Step::GiveUp
             } else {
                 Step::Wait
             };
         };
-        let last = match self.reads {
-            Reads::After(read) => Some(read),
+        let quiet_at = match self.reads {
+            Reads::After {
+                at,
+                by_target: true,
+            } => Some(at + QUIET_PERIOD),
+            Reads::After { at, .. } => Some(at + UNSURE_QUIET_PERIOD),
             // No later read is reported, so the chord stands in for it.
-            Reads::BeforeChord => Some(sent),
+            Reads::BeforeChord => Some(sent + QUIET_PERIOD),
             Reads::None => None,
         };
-        if last.is_some_and(|read| now.duration_since(read) >= QUIET_PERIOD) {
+        if quiet_at.is_some_and(|quiet| now >= quiet) {
             return Step::Settle;
         }
         let timeout = if self.chord_failed {

@@ -18,8 +18,6 @@ mod spacing;
 #[cfg(target_os = "windows")]
 mod windows;
 
-use std::time::Duration;
-
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 use tauri::AppHandle;
 
@@ -28,7 +26,8 @@ use chord::Chord;
 
 /// Wait before the chord, so the hotkey's own modifiers are released first —
 /// otherwise Ctrl+V lands as e.g. Ctrl+Alt+V.
-const CHORD_DELAY: Duration = Duration::from_millis(150);
+#[cfg(target_os = "macos")]
+const CHORD_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// # Errors
 /// Returns an error when the transcript cannot be published to the clipboard.

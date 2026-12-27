@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { CheckIcon, CpuIcon, GraphicsCardIcon, DownloadSimpleIcon, CircleNotchIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { commands, type RankedModel_Serialize as RankedModel } from '../../shared/bindings'
 import { useEventListener } from '../../shared/hooks'
 import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { cn } from '../../shared/utils'
 import { VENDOR_NAME, vendorForFamily } from '../../shared/vendors'
 import { VendorMark } from '../../shared/ui/VendorMark'
@@ -25,7 +25,7 @@ import { ProgressBar } from '../../shared/ui/ProgressBar'
 const NO_LANGUAGES: { code: string; name: string }[] = []
 
 const saveLanguage = (code: string) => commands.setSetupLanguage(code)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not set language'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not set language')
 
 const WHY: Record<PickRole, string> = {
   best: 'The best balance of accuracy and speed for this PC.',
@@ -61,7 +61,7 @@ function vendorName(model: CatalogModel) {
 }
 
 function StreamingPill() {
-  return <span className="rounded-md bg-accent-2-soft px-1.5 text-2xs font-semibold text-accent-2-ink">Streaming</span>
+  return <span className="rounded-md bg-accent-2-soft px-1.5 text-xs font-semibold text-accent-2-ink">Streaming</span>
 }
 
 /** Check, model, accuracy, speed, size: the list's columns. */
@@ -172,7 +172,7 @@ export function ModelPickerModal() {
           <p className="text-xs text-muted">Ranked for your language on this PC.</p>
         </div>
         {profile && (
-          <span className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg bg-field px-2.5 text-2xs text-fg-2 ring-1 ring-line-soft ring-inset">
+          <span className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg bg-field px-2.5 text-xs text-fg-2 ring-1 ring-line-soft ring-inset">
             <GraphicsCardIcon size={12} weight="bold" className="shrink-0 text-muted" />
             <span className="truncate">{profile.gpuName} · {profile.executionProvider.toUpperCase()}</span>
           </span>
@@ -201,7 +201,7 @@ export function ModelPickerModal() {
                 )}
               >
                 <Check on={on} className="absolute top-3 right-3" />
-                <span className="flex flex-wrap items-center gap-1 pr-6 text-2xs">
+                <span className="flex flex-wrap items-center gap-1 pr-6 text-xs">
                   {isStreaming(model) && <StreamingPill />}
                   {roles.map(role => (
                     <span key={role} className={cn('rounded-md px-1.5 font-semibold', role === 'best' ? 'bg-accent-soft text-accent-ink' : 'bg-panel text-fg-2')}>
@@ -212,12 +212,12 @@ export function ModelPickerModal() {
                 <span className="flex min-w-0 items-center gap-2.5">
                   <Mark model={model} />
                   <span className="min-w-0">
-                    <span className="block text-2xs text-muted">{vendorName(model)}</span>
+                    <span className="block text-xs text-muted">{vendorName(model)}</span>
                     <span className="block truncate text-sm font-semibold text-fg">{model.displayName}</span>
                   </span>
                 </span>
                 <span className="text-xs text-fg-2">{WHY[roles[0]]}</span>
-                <dl className="grid grid-cols-3 border-t border-fg/15 pt-2 text-2xs">
+                <dl className="grid grid-cols-3 border-t border-fg/15 pt-2 text-xs">
                   {[
                     { label: 'Accuracy', value: <AccuracyMeter errorPercent={rank.errorPercent} language={rankedIn} /> },
                     { label: 'Speed', value: <SpeedMeter waitSeconds={model.waitSeconds} /> },
@@ -241,7 +241,7 @@ export function ModelPickerModal() {
               <span className="ml-2 text-muted">{others.length} more that speak {speaking}</span>
             </p>
             <div className="-mx-5" role="radiogroup" aria-label="Other models">
-              <div className={cn(ROW, 'h-7 border-b border-line-soft text-2xs text-muted')}>
+              <div className={cn(ROW, 'h-7 border-b border-line-soft text-xs text-muted')}>
                 <span />
                 <span>Model</span>
                 <span data-tip="Words wrong on the FLEURS benchmark in this language. More bars, fewer mistakes.">Accuracy</span>
@@ -280,7 +280,7 @@ export function ModelPickerModal() {
           </>
         )}
         {hidden > 0 && (
-          <p className="pt-2 pb-2.5 text-2xs text-muted">
+          <p className="pt-2 pb-2.5 text-xs text-muted">
             {hidden} {hidden === 1 ? "model doesn't" : "models don't"} support {ranking.language === AUTO ? 'auto-detect' : rankedIn} and {hidden === 1 ? 'is' : 'are'} hidden.
           </p>
         )}

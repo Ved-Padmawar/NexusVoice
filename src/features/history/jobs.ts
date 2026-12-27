@@ -5,7 +5,7 @@ import {
   type JobFinish_Serialize as JobFinish,
   type Previous_Serialize as Previous,
 } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 
 /** The running transcription job, then the queued ones. */
@@ -32,7 +32,7 @@ async function undoRetranscribe(id: number, previous: Previous, revision: number
   try {
     await commands.restoreTranscript(id, previous, revision)
   } catch (e) {
-    toast.error(extractErrorMessage(e, 'Could not restore the previous text'))
+    toastError(e, 'Could not restore the previous text')
   }
 }
 
@@ -64,7 +64,7 @@ export async function startRetranscribe(id: number) {
   try {
     await commands.retranscribeTranscript(id)
   } catch (e) {
-    toast.error(extractErrorMessage(e, 'Could not start the transcription'))
+    toastError(e, 'Could not start the transcription')
   }
 }
 

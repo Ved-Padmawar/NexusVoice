@@ -7,9 +7,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
-use crate::data::dto::dictionary::CreateDictionaryEntry;
-use crate::data::repositories::dictionary::DictionaryRepository;
-use crate::data::rows::dictionary::DictionaryEntry;
+use crate::data::dictionary::{CreateDictionaryEntry, DictionaryEntry, DictionaryRepository};
 use crate::mirror::{Committed, Patch, Slice, Store};
 use crate::text::dictionary_engine::{is_stopword, match_key, MAX_SPAN};
 use crate::text::DictionaryCorrectionEngine;

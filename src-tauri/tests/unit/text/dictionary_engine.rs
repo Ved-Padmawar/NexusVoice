@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::rows::dictionary::DictionaryEntry;
+use crate::data::dictionary::DictionaryEntry;
 
 fn entry(id: i64, term: &str, replacement: &str) -> DictionaryEntry {
     DictionaryEntry {

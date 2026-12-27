@@ -2,16 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { FileAudioIcon, UploadSimpleIcon, WaveformIcon } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { commands, type AudioFileInfo_Serialize as AudioFileInfo } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 import { fmtClock, formatBytes } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { Select } from '../../shared/ui/Select'
 import { useModelInUseName } from '../models/queries'
-import { ToolbarButton } from './HistoryFilters'
 
 const EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 
@@ -22,7 +21,7 @@ async function inspect(path: string): Promise<PickedFile | null> {
   try {
     return { ...(await commands.inspectAudioFile(path)), path }
   } catch (e) {
-    toast.error(extractErrorMessage(e, 'Could not read that file'))
+    toastError(e, 'Could not read that file')
     return null
   }
 }
@@ -92,9 +91,9 @@ export function ImportControls() {
 function ImportButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   return (
     <span data-tip={disabled ? 'Reading the file…' : 'Transcribe an audio file into History'} data-tip-align="end">
-      <ToolbarButton aria-label="Import audio" disabled={disabled} onClick={onClick}>
+      <IconButton tone="outlined" size="lg" aria-label="Import audio" disabled={disabled} onClick={onClick}>
         <UploadSimpleIcon size={14} weight="bold" />
-      </ToolbarButton>
+      </IconButton>
     </span>
   )
 }
@@ -137,7 +136,7 @@ function ImportModal({ file, reading, onReading, onClose }: ImportModalProps) {
       await commands.importAudioFile(file.path, chosen)
       onClose()
     } catch (e) {
-      toast.error(extractErrorMessage(e, 'Could not start the transcription'))
+      toastError(e, 'Could not start the transcription')
     } finally {
       onReading(false)
     }

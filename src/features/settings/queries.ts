@@ -1,6 +1,5 @@
 import { useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { toast } from 'sonner'
 import {
   commands,
   type Committed,
@@ -8,7 +7,7 @@ import {
   type RecordingInput,
   type SettingsView_Serialize as SettingsView,
 } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 import { useChoice } from '../../shared/useChoice'
 import { queryKeys } from '../../shared/queryKeys'
@@ -49,7 +48,7 @@ export type PillValue<K extends PillKind> = Extract<PillSetting, { kind: K }>['v
 
 const savePillSetting = (change: PillSetting) => commands.setPillSetting(change)
 
-const pillSaveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not save the pill setting'))
+const pillSaveFailed = (e: unknown) => toastError(e, 'Could not save the pill setting')
 
 /** One pill preference: the pick shows at once, then the saved value. */
 export function usePillSetting<K extends PillKind>(kind: K) {

@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import {
-  BookOpenTextIcon, CaretDownIcon, CheckIcon, MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon,
+  BookOpenTextIcon, MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon,
 } from '@phosphor-icons/react'
 import { useDictionary, useUpdateDictionary, useDeleteDictionaryEntry } from './queries'
 import { cn } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Kbd } from '../../shared/ui/Kbd'
-import { MenuItem, Popover } from '../../shared/ui/Popover'
+import { Select, type SelectOption } from '../../shared/ui/Select'
 import { TextInput } from '../../shared/ui/TextInput'
 
 type SortKey = 'hits' | 'az' | 'recent'
-const SORTS: { value: SortKey; label: string }[] = [
+const SORTS: SelectOption<SortKey>[] = [
   { value: 'hits', label: 'Most used' },
   { value: 'az', label: 'A to Z' },
   { value: 'recent', label: 'Newest first' },
@@ -21,8 +22,7 @@ const NEW = 'new'
 type EditId = number | typeof NEW | null
 
 const cell = 'h-10.5 px-2.5 border-b border-line-soft first:pl-7 last:pr-4.5'
-const headCell = 'sticky top-0 z-2 h-8.5 bg-bg px-2.5 text-left text-2xs font-semibold tracking-widest text-muted uppercase shadow-[inset_0_-1px_0_var(--border)] first:pl-7 last:pr-4.5'
-const iconAction = 'grid size-7 cursor-pointer place-items-center rounded-[7px] text-muted transition-colors'
+const headCell = 'sticky top-0 z-2 h-8.5 bg-bg px-2.5 text-left text-xs font-semibold tracking-widest text-muted uppercase shadow-[inset_0_-1px_0_var(--border)] first:pl-7 last:pr-4.5'
 
 /** Sits in its own column, so it stays centred between the two entries in every row. */
 function ArrowCell() {
@@ -42,8 +42,6 @@ export function Dictionary() {
 
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('hits')
-  const [sortOpen, setSortOpen] = useState(false)
-  const sortRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
   const [editId, setEditId] = useState<EditId>(null)
@@ -97,11 +95,10 @@ export function Dictionary() {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelEdit() }
   }
 
-  const editInput = 'h-8 rounded-[7px] bg-panel px-2.5 text-sm ring-line'
   const editing = (id: EditId, hits: string, key: string) => (
-    <tr key={key} className="bg-accent-soft transition-opacity duration-150 starting:opacity-0 [&>td]:h-12 [&>td]:bg-accent-soft">
+    <tr key={key} className="transition-opacity duration-150 starting:opacity-0 [&>td]:h-12 [&>td]:bg-accent-soft">
       <td className={cell}>
-        <input
+        <TextInput
           autoFocus
           aria-label="When it hears"
           placeholder="Heard word"
@@ -110,12 +107,12 @@ export function Dictionary() {
           disabled={saving}
           onChange={e => setEditTerm(e.target.value)}
           onKeyDown={onEditKey}
-          className={cn('w-full outline-none ring-1 ring-inset focus:ring-[1.5px] focus:ring-accent disabled:opacity-50', editInput)}
+          className="h-8 bg-panel"
         />
       </td>
       <ArrowCell />
       <td className={cell}>
-        <input
+        <TextInput
           aria-label="Write instead"
           placeholder="Replacement"
           autoComplete="off"
@@ -123,10 +120,10 @@ export function Dictionary() {
           disabled={saving}
           onChange={e => setEditReplacement(e.target.value)}
           onKeyDown={onEditKey}
-          className={cn('w-full font-semibold text-accent-ink outline-none ring-1 ring-inset focus:ring-[1.5px] focus:ring-accent disabled:opacity-50', editInput)}
+          className="h-8 bg-panel font-semibold text-accent-ink"
         />
       </td>
-      <td className={cn(cell, 'text-right text-xs text-muted tabular-nums')}>{hits}</td>
+      <td className={cn(cell, 'text-right text-xs text-fg-2 tabular-nums')}>{hits}</td>
       <td className={cell}>
         <div className="flex justify-end gap-2">
           <Button size="sm" variant="secondary" onClick={cancelEdit}>Cancel</Button>
@@ -162,31 +159,8 @@ export function Dictionary() {
           wrapperClassName="w-80"
           className="h-8.5"
         />
-        <button
-          ref={sortRef}
-          type="button"
-          aria-haspopup="listbox"
-          aria-expanded={sortOpen}
-          onClick={() => setSortOpen(o => !o)}
-          className="flex h-8.5 cursor-pointer items-center gap-2 rounded-lg bg-field pr-2.5 pl-3 text-sm text-fg-2 ring-1 ring-inset ring-line-soft hover:ring-line"
-        >
-          <span className="text-muted">Sort:</span>{SORTS.find(s => s.value === sort)?.label}
-          <CaretDownIcon size={12} weight="bold" className={cn('text-fg-2 transition-[rotate] duration-150', sortOpen && 'rotate-180')} />
-        </button>
-        <Popover open={sortOpen} onOpenChange={setSortOpen} anchorRef={sortRef} role="listbox" aria-label="Sort words" className="w-44 rounded-[10px]">
-          {SORTS.map(s => (
-            <MenuItem
-              key={s.value}
-              role="option"
-              aria-selected={s.value === sort}
-              onClick={() => { setSort(s.value); setSortOpen(false) }}
-              className={cn('justify-between text-xs', s.value === sort && 'font-semibold text-accent-ink')}
-            >
-              {s.label}
-              <CheckIcon size={12} weight="bold" className={s.value === sort ? '' : 'invisible'} />
-            </MenuItem>
-          ))}
-        </Popover>
+        {/* Fixed width, so a pick doesn't move the button beside it. */}
+        <Select aria-label="Sort words" prefix="Sort:" value={sort} options={SORTS} onChange={setSort} className="h-8.5 w-44 shrink-0" />
         <Button variant="tinted" size="lg" className="h-8.5 px-3.5 text-sm" onClick={() => startEdit(NEW)}>
           <PlusIcon size={14} weight="bold" />Add word
         </Button>
@@ -230,22 +204,20 @@ export function Dictionary() {
                   <td className={cn(cell, 'text-right text-xs text-muted tabular-nums')}>{entry.hits}</td>
                   <td className={cell}>
                     <div className="flex justify-end gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                      <button
-                        type="button"
+                      <IconButton
+                        tone="accent"
                         aria-label={`Edit ${entry.term}`}
-                        className={cn(iconAction, 'hover:bg-accent-soft hover:text-accent-ink')}
                         onClick={e => { e.stopPropagation(); startEdit(entry.id, entry.term, entry.replacement) }}
                       >
                         <PencilSimpleIcon size={15} weight="bold" />
-                      </button>
-                      <button
-                        type="button"
+                      </IconButton>
+                      <IconButton
+                        tone="danger"
                         aria-label={`Delete ${entry.term}`}
-                        className={cn(iconAction, 'hover:bg-danger-soft hover:text-danger')}
                         onClick={e => { e.stopPropagation(); deleteEntry(entry) }}
                       >
                         <TrashIcon size={15} weight="bold" />
-                      </button>
+                      </IconButton>
                     </div>
                   </td>
                 </tr>

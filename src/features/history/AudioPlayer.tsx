@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { PauseIcon, PlayIcon } from '@phosphor-icons/react'
+import { IconButton } from '../../shared/ui/IconButton'
 import { fmtClock as mmss } from '../../shared/utils'
 import { seek, stopIfPlaying, toggle, usePlayback } from './playback'
 
@@ -30,14 +31,14 @@ export function AudioPlayer({ id, path, seconds }: { id: number; path: string; s
 
   return (
     <span className="player inline-flex items-center gap-2" data-state={mine ? (playing ? 'playing' : 'paused') : 'idle'} style={{ '--p': fraction } as CSSProperties}>
-      <button
-        type="button"
+      <IconButton
+        tone="outlined"
+        size="sm"
         aria-label={playing ? 'Pause' : 'Play'}
         onClick={() => toggle(id, path)}
-        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md bg-surface text-fg ring-1 ring-line-soft transition-[box-shadow,color] ring-inset hover:ring-line"
       >
         {playing ? <PauseIcon size={10} weight="fill" /> : <PlayIcon size={10} weight="fill" />}
-      </button>
+      </IconButton>
       <span
         ref={track}
         role="slider"

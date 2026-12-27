@@ -29,16 +29,19 @@
   --color-accent-fg: var(--accent-fg);
   --color-accent-hover: var(--accent-hover);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-hover: var(--accent-soft-hover);
   --color-accent-line: var(--accent-line);
   --color-accent-2: var(--accent-2);
   --color-accent-2-soft: var(--accent-2-soft);
   --color-accent-2-ink: var(--accent-2-ink);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
+  --color-success-soft-hover: var(--success-soft-hover);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-hover: var(--danger-soft-hover);
   /* Window close button: Windows 11 red, intentionally not theme-tinted */
   --color-close: #c42b1c;
 
@@ -47,7 +50,6 @@
   --font-sans: 'Inter', system-ui, sans-serif;
   --font-mono: 'Inter', system-ui, sans-serif;
 
-  --text-2xs: 10px;  --text-2xs--line-height: 1.4;
   --text-xs: 11px;   --text-xs--line-height: 1.45;
   --text-sm: 12px;   --text-sm--line-height: 1.5;
   --text-base: 13px; --text-base--line-height: 1.6;
@@ -72,7 +74,7 @@
 :root, [data-theme="steel"] {
   color-scheme: dark;
   --bg: #0f131a; --bg-alt: #0b0e14; --panel: #151a23; --surface: #1c232e; --border: #2c3646;
-  --fg: #e4eaf3; --fg-2: #b8c2d1; --muted: #8a97ab;
+  --fg: #e4eaf3; --fg-2: #b8c2d1; --muted: #8f9caf;
   --accent: #b9cde2; --accent-ink: #b9cde2; --accent-fg: #0f1620; --accent-2: #e2c79f;
   --success: #5fd39a; --warning: #f2b65a; --danger: #ff7a7a;
   --shadow-rgb: 0 0 0; --shadow-a: 0.5;
@@ -88,9 +90,9 @@
 [data-theme="mocha"] {
   color-scheme: dark;
   --bg: #181514; --bg-alt: #120f0e; --panel: #1f1b19; --surface: #2a2523; --border: #463f3b;
-  --fg: #efe9e4; --fg-2: #cfc4bb; --muted: #a1958c;
+  --fg: #efe9e4; --fg-2: #cfc4bb; --muted: #a3978e;
   --accent: #cdb27e; --accent-ink: #dcc596; --accent-fg: #1f1708; --accent-2: #86a3bd;
-  --success: #6fcf9f; --warning: #e6c25e; --danger: #f07a6e;
+  --success: #6fcf9f; --warning: #e6c25e; --danger: #f07c70;
   --shadow-rgb: 10 6 4; --shadow-a: 0.55;
 }
 [data-theme="crimson"] {
@@ -105,56 +107,61 @@
   color-scheme: light;
   --bg: #e9edf4; --bg-alt: #dfe4ee; --panel: #ffffff; --surface: #f4f6fa; --border: #c9d0dd;
   --fg: #141927; --fg-2: #384056; --muted: #596279;
-  --accent: #3456d6; --accent-ink: #2f4fcc; --accent-fg: #ffffff; --accent-2: #0d9488;
-  --success: #106b3a; --warning: #945500; --danger: #c3263a;
+  --accent: #3456d6; --accent-ink: #2d4bc3; --accent-fg: #ffffff; --accent-2: #0d9488;
+  --success: #0f6336; --warning: #874e00; --danger: #bf2539;
   --shadow-rgb: 30 40 70; --shadow-a: 0.14;
 }
 [data-theme="dawn"] {
   color-scheme: light;
   --bg: #f2e3d3; --bg-alt: #ead7c3; --panel: #fffaf3; --surface: #fbefe2; --border: #e0c7ab;
   --fg: #2b1d12; --fg-2: #5a4331; --muted: #735945;
-  --accent: #b9500a; --accent-ink: #a33c00; --accent-fg: #ffffff; --accent-2: #c2365f;
-  --success: #276b33; --warning: #865100; --danger: #b8282e;
+  --accent: #b9500a; --accent-ink: #913600; --accent-fg: #ffffff; --accent-2: #c2365f;
+  --success: #215b2c; --warning: #7e4c00; --danger: #b8282e;
   --shadow-rgb: 90 45 10; --shadow-a: 0.14;
 }
 [data-theme="breeze"] {
   color-scheme: light;
   --bg: #d9eaee; --bg-alt: #cbe1e6; --panel: #f7fbfc; --surface: #e9f3f5; --border: #b6d2d8;
   --fg: #0f2a33; --fg-2: #2c4c56; --muted: #45646d;
-  --accent: #0c6f82; --accent-ink: #0b6779; --accent-fg: #ffffff; --accent-2: #5b54c9;
-  --success: #1a6b40; --warning: #845500; --danger: #b42a3c;
+  --accent: #0c6f82; --accent-ink: #0a5c6d; --accent-fg: #ffffff; --accent-2: #5b54c9;
+  --success: #175e38; --warning: #7b4f00; --danger: #b42a3c;
   --shadow-rgb: 10 50 60; --shadow-a: 0.14;
 }
 [data-theme="blossom"] {
   color-scheme: light;
   --bg: #f1dde2; --bg-alt: #e9cfd6; --panel: #fff8f9; --surface: #fbedf0; --border: #e3bfc8;
   --fg: #2e1720; --fg-2: #5a3843; --muted: #74505c;
-  --accent: #b02a49; --accent-ink: #a8243f; --accent-fg: #ffffff; --accent-2: #7a4fd6;
-  --success: #1d6a41; --warning: #854f00; --danger: #b3202e;
+  --accent: #b02a49; --accent-ink: #942038; --accent-fg: #ffffff; --accent-2: #7a4fd6;
+  --success: #185836; --warning: #7c4900; --danger: #b3202e;
   --shadow-rgb: 80 20 35; --shadow-a: 0.14;
 }
 
 /* Derived from each theme where it is declared. Dark themes mix their field;
    light ones use the panel. */
 :root, [data-theme] {
+  /* Soft fills. Text of the same colour must keep 4.5:1 on both (WCAG AA). */
+  --tint: 14%; --tint-hover: 20%;
   --field: color-mix(in oklab, var(--fg) 5%, var(--surface));
   --surface-hover: color-mix(in oklab, var(--fg) 6%, var(--surface));
   --border-soft: color-mix(in oklab, var(--border) 55%, var(--panel));
   --accent-hover: color-mix(in oklab, var(--accent) 86%, var(--fg));
-  --accent-soft: color-mix(in oklab, var(--accent) 14%, transparent);
+  --accent-soft: color-mix(in oklab, var(--accent) var(--tint), transparent);
+  --accent-soft-hover: color-mix(in oklab, var(--accent) var(--tint-hover), transparent);
   --accent-line: color-mix(in oklab, var(--accent) 45%, transparent);
-  --accent-2-soft: color-mix(in oklab, var(--accent-2) 14%, transparent);
-  --accent-2-ink: color-mix(in oklab, var(--accent-2) 72%, var(--fg));
-  --success-soft: color-mix(in oklab, var(--success) 14%, transparent);
-  --warning-soft: color-mix(in oklab, var(--warning) 14%, transparent);
-  --danger-soft: color-mix(in oklab, var(--danger) 14%, transparent);
+  --accent-2-soft: color-mix(in oklab, var(--accent-2) var(--tint), transparent);
+  --accent-2-ink: color-mix(in oklab, var(--accent-2) 70%, var(--fg));
+  --success-soft: color-mix(in oklab, var(--success) var(--tint), transparent);
+  --success-soft-hover: color-mix(in oklab, var(--success) var(--tint-hover), transparent);
+  --warning-soft: color-mix(in oklab, var(--warning) var(--tint), transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) var(--tint), transparent);
+  --danger-soft-hover: color-mix(in oklab, var(--danger) var(--tint-hover), transparent);
   --shadow-sm: 0 1px 2px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 0.6));
   --shadow-md: 0 6px 16px -4px rgb(var(--shadow-rgb) / var(--shadow-a)), 0 2px 4px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 0.5));
   --shadow-lg: 0 24px 48px -12px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 1.4)), 0 6px 14px rgb(var(--shadow-rgb) / var(--shadow-a));
 }
 /* Light panels are near-white, so their sidebar takes the tinted bg-alt. */
 :root, [data-theme] { --sidebar: var(--panel); }
-[data-theme="canvas"], [data-theme="dawn"], [data-theme="breeze"], [data-theme="blossom"] { --field: var(--panel); --sidebar: var(--bg-alt); }
+[data-theme="canvas"], [data-theme="dawn"], [data-theme="breeze"], [data-theme="blossom"] { --field: var(--panel); --sidebar: var(--bg-alt); --tint: 10%; --tint-hover: 16%; }
 
 /* ================================================================
    Base
@@ -175,10 +182,14 @@
     font-size: 13px;
     line-height: 1.5;
     font-feature-settings: 'cv11', 'ss01', 'liga';
-    transition: background-color 200ms, color 200ms;
   }
 
   #root { height: 100dvh; overflow: hidden; }
+
+  /* switchTheme.ts fades the window as one picture; nothing fades on its own. */
+  :root:active-view-transition :is(*, *::before, *::after) { transition: none !important; }
+  ::view-transition { pointer-events: none; }
+  ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 150ms; }
 
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   :is(input:not([type="checkbox"]), select, textarea):focus-visible { outline: none; }
@@ -354,3 +365,15 @@
 /* Queued download: the hourglass turns over every few seconds. */
 @keyframes glass-turn { 0%, 38% { rotate: 0deg; } 50%, 88% { rotate: 180deg; } 100% { rotate: 360deg; } }
 .queue-glass { animation: glass-turn 5s ease-in-out infinite; }
+
+/* ================================================================
+   Animations turned off in the system. Movement goes; spinners, the copy
+   tick and the scroll fades stay, because they say something.
+   ================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+  ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+  .count { animation: none; --n: var(--to); }
+  .daywave > span > i, .ring-fill, .queue-glass { animation: none; }
+  @keyframes tip-in { from { opacity: 0; } }
+}

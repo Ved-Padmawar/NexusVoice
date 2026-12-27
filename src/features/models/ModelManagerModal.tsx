@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react'
 import { TrashIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { plural } from '../../shared/utils'
 import { formatModelSize } from './models'
 import { VENDORS, vendorForFamily, isRaster } from '../../shared/vendors'
 import { mirrored } from '../../shared/mirror'
 import { NO_MODELS, rescanModels, useCatalog, useDownloadedModels, useModelInUse } from './queries'
 import { useComputerName, useOnServer } from '../server/queries'
+import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { VendorMark } from '../../shared/ui/VendorMark'
 
@@ -38,7 +40,7 @@ export function ModelManagerModal({ open, onClose }: Props) {
       await mirrored(rev)
       toast.success(`${displayName} deleted`)
     } catch (e) {
-      toast.error(extractErrorMessage(e, 'Failed to delete model'))
+      toastError(e, 'Failed to delete model')
     } finally {
       setDeleting(s => { const next = new Set(s); next.delete(variant); return next })
     }
@@ -81,34 +83,34 @@ export function ModelManagerModal({ open, onClose }: Props) {
                 <span className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold text-fg">
                   <span className="truncate">{model.displayName}</span>
                   {model.variant === inUse && (
-                    <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-px text-[10px] font-semibold text-accent-ink">In use</span>
+                    <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-px text-xs font-semibold text-accent-ink">In use</span>
                   )}
                 </span>
                 <span className="text-sm font-medium text-fg-2 tabular-nums">{formatModelSize(model.sizeBytes)}</span>
                 {/* Fixed width: asking to confirm doesn't move the size beside it. */}
                 <span className="flex w-17 shrink-0 justify-end">
                   {confirming === model.variant ? (
-                    <button
-                      type="button"
+                    <Button
+                      variant="danger-confirm"
                       autoFocus
                       aria-label={`Confirm deleting ${model.displayName}`}
                       onClick={() => void handleDelete(model.variant, model.displayName)}
                       onBlur={() => setConfirming(null)}
                       onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setConfirming(null) } }}
-                      className="h-8 w-full cursor-pointer rounded-lg bg-danger-soft text-xs font-semibold text-danger ring-1 ring-inset ring-danger/40 transition-shadow hover:ring-danger"
+                      className="w-full px-0"
                     >
                       Delete
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
+                    <IconButton
+                      tone="danger"
+                      size="lg"
                       aria-label={`Delete ${model.displayName}`}
                       disabled={deleting.has(model.variant)}
                       onClick={() => setConfirming(model.variant)}
-                      className="grid size-8 cursor-pointer place-items-center rounded-lg text-muted transition-[color,background-color] hover:bg-danger-soft hover:text-danger disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <TrashIcon size={14} weight="bold" />
-                    </button>
+                    </IconButton>
                   )}
                 </span>
               </div>
@@ -117,7 +119,7 @@ export function ModelManagerModal({ open, onClose }: Props) {
         })}
       </ul>
 
-      <p className="shrink-0 border-t border-line-soft px-6 pt-3 pb-4 text-2xs text-pretty text-muted">
+      <p className="shrink-0 border-t border-line-soft px-6 pt-3 pb-4 text-xs text-pretty text-muted">
         {onServer ? `Deleting a model here deletes it on ${computer}, for everyone who uses it.` : 'Every NexusVoice build on this PC shares these files.'} Deleting the active model frees its memory; transcription will prompt you to pick a model again.
       </p>
     </Modal>

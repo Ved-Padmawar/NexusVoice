@@ -6,10 +6,9 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
 import { commands, type PageQuery_Deserialize as PageQuery } from '../../shared/bindings'
 import { createPendingDeletes, deleteWithUndo } from '../../shared/deleteWithUndo'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { queryClient } from '../../shared/queryClient'
 import { revisionOf, useRevision } from '../../shared/mirror'
 import { queryKeys, type TranscriptFilters } from '../../shared/queryKeys'
@@ -178,7 +177,7 @@ export function useDailyWords(days: number) {
 export function useDeleteTranscript() {
   const { mutateAsync } = useMutation({
     mutationFn: (id: number) => commands.deleteTranscript(id),
-    onError: (e) => toast.error(extractErrorMessage(e, 'Failed to delete transcript')),
+    onError: (e) => toastError(e, 'Failed to delete transcript'),
   })
   return useCallback((id: number) => deleteWithUndo({
     message: 'Dictation deleted',

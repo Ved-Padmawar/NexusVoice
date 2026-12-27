@@ -2,6 +2,8 @@ import { useState, useRef } from 'react'
 import { ArrowsClockwiseIcon, FileAudioIcon, XIcon } from '@phosphor-icons/react'
 import type { JobSnapshot } from '../../shared/bindings'
 import { cn, plural } from '../../shared/utils'
+import { Button } from '../../shared/ui/Button'
+import { Chip } from '../../shared/ui/Chip'
 import { Popover } from '../../shared/ui/Popover'
 import { ProgressBar } from '../../shared/ui/ProgressBar'
 import { cancelJob, useJob, useJobs } from './jobs'
@@ -21,9 +23,9 @@ function JobControls({ job, className }: { job: JobSnapshot; className?: string 
     <span className={cn('flex min-w-0 items-center gap-2.5 text-xs text-muted tabular-nums', className)}>
       <ProgressBar value={progressOf(job) * 100} className="min-w-12 max-w-48 flex-1 bg-line-soft" />
       <span className="min-w-0 truncate">{jobStatus(job)}</span>
-      <button type="button" onClick={() => void cancelJob(job.transcriptId)} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 font-semibold text-fg-2 hover:bg-surface-hover hover:text-fg">
+      <Button variant="ghost" size="xs" onClick={() => void cancelJob(job.transcriptId)}>
         <XIcon size={11} weight="bold" />Cancel
-      </button>
+      </Button>
     </span>
   )
 }
@@ -53,16 +55,10 @@ function HiddenJobsChip({ jobs }: { jobs: JobSnapshot[] }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button
-        ref={anchorRef}
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(o => !o)}
-        className="flex h-6.5 cursor-pointer items-center gap-1.5 rounded-full bg-panel px-2.5 text-xs font-semibold text-fg-2 ring-1 ring-inset ring-line-soft transition-shadow hover:ring-line aria-expanded:ring-line"
-      >
+      <Chip ref={anchorRef} aria-expanded={open} onClick={() => setOpen(o => !o)} className="aria-expanded:ring-line">
         <ArrowsClockwiseIcon size={12} weight="bold" />
         {plural(jobs.length, 'transcription')} running
-      </button>
+      </Chip>
       <Popover open={open} onOpenChange={setOpen} anchorRef={anchorRef} placement="bottom-start" className="w-md">
         <ul className="py-1">
           {jobs.map(job => (

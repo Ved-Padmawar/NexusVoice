@@ -4,6 +4,7 @@ import {
 } from '@phosphor-icons/react'
 import { formatModelSize, isStreaming, PICK_LABEL, type CatalogModel, type ModelId, type PickRole } from './models'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Popover } from '../../shared/ui/Popover'
 import { ProgressBar } from '../../shared/ui/ProgressBar'
 import { VendorMark } from '../../shared/ui/VendorMark'
@@ -55,7 +56,7 @@ function Description({ model }: { model: CatalogModel }) {
           </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-fg">{model.displayName}</p>
-            {vendor && <p className="text-2xs text-muted">{VENDOR_NAME[vendor]}</p>}
+            {vendor && <p className="text-xs text-muted">{VENDOR_NAME[vendor]}</p>}
           </div>
         </div>
         <p className="mt-2.5 text-xs leading-normal text-fg-2">{model.detail}</p>
@@ -106,7 +107,7 @@ export const ModelCard = memo(function ModelCard({
           {vendor ? <VendorMark vendor={vendor} className="size-5" /> : <CpuIcon size={18} weight="bold" className="text-muted" />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-2xs text-muted">
+          <p className="flex items-center gap-1.5 text-xs text-muted">
             {vendor && VENDOR_NAME[vendor]}
             {streaming && <span className="rounded-md bg-accent-2-soft px-1.5 font-semibold text-accent-2-ink">Streaming</span>}
             {role && (
@@ -124,23 +125,23 @@ export const ModelCard = memo(function ModelCard({
       {/* One row: spread across the card, each cell as wide as its content. */}
       <dl className="flex justify-between gap-3 rounded-xl bg-field px-3 py-2 whitespace-nowrap">
         <div>
-          <dt className="text-2xs text-muted">Accuracy</dt>
+          <dt className="text-xs text-muted">Accuracy</dt>
           <dd className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-fg">
             <AccuracyMeter errorPercent={errorPercent} language={language} />
           </dd>
         </div>
         <div>
-          <dt className="text-2xs text-muted">Size</dt>
+          <dt className="text-xs text-muted">Size</dt>
           <dd className="mt-0.5 text-xs font-semibold text-fg tabular-nums">{formatModelSize(model.sizeBytes)}</dd>
         </div>
         <div>
-          <dt className="text-2xs text-muted">Languages</dt>
+          <dt className="text-xs text-muted">Languages</dt>
           <dd className="mt-0.5 text-xs font-semibold text-fg">{model.multilingual ? 'Multilingual' : 'English'}</dd>
         </div>
       </dl>
 
       {failed && download.error && (
-        <p className="-mt-1 truncate text-2xs text-danger" title={download.error}>
+        <p className="-mt-1 truncate text-xs text-danger" title={download.error}>
           <WarningCircleIcon size={11} weight="fill" className="inline align-[-1px]" /> {download.error}
         </p>
       )}
@@ -171,14 +172,9 @@ export const ModelCard = memo(function ModelCard({
                 <span className="w-8 text-right text-xs font-semibold text-fg-2 tabular-nums">{download.progress}%</span>
               </>
             )}
-            <button
-              type="button"
-              aria-label="Cancel download"
-              onClick={() => void cancelDownload(model.id)}
-              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-danger-soft hover:text-danger"
-            >
+            <IconButton tone="danger" size="sm" aria-label="Cancel download" onClick={() => void cancelDownload(model.id)}>
               <XIcon size={12} weight="bold" />
-            </button>
+            </IconButton>
           </div>
         ) : (
           <Button

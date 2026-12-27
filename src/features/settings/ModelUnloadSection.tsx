@@ -1,7 +1,6 @@
 import { TimerIcon } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { Select } from '../../shared/ui/Select'
 import { SettingRow } from './SettingRow'
 import { useSetting } from './queries'
@@ -17,7 +16,7 @@ const OPTIONS: { value: ModelUnload; label: string }[] = [
 ]
 
 const saveUnload = (policy: ModelUnload) => commands.setModelUnload(policy)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not save the unload setting'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not save the unload setting')
 
 /** When an idle model is unloaded to free memory. */
 export function ModelUnloadSection() {

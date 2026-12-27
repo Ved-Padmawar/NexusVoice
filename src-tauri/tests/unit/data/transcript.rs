@@ -1,6 +1,6 @@
 use super::{keyset_sql, Cursor, Filter, TranscriptRepository};
 use crate::data::connection::init_database;
-use crate::data::dto::transcript::CreateTranscript;
+use crate::data::transcript::CreateTranscript;
 use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::{Row, SqlitePool};
 

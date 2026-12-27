@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useRef, memo } from 'react'
 import { MicrophoneIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 import { useChoice } from '../../shared/useChoice'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Select } from '../../shared/ui/Select'
 import { SettingRow } from './SettingRow'
 import { InputHint } from './InputHint'
@@ -16,9 +16,9 @@ const DEFAULT_VALUE = '__default__'
 
 const NO_DEVICES: InputDevice[] = []
 
-const listFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not list microphones'))
+const listFailed = (e: unknown) => toastError(e, 'Could not list microphones')
 const saveDevice = (value: string) => commands.setInputDevice(value === DEFAULT_VALUE ? null : value)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not set microphone'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not set microphone')
 
 /** Numbers identical mics so each can be told apart. */
 function labelled(devices: InputDevice[]) {
@@ -78,7 +78,7 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
       title="Microphone"
       description={<InputHint input="microphone">The device that records your voice.</InputHint>}
     >
-      <div className="flex min-w-0 flex-1 gap-1">
+      <div className="flex min-w-0 flex-1 items-center gap-1">
         <div className="min-w-0 flex-1">
           <Select
             value={selected}
@@ -89,17 +89,16 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
             disabled={devicesQuery.isPending}
           />
         </div>
-        <button
-          type="button"
+        <IconButton
+          size="lg"
           onClick={refresh}
           disabled={devicesQuery.isPending}
           aria-label="Refresh the device list"
           data-tip="Refresh the device list"
           data-tip-pos="bottom"
-          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-2 transition hover:bg-surface-hover hover:text-fg disabled:opacity-50"
         >
           <ArrowsClockwiseIcon size={14} weight="bold" className={spinning ? 'animate-spin' : undefined} onAnimationIteration={turned} />
-        </button>
+        </IconButton>
       </div>
     </SettingRow>
   )

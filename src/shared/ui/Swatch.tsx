@@ -34,7 +34,7 @@ export function Swatch({ active, onPick, preview, label, hint, inline = false }:
         )}>
           {label}
         </span>
-        <span className={cn('text-[10px] text-muted', inline ? 'ml-2' : 'block truncate')}>{hint}</span>
+        <span className={cn('text-xs text-muted', inline ? 'ml-2' : 'block truncate')}>{hint}</span>
       </span>
       {active && (
         <span className="grid size-4 shrink-0 place-items-center rounded-full bg-accent">

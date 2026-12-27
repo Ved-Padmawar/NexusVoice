@@ -1,12 +1,13 @@
-//! Unloading the model after a stretch without dictation, to give its RAM and
-//! VRAM back. The next recording loads it again, so its first words wait on
-//! the load.
+//! Unloading the speech and cleanup models after a stretch without dictation,
+//! to give their RAM and VRAM back. The next recording loads them again, so its
+//! first words wait on the load.
 
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
+use crate::session::recorder::{Recorder, RecordingStatus};
 use crate::settings::Settings;
 use crate::text::cleanup::Cleanup;
 
@@ -46,8 +47,9 @@ impl ModelUnload {
     }
 }
 
-/// Check periodically and unload the engine once it has idled past the
-/// configured limit.
+/// Check periodically and unload each model once it has idled past the
+/// configured limit. Each has its own clock: another PC may do the
+/// transcribing while this one still cleans up the text.
 pub fn spawn_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut ticks = tokio::time::interval(CHECK_EVERY);
@@ -58,8 +60,14 @@ pub fn spawn_watcher(app: AppHandle) {
             if policy.should_unload(engine.idle_for(), engine.in_use())
                 && engine.unload() == Unload::Released
             {
-                app.state::<Cleanup>().unload();
                 log::info!("model unloaded after idling ({policy:?})");
+            }
+            let recording = app.state::<Recorder>().status() != RecordingStatus::Idle;
+            if app
+                .state::<Cleanup>()
+                .unload_if(|idle| policy.should_unload(idle, recording))
+            {
+                log::info!("cleanup model unloaded after idling ({policy:?})");
             }
         }
     });

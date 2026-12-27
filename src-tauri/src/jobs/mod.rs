@@ -20,9 +20,7 @@ use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tokio_util::sync::CancellationToken;
 
-use crate::data::dto::transcript::CreateTranscript;
-use crate::data::repositories::transcript::TranscriptRepository;
-use crate::data::rows::transcript::Transcript;
+use crate::data::transcript::{CreateTranscript, Transcript, TranscriptRepository};
 use crate::data::Database;
 use crate::engine::CancelMark;
 use crate::mirror::{Patch, Slice, Store};

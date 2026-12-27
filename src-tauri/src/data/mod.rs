@@ -1,8 +1,7 @@
 pub mod connection;
-pub mod dto;
+pub mod dictionary;
 pub mod export;
-pub mod repositories;
-pub mod rows;
+pub mod transcript;
 
 use sqlx::SqlitePool;
 use tokio::sync::SetOnce;

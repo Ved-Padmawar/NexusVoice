@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use chrono::{Local, TimeZone};
 use serde::{Deserialize, Serialize};
 
-use super::repositories::transcript::{Filter, TranscriptRepository};
-use super::rows::transcript::Transcript;
+use super::transcript::{Filter, Transcript, TranscriptRepository};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

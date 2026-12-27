@@ -1,6 +1,6 @@
-import { useShallow } from 'zustand/react/shallow'
 import { memo, useRef, useState } from 'react'
 import { useAppStore, type ThemeName } from '../../app/store/useAppStore'
+import { switchTheme } from '../../app/switchTheme'
 import { SubTabs } from '../../shared/ui/SubTabs'
 import { Swatch } from '../../shared/ui/Swatch'
 import { PillTab, PillThemeSection } from './PillTab'
@@ -22,14 +22,14 @@ type ThemeDef = {
 }
 
 const THEMES: ThemeDef[] = [
-  { name: 'steel',    label: 'Steel',    blurb: 'Graphite with brass',    mode: 'dark',  bg: '#0f131a', panel: '#151a23', accent: '#b9cde2', border: '#2c3646', surface: '#1c232e', muted: '#8a97ab', fg: '#e4eaf3' },
+  { name: 'steel',    label: 'Steel',    blurb: 'Graphite with brass',    mode: 'dark',  bg: '#0f131a', panel: '#151a23', accent: '#b9cde2', border: '#2c3646', surface: '#1c232e', muted: '#8f9caf', fg: '#e4eaf3' },
   { name: 'midnight', label: 'Midnight', blurb: 'Ink navy and cyan',      mode: 'dark',  bg: '#05080e', panel: '#0b0f17', accent: '#22d3d3', border: '#253044', surface: '#121824', muted: '#8992a6', fg: '#edf0f6' },
-  { name: 'mocha',    label: 'Mocha',    blurb: 'Coffee and champagne',   mode: 'dark',  bg: '#181514', panel: '#1f1b19', accent: '#cdb27e', border: '#463f3b', surface: '#2a2523', muted: '#9b8f86', fg: '#efe9e4' },
+  { name: 'mocha',    label: 'Mocha',    blurb: 'Coffee and champagne',   mode: 'dark',  bg: '#181514', panel: '#1f1b19', accent: '#cdb27e', border: '#463f3b', surface: '#2a2523', muted: '#a3978e', fg: '#efe9e4' },
   { name: 'crimson',  label: 'Crimson',  blurb: 'Oxblood and rose',       mode: 'dark',  bg: '#170a0d', panel: '#200f13', accent: '#f25c72', border: '#55303a', surface: '#2d161c', muted: '#ac8a92', fg: '#f6e9eb' },
   { name: 'canvas',   label: 'Canvas',   blurb: 'Cool paper, cobalt',     mode: 'light', bg: '#e9edf4', panel: '#ffffff', accent: '#3456d6', border: '#c9d0dd', surface: '#f4f6fa', muted: '#596279', fg: '#141927' },
-  { name: 'dawn',     label: 'Dawn',     blurb: 'Parchment and orange',   mode: 'light', bg: '#f2e3d3', panel: '#fffaf3', accent: '#b9500a', border: '#e0c7ab', surface: '#fbefe2', muted: '#7a604c', fg: '#2b1d12' },
-  { name: 'breeze',   label: 'Breeze',   blurb: 'Sea glass and teal',     mode: 'light', bg: '#d9eaee', panel: '#f7fbfc', accent: '#0c6f82', border: '#b6d2d8', surface: '#e9f3f5', muted: '#4b6a73', fg: '#0f2a33' },
-  { name: 'blossom',  label: 'Blossom',  blurb: 'Rose quartz, crimson',   mode: 'light', bg: '#f1dde2', panel: '#fff8f9', accent: '#b02a49', border: '#e3bfc8', surface: '#fbedf0', muted: '#7a5662', fg: '#2e1720' },
+  { name: 'dawn',     label: 'Dawn',     blurb: 'Parchment and orange',   mode: 'light', bg: '#f2e3d3', panel: '#fffaf3', accent: '#b9500a', border: '#e0c7ab', surface: '#fbefe2', muted: '#735945', fg: '#2b1d12' },
+  { name: 'breeze',   label: 'Breeze',   blurb: 'Sea glass and teal',     mode: 'light', bg: '#d9eaee', panel: '#f7fbfc', accent: '#0c6f82', border: '#b6d2d8', surface: '#e9f3f5', muted: '#45646d', fg: '#0f2a33' },
+  { name: 'blossom',  label: 'Blossom',  blurb: 'Rose quartz, crimson',   mode: 'light', bg: '#f1dde2', panel: '#fff8f9', accent: '#b02a49', border: '#e3bfc8', surface: '#fbedf0', muted: '#74505c', fg: '#2e1720' },
 ]
 
 function ThemePreview({ t }: { t: ThemeDef }) {
@@ -122,10 +122,7 @@ function ThemeStrip({ t }: { t: ThemeDef }) {
 /** Picking a theme is a before/after judgement, so the preview holds its
  *  position and only its colours move. */
 function WindowThemeSection() {
-  const { theme, setTheme } = useAppStore(useShallow(s => ({
-    theme: s.theme,
-    setTheme: s.setTheme,
-  })))
+  const theme = useAppStore(s => s.theme)
   const current = THEMES.find((t) => t.name === theme) ?? THEMES[0]
 
   return (
@@ -145,7 +142,7 @@ function WindowThemeSection() {
               label={t.label}
               hint={t.blurb}
               active={theme === t.name}
-              onPick={() => setTheme(t.name)}
+              onPick={() => switchTheme(t.name)}
             />
           ))}
         </div>

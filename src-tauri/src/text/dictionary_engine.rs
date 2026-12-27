@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use rphonetic::DoubleMetaphone;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
-use crate::data::rows::dictionary::DictionaryEntry;
+use crate::data::dictionary::DictionaryEntry;
 
 // ---------------------------------------------------------------------------
 // Stop words — never fuzzy-correct common English words

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::data::export::{export, ExportFormat, Selection};
-use crate::data::repositories::transcript::{Cursor, Filter, TranscriptRepository};
+use crate::data::transcript::{Cursor, Filter, TranscriptRepository};
 use crate::data::Database;
 use crate::mirror::Committed;
 use crate::recordings::{Recordings, TranscriptResponse};

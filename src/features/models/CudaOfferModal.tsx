@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { relaunchApp } from '../../shared/relaunch'
 import { WarningCircleIcon, CheckCircleIcon, DownloadSimpleIcon, HardDrivesIcon, ArrowsClockwiseIcon, ArrowCounterClockwiseIcon, ShieldCheckIcon, XIcon, LightningIcon } from '@phosphor-icons/react'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { ProgressBar } from '../../shared/ui/ProgressBar'
 import { useAppStore } from '../../app/store/useAppStore'
@@ -126,9 +127,9 @@ function Transfer({ progress, verifying, onCancel }: { progress: number; verifyi
       <div className="flex items-center gap-2 h-5 text-[11px] leading-none">
         <span className="flex-1 font-medium text-fg-2">{verifying ? 'Verifying…' : 'Downloading'}</span>
         <span className="font-semibold text-accent-ink tabular-nums">{progress}%</span>
-        <button type="button" aria-label="Cancel download" onClick={onCancel} className="-mr-1 grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-muted transition-colors hover:bg-danger-soft hover:text-danger">
+        <IconButton tone="danger" size="sm" aria-label="Cancel download" onClick={onCancel} className="-my-0.5 -mr-1.5">
           <XIcon size={12} weight="bold" />
-        </button>
+        </IconButton>
       </div>
       <ProgressBar value={progress} className="mb-0.5 bg-line" />
     </div>

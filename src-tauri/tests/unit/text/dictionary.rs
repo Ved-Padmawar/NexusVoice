@@ -3,7 +3,7 @@ use sqlx::SqlitePool;
 
 use super::{Dictionary, DictionaryError};
 use crate::data::connection::init_database;
-use crate::data::rows::dictionary::DictionaryEntry;
+use crate::data::dictionary::DictionaryEntry;
 
 async fn pool() -> SqlitePool {
     let pool = SqlitePoolOptions::new()

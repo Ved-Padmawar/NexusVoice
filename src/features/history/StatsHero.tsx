@@ -45,7 +45,7 @@ const DayWave = memo(function DayWave() {
           </span>
         ))}
       </div>
-      <div className="mt-2 flex justify-between text-2xs text-muted tabular-nums">
+      <div className="mt-2 flex justify-between text-xs text-muted tabular-nums">
         <span>{waveAxisFmt.format(data[0].day)}</span>
         <span>{waveAxisFmt.format(data[WAVE_DAYS / 2].day)}</span>
         <span className="font-semibold text-accent-ink">Today</span>

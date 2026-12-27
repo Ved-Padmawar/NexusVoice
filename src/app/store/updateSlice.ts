@@ -1,7 +1,7 @@
 import { check } from '@tauri-apps/plugin-updater'
-import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
 import { extractErrorMessage, hasErrorCode } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import type { StateCreator } from 'zustand'
 import type { AppState } from './useAppStore'
 
@@ -83,7 +83,7 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
     } catch (e) {
       if (hasErrorCode(e, 'recording_in_progress')) {
         // Still ready: Restart works once the dictation ends.
-        toast.error(extractErrorMessage(e, 'Finish the current dictation first'))
+        toastError(e, 'Finish the current dictation first')
       } else {
         set({ updateStatus: 'error', updateError: extractErrorMessage(e, 'Restart failed') })
       }

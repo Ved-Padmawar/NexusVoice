@@ -2,8 +2,9 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
 import { CheckIcon, CircleNotchIcon, KeyboardIcon, MicrophoneIcon, FloppyDiskIcon, XIcon, PencilSimpleIcon, RecordIcon, type Icon } from '@phosphor-icons/react'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import type { HotkeyKind } from '../../shared/types'
+import { IconButton } from '../../shared/ui/IconButton'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
 import { mirrored, useSlice } from '../../shared/mirror'
 
@@ -27,9 +28,6 @@ function getKeyName({ key, code }: KeyboardEvent): string {
 }
 
 const ORDER = ['Ctrl', 'Alt', 'Shift', 'Super']
-
-/** Every action is a same-size icon, so editing swaps them without a shift. */
-const ACTION = 'grid size-8 cursor-pointer place-items-center rounded-lg text-fg-2 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-fg-2'
 
 function buildShortcut(keys: string[]): string {
   const mods: string[] = []
@@ -146,7 +144,7 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
       // A failed save ends the edit, so the saved shortcuts come back now.
       suspendedRef.current = wasSuspended
       resumeHotkeys()
-      toast.error(extractErrorMessage(e, `Failed to register the ${config.title.toLowerCase()} hotkey.`))
+      toastError(e, `Failed to register the ${config.title.toLowerCase()} hotkey.`)
     } finally {
       setPressedKeys([])
       keysRef.current.clear()
@@ -159,7 +157,7 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
       const { rev } = await commands.setHotkey(config.kind, null)
       await mirrored(rev)
     } catch (e: unknown) {
-      toast.error(extractErrorMessage(e, `Failed to remove the ${config.title.toLowerCase()} hotkey.`))
+      toastError(e, `Failed to remove the ${config.title.toLowerCase()} hotkey.`)
     }
   }
 
@@ -199,50 +197,50 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
         )}
       </button>
 
+      {/* All the same size, so editing swaps them without a shift. */}
       <span className="flex shrink-0 gap-1">
         {editing ? (
           <>
-            <button
-              type="button"
+            <IconButton
+              tone="tinted"
+              size="lg"
               aria-label={`Save ${hotkeyName}`}
               data-tip="Save"
               disabled={saving || pressedKeys.length === 0}
               onClick={handleSaveHotkey}
-              className={`${ACTION} bg-accent-soft text-accent-ink hover:bg-accent hover:text-accent-fg`}
             >
               {saving ? <CircleNotchIcon size={14} weight="bold" className="animate-spin" /> : <CheckIcon size={14} weight="bold" />}
-            </button>
-            <button
-              type="button"
+            </IconButton>
+            <IconButton
+              size="lg"
               aria-label="Cancel"
               data-tip="Cancel"
               disabled={saving}
               onClick={cancelListening}
-              className={`${ACTION} hover:bg-field hover:text-fg`}
             >
               <XIcon size={14} weight="bold" />
-            </button>
+            </IconButton>
           </>
         ) : (
           <>
-            <button
-              type="button"
+            <IconButton
+              tone="accent"
+              size="lg"
               aria-label={`Change ${hotkeyName}`}
               disabled={!currentHotkey}
               onClick={startListening}
-              className={`${ACTION} hover:bg-accent-soft hover:text-accent-ink`}
             >
               <PencilSimpleIcon size={14} weight="bold" />
-            </button>
-            <button
-              type="button"
+            </IconButton>
+            <IconButton
+              tone="danger"
+              size="lg"
               aria-label={`Remove ${hotkeyName}`}
               disabled={!currentHotkey}
               onClick={handleRemoveHotkey}
-              className={`${ACTION} hover:bg-danger-soft hover:text-danger`}
             >
               <XIcon size={14} weight="bold" />
-            </button>
+            </IconButton>
           </>
         )}
       </span>

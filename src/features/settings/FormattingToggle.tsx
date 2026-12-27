@@ -5,6 +5,7 @@ import {
 } from '@phosphor-icons/react'
 import { commands, type Committed } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { useFlash } from '../../shared/hooks'
 import { VendorMark } from '../../shared/ui/VendorMark'
 import { Button } from '../../shared/ui/Button'
@@ -42,14 +43,14 @@ const PRESETS: Preset[] = [
   { id: 'openai',     label: 'OpenAI',     hint: 'API key',        baseUrl: 'https://api.openai.com/v1',    needsKey: true,  modelHint: 'gpt-5.5' },
   { id: 'openrouter', label: 'OpenRouter', hint: 'API key',        baseUrl: 'https://openrouter.ai/api/v1', needsKey: true,  modelHint: 'meta-llama/llama-3.1-8b-instruct' },
   { id: 'anthropic',  label: 'Anthropic',  hint: 'API key',        baseUrl: '',                             needsKey: true,  modelHint: 'claude-haiku-5-5' },
-  { id: 'custom',     label: 'Custom',     hint: 'Any OpenAI-compatible', baseUrl: '',                      needsKey: false, modelHint: 'your-model-name' },
+  { id: 'custom',     label: 'Custom',     hint: 'Any endpoint', baseUrl: '',                      needsKey: false, modelHint: 'your-model-name' },
 ]
 
 /** Host and path of a base URL, without the scheme. */
 const hostOf = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/+$/, '')
 
 const saveEnabled = (enabled: boolean) => commands.setFormatEnabled(enabled)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Failed to save formatting settings'))
+const saveFailed = (e: unknown) => toastError(e, 'Failed to save formatting settings')
 
 /** Smart-formatting toggle + provider config. The formatter is an HTTP call,
  *  off by default; enabling without an endpoint opens the modal. */
@@ -89,7 +90,7 @@ export function FormattingToggle() {
       tip="Each transcript goes to the endpoint below. If it fails or times out, the raw transcript is pasted. Pick a small instruct model, not a reasoning one."
       description={<p className="text-xs text-pretty text-muted">Your LLM fixes punctuation and spoken lists.</p>}
       below={
-        <div className={`flex h-11 items-center gap-2.5 rounded-lg bg-[light-dark(var(--surface),var(--field))] pr-1.5 pl-2 ring-1 ring-line-soft ring-inset transition-opacity ${enabled ? '' : 'opacity-60'}`}>
+        <div className="flex h-11 items-center gap-2.5 rounded-lg bg-[light-dark(var(--surface),var(--field))] pr-1.5 pl-2 ring-1 ring-line-soft ring-inset">
           <span className="grid size-7 shrink-0 place-items-center rounded-md bg-panel ring-1 ring-line-soft ring-inset">
             {configured
               ? <VendorMark vendor={config.provider as VendorId} className="size-4" />
@@ -218,7 +219,7 @@ function ProviderForm({
       toast.success('Smart formatting enabled')
       onSaved(committed)
     } catch (e) {
-      toast.error(extractErrorMessage(e, 'Failed to save settings'))
+      toastError(e, 'Failed to save settings')
     } finally {
       setSaving(false)
     }
@@ -256,7 +257,7 @@ function ProviderForm({
                 </span>
                 <span className="min-w-0">
                   <span className={`block text-sm font-semibold ${on ? 'text-accent-ink' : 'text-fg'}`}>{p.label}</span>
-                  <span className="block truncate text-2xs text-muted">{p.hint}</span>
+                  <span className="block truncate text-xs text-muted">{p.hint}</span>
                 </span>
               </button>
             )
@@ -289,7 +290,7 @@ function ProviderForm({
             placeholder={preset.modelHint}
             className="font-mono"
           />
-          <span className="text-2xs text-muted">
+          <span className="text-xs text-muted">
             Pick a small instruct model, not a reasoning one. For example <span className="font-mono">{preset.modelHint}</span>
           </span>
         </Field>
@@ -312,7 +313,7 @@ function ProviderForm({
             <button
               type="button"
               onClick={() => edit({ removeKey: true })}
-              className="cursor-pointer self-start text-2xs text-muted hover:text-danger"
+              className="cursor-pointer self-start text-xs text-muted hover:text-danger"
             >
               Remove saved key
             </button>
@@ -321,9 +322,9 @@ function ProviderForm({
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-line-soft px-6 py-3.5">
-        <span className="mr-auto flex items-center gap-1.5 text-2xs text-muted">
+        <span className="mr-auto flex items-center gap-1.5 text-xs text-muted">
           <LockSimpleIcon size={12} weight="bold" />
-          Stored on this device only
+          Stored on this device
         </span>
         <Button variant="outline" onClick={handleTest} disabled={!canSubmit || testing}>
           {testing ? <SpinnerGapIcon size={13} weight="bold" className="animate-spin" />

@@ -4,6 +4,7 @@ import { CheckIcon, KeyboardIcon, ArrowsClockwiseIcon, WarningIcon, MinusIcon, I
 import { commands } from '../../shared/bindings'
 import { queryKeys } from '../../shared/queryKeys'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { CopyButton } from '../../shared/ui/CopyButton'
 import { Popover } from '../../shared/ui/Popover'
 import type { InjectionTool } from '../../shared/types'
@@ -29,7 +30,7 @@ export function TextInjectionSection() {
     <section>
       <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-fg-2">
         Text injection
-        <span className="rounded-md bg-accent-2-soft px-1.5 py-px text-[10px] font-semibold text-accent-2-ink">Linux</span>
+        <span className="rounded-md bg-accent-2-soft px-1.5 py-px text-xs font-semibold text-accent-2-ink">Linux</span>
       </h2>
       <div className="rounded-2xl bg-panel p-4 ring-1 ring-line-soft ring-inset">
         <div className="flex items-center gap-3">
@@ -87,16 +88,15 @@ function InstallInfo({ tool }: { tool: InjectionTool }) {
 
   return (
     <>
-      <button
+      <IconButton
         ref={anchorRef}
-        type="button"
         aria-label={`How to install ${tool.name}`}
         aria-expanded={open}
         onClick={() => setOpen(o => !o)}
-        className={`grid size-7 shrink-0 cursor-pointer place-items-center rounded-md transition-colors hover:text-fg ${open ? 'text-fg' : 'text-muted'}`}
+        className="aria-expanded:text-fg"
       >
         <InfoIcon size={14} weight="bold" />
-      </button>
+      </IconButton>
       <Popover open={open} onOpenChange={setOpen} anchorRef={anchorRef} placement="bottom-end" aria-label={`Install ${tool.name}`} className="w-72">
         {tool.install.length > 0 && (
           <ul className="divide-y divide-line-soft">

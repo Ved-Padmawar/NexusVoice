@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useMemo } from 'react'
 import { CaretRightIcon, HardDrivesIcon } from '@phosphor-icons/react'
 import { formatModelSize, isStreaming, pickRole, type CatalogModel, type ModelId } from '../models/models'
 import { toast } from 'sonner'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { cn } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
 import { SectionState } from '../../shared/ui/SectionState'
@@ -72,7 +72,7 @@ export function VoiceTab() {
       await switchModel(v)
       toast.success('Model updated')
     } catch (e) {
-      toast.error(extractErrorMessage(e, 'Could not switch model'))
+      toastError(e, 'Could not switch model')
     }
     finally { setModelSaving(false) }
   }, [])

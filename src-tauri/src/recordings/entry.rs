@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use super::Recordings;
-use crate::data::rows::transcript::Transcript;
+use crate::data::transcript::Transcript;
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]

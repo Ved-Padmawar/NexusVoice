@@ -6,7 +6,7 @@ import {
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { commands, type ExportFormat } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import {
   useHistoryFeed,
   useStats,
@@ -19,6 +19,7 @@ import { useSlice } from '../../shared/mirror'
 import { useOpenSettings } from '../../app/useOpenSettings'
 import { cn, fmtTime, localDateKey, parseSqliteDate, plural } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
 import { MenuItem, Popover } from '../../shared/ui/Popover'
 import { CopyButton } from '../../shared/ui/CopyButton'
@@ -26,10 +27,10 @@ import { TextInput } from '../../shared/ui/TextInput'
 import { SectionState } from '../../shared/ui/SectionState'
 import { AudioPlayer } from './AudioPlayer'
 import { ImportControls } from './ImportFlow'
-import { FilterChip, FilterDropdown, ToolbarButton } from './HistoryFilters'
+import { FilterChip, FilterDropdown } from './HistoryFilters'
 import { useHasJob } from './jobs'
 import { HiddenJobs, RowJob } from './JobControls'
-import { ACTION_BUTTON, PinButton, RetranscribeButton } from './RowActions'
+import { PinButton, RetranscribeButton } from './RowActions'
 import { StatsHero } from './StatsHero'
 import type { Transcript } from '../../shared/types'
 
@@ -68,10 +69,10 @@ function ExportButton({ typedRef, filters }: { typedRef: RefObject<string>; filt
       }
       toast.success(`Exported ${plural(exported.count, 'dictation')}`, {
         description: exported.path,
-        action: { label: 'Show in folder', onClick: () => void commands.revealInFolder(exported.path).catch(e => toast.error(extractErrorMessage(e, 'Could not open the folder'))) },
+        action: { label: 'Show in folder', onClick: () => void commands.revealInFolder(exported.path).catch(e => toastError(e, 'Could not open the folder')) },
       })
     } catch (e) {
-      toast.error(extractErrorMessage(e, 'Export failed'))
+      toastError(e, 'Export failed')
     } finally {
       setExporting(false)
     }
@@ -79,8 +80,10 @@ function ExportButton({ typedRef, filters }: { typedRef: RefObject<string>; filt
 
   return (
     <>
-      <ToolbarButton
+      <IconButton
         ref={anchorRef}
+        tone="outlined"
+        size="lg"
         aria-label="Export"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -91,13 +94,13 @@ function ExportButton({ typedRef, filters }: { typedRef: RefObject<string>; filt
         onClick={() => setOpen(o => !o)}
       >
         <ExportIcon size={14} weight="bold" />
-      </ToolbarButton>
+      </IconButton>
       <Popover open={open} onOpenChange={setOpen} anchorRef={anchorRef} placement="bottom-end" className="min-w-44">
         <MenuItem onClick={() => doExport('txt')}>
-          <FileTextIcon size={16} weight="bold" className="text-muted" />Plain text<span className="ml-auto font-mono text-2xs text-muted">.txt</span>
+          <FileTextIcon size={16} weight="bold" className="text-muted" />Plain text<span className="ml-auto font-mono text-xs text-muted">.txt</span>
         </MenuItem>
         <MenuItem onClick={() => doExport('json')}>
-          <BracketsCurlyIcon size={16} weight="bold" className="text-muted" />JSON<span className="ml-auto font-mono text-2xs text-muted">.json</span>
+          <BracketsCurlyIcon size={16} weight="bold" className="text-muted" />JSON<span className="ml-auto font-mono text-xs text-muted">.json</span>
         </MenuItem>
       </Popover>
     </>
@@ -250,14 +253,9 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
         {!busy && !untranscribed && <CopyButton text={item.content} />}
         {!busy && item.audioPath && <RetranscribeButton id={item.id} />}
         {item.audioPath && <PinButton id={item.id} pinned={item.pinned} />}
-        <button
-          type="button"
-          aria-label="Delete"
-          onClick={() => onDelete(item.id)}
-          className={cn(ACTION_BUTTON, 'hover:bg-danger-soft hover:text-danger')}
-        >
+        <IconButton tone="danger" aria-label="Delete" onClick={() => onDelete(item.id)}>
           <TrashIcon size={15} weight="bold" />
-        </button>
+        </IconButton>
       </div>
     </li>
   )

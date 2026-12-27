@@ -34,8 +34,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-    GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber, OpenClipboard,
-    RegisterClipboardFormatW, SetClipboardData,
+    GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber, GetOpenClipboardWindow,
+    OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{
@@ -44,6 +44,9 @@ use windows::Win32::System::Memory::{
 use windows::Win32::System::Ole::{
     CF_BITMAP, CF_DSPBITMAP, CF_DSPENHMETAFILE, CF_DSPMETAFILEPICT, CF_DSPTEXT, CF_ENHMETAFILE,
     CF_METAFILEPICT, CF_OWNERDISPLAY, CF_PALETTE, CF_UNICODETEXT,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
@@ -63,6 +66,8 @@ use crate::sync::lock_recovering;
 
 const CLASS_NAME: PCWSTR = w!("NexusVoicePaste");
 const TIMER_ID: usize = 1;
+/// The first tick sends the chord at the earliest, which also gives clipboard
+/// watchers time to read first and be told apart from the target.
 const TICK_MS: u32 = 25;
 /// Formats larger than this are not snapshotted.
 const MAX_FORMAT_BYTES: usize = 64 * 1024 * 1024;
@@ -294,8 +299,9 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     match msg {
         WM_RENDERFORMAT if wparam.0 == text_format() as usize => {
             // The system opened the clipboard for us; render into it.
+            let by_target = target_is_reading();
             if let Some(text) = with_paste(|paste| {
-                paste.timeline.record_read(Instant::now());
+                paste.timeline.record_read(Instant::now(), by_target);
                 paste.promised = false;
                 paste.text.clone()
             }) {
@@ -333,13 +339,35 @@ fn with_paste<R>(f: impl FnOnce(&mut Paste) -> R) -> Option<R> {
     PASTE.with(|cell| cell.try_borrow_mut().ok()?.as_mut().map(f))
 }
 
+fn modifiers_held() -> bool {
+    [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN]
+        .iter()
+        // SAFETY: a key state query with no pointer arguments.
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
+}
+
+fn clipboard_free(hwnd: HWND) -> bool {
+    // SAFETY: `hwnd` is this thread's live window; closed again at once.
+    unsafe { OpenClipboard(Some(hwnd)).and_then(|()| CloseClipboard()) }.is_ok()
+}
+
+/// Whether the app in front has the clipboard open. False also when nobody can
+/// tell: Chromium opens it without naming a window.
+fn target_is_reading() -> bool {
+    // SAFETY: a plain query.
+    unsafe { GetOpenClipboardWindow() }.is_ok_and(focus::is_in_foreground_app)
+}
+
 fn tick(hwnd: HWND) {
     let now = Instant::now();
+    // Only before the chord: after it, opening the clipboard could block the target.
+    let blocked = with_paste(|paste| paste.timeline.awaits_chord()) == Some(true)
+        && (modifiers_held() || !clipboard_free(hwnd));
     let step = with_paste(|paste| {
         if paste.settled {
             Step::Wait
         } else {
-            paste.timeline.next_step(now)
+            paste.timeline.next_step(now, blocked)
         }
     });
     match step {
@@ -353,6 +381,10 @@ fn tick(hwnd: HWND) {
             if !ok {
                 log::warn!("paste chord could not be sent");
             }
+        }
+        Some(Step::GiveUp) => {
+            log::warn!("a held key or a busy clipboard kept the paste from being sent");
+            with_paste(|paste| paste.timeline.chord_sent(now, false));
         }
         Some(Step::Settle) => settle(hwnd),
         Some(Step::Wait) | None => {}

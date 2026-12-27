@@ -4,7 +4,7 @@
 
 use super::DictionaryRepository;
 use crate::data::connection::init_database;
-use crate::data::dto::dictionary::CreateDictionaryEntry;
+use crate::data::dictionary::CreateDictionaryEntry;
 use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::SqlitePool;
 

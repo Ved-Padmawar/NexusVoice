@@ -2,19 +2,19 @@ import { BroomIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useSlice } from '../../shared/mirror'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { Button } from '../../shared/ui/Button'
 import { Switch } from '../../shared/ui/Switch'
 import { DeleteFiles, Progress, SettingRow } from './SettingRow'
 import { useSetting } from './queries'
 
 const saveCleanSpeech = (clean: boolean) => commands.setCleanSpeech(clean)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not save the cleanup setting'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not save the cleanup setting')
 
 const deleteModel = () => {
   commands.deleteCleanupModel()
     .then(() => toast.success('Cleanup model deleted'))
-    .catch((e: unknown) => toast.error(extractErrorMessage(e, 'Could not delete the cleanup model')))
+    .catch((e: unknown) => toastError(e, 'Could not delete the cleanup model'))
 }
 
 export function CleanSpeechToggle() {

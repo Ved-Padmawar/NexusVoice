@@ -1,7 +1,6 @@
 import { memo } from 'react'
-import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 import { useChoice } from '../../shared/useChoice'
 import { AUTO, LanguageSelect } from '../models/LanguageSelect'
@@ -11,7 +10,7 @@ const ENGLISH = 'en'
 const ENGLISH_ONLY = [{ code: ENGLISH, name: 'English' }]
 
 const saveLanguage = (code: string) => commands.setLanguage(code)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not set language'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not set language')
 
 /** What you dictate in, as a compact picker for the Voice toolbar. */
 export const LanguageSection = memo(function LanguageSection() {

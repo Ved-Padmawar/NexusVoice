@@ -1,13 +1,12 @@
-import { toast } from 'sonner'
 import { useSlice } from '../../shared/mirror'
 import { useChoice } from '../../shared/useChoice'
 import { commands, type Link } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 
 const CONNECTING: Link = { kind: 'connecting' }
 
 const saveUsed = (id: number | null) => commands.useServer(id)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not switch where NexusVoice transcribes'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not switch where NexusVoice transcribes')
 
 /** Where recordings are transcribed: `server`, or this PC while it is null. */
 export function useTranscribeOn() {

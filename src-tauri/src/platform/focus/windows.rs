@@ -6,7 +6,7 @@
 //! identified rather than silently failing.
 
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, MAX_PATH};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, HWND, MAX_PATH};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
@@ -39,17 +39,20 @@ pub fn foreground_executable_stem() -> Option<String> {
 }
 
 fn foreground_pid() -> Option<u32> {
-    // SAFETY: each call is checked before its result is used.
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.0.is_null() {
-            return None;
-        }
-        let mut pid = 0_u32;
-        // Returns the thread id — 0 only for an invalid window. The pid we want
-        // is written out only when the call succeeds.
-        (GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) != 0 && pid != 0).then_some(pid)
-    }
+    // SAFETY: a plain query.
+    owner_pid(unsafe { GetForegroundWindow() })
+}
+
+fn owner_pid(hwnd: HWND) -> Option<u32> {
+    let mut pid = 0_u32;
+    // SAFETY: returns 0 for an invalid window, and writes the pid only on success.
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
+    (thread != 0 && pid != 0).then_some(pid)
+}
+
+pub fn is_in_foreground_app(window: HWND) -> bool {
+    let owner = owner_pid(window);
+    owner.is_some() && owner == foreground_pid()
 }
 
 fn foreground_executable_path() -> Option<String> {

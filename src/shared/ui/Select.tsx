@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { CheckIcon, CaretDownIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
 import { cn } from '../utils'
 import { Popover } from './Popover'
+import { TextInput } from './TextInput'
 
 export type SelectOption<T extends string> = {
   value: T
@@ -19,6 +20,8 @@ type Props<T extends string> = {
   'aria-label': string
   /** The trigger's icon, in place of the picked option's own. */
   icon?: ReactNode
+  /** Dimmed, before the picked label: "Sort:". */
+  prefix?: string
   placeholder?: string
   /** `md`: a full field. `sm`: nested inside a chip. */
   size?: 'md' | 'sm'
@@ -32,7 +35,7 @@ type Props<T extends string> = {
 /** A listbox in a popover. Arrow keys move, Enter picks, typing searches when
  *  the list is long enough to need it. */
 export function Select<T extends string>({
-  value, options, onChange, 'aria-label': label, icon: ownIcon, placeholder = 'Select…', size = 'md', disabled,
+  value, options, onChange, 'aria-label': label, icon: ownIcon, prefix, placeholder = 'Select…', size = 'md', disabled,
   searchAfter = 12, searchPlaceholder = 'Search', className,
 }: Props<T>) {
   const listId = useId()
@@ -103,6 +106,7 @@ export function Select<T extends string>({
         )}
       >
         {icon && <span className="pointer-events-none absolute left-3 flex text-sm text-accent-ink">{icon}</span>}
+        {prefix && <span className="shrink-0 text-muted">{prefix}</span>}
         <span className={cn('min-w-0 flex-1 truncate', !current && 'text-muted')}>{current?.label ?? placeholder}</span>
         <CaretDownIcon
           size={size === 'md' ? 12 : 11}
@@ -113,9 +117,8 @@ export function Select<T extends string>({
 
       <Popover open={open} onOpenChange={setOpen} anchorRef={triggerRef} anchorMinWidth={size === 'md'} offset={4} className={cn(size === 'sm' ? 'min-w-32' : 'max-w-[min(280px,calc(100vw-16px))]')}>
         {searchable && (
-          <div className="relative border-b border-line-soft p-2">
-            <MagnifyingGlassIcon size={14} weight="bold" className="pointer-events-none absolute top-1/2 left-4.5 -translate-y-1/2 text-fg-2" />
-            <input
+          <div className="border-b border-line-soft p-2">
+            <TextInput
               ref={searchRef}
               type="search"
               // Takes the menu's width rather than widening it.
@@ -126,7 +129,8 @@ export function Select<T extends string>({
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
               aria-controls={listId}
-              className="h-8 w-full rounded-lg bg-field pr-2.5 pl-8 text-sm text-fg ring-1 ring-line ring-inset outline-none placeholder:text-muted focus:ring-accent"
+              icon={<MagnifyingGlassIcon size={14} weight="bold" />}
+              className="h-8"
             />
           </div>
         )}

@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowsClockwiseIcon, BroadcastIcon, EyeIcon, EyeSlashIcon, KeyIcon, LinkIcon, ShieldCheckIcon } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { useSlice } from '../../shared/mirror'
 import { useChoice } from '../../shared/useChoice'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { CopyButton } from '../../shared/ui/CopyButton'
 import { Switch } from '../../shared/ui/Switch'
 import { cn } from '../../shared/utils'
@@ -13,7 +13,7 @@ import { useTranscribeOn } from './queries'
 
 const saveSharing = (enabled: boolean) => commands.setSharing(enabled)
 const saveKeyRequired = (required: boolean) => commands.setKeyRequired(required)
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not change how this PC is shared'))
+const saveFailed = (e: unknown) => toastError(e, 'Could not change how this PC is shared')
 
 /** Lets the user's other devices transcribe on this PC. */
 export function SharePanel({ onClose }: { onClose: () => void }) {
@@ -73,7 +73,7 @@ function KeyLine({ apiKey }: { apiKey: string | null }) {
 
   const renew = () => {
     setRenewing(false)
-    commands.renewHostKey().catch(e => toast.error(extractErrorMessage(e, 'Could not make a new key')))
+    commands.renewHostKey().catch(e => toastError(e, 'Could not make a new key'))
   }
 
   let note = '•'.repeat(64)
@@ -83,11 +83,11 @@ function KeyLine({ apiKey }: { apiKey: string | null }) {
   return (
     <Line icon={<KeyIcon size={18} weight="bold" />} title="API key" off={!apiKey} note={note} noteClass="text-clip">
       {renewing ? (
-        <Button variant="danger" size="sm" autoFocus className="bg-danger-soft" onBlur={() => setRenewing(false)} onClick={renew}>New key</Button>
+        <Button variant="danger-confirm" size="sm" autoFocus onBlur={() => setRenewing(false)} onClick={renew}>New key</Button>
       ) : (
         <span className="flex">
-          <Button variant="ghost" size="icon-sm" aria-label="Make a new key" className="text-muted" onClick={() => setRenewing(true)}><ArrowsClockwiseIcon size={15} weight="bold" /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label={shown ? 'Hide API key' : 'Show API key'} className="text-muted" onClick={() => setShown(s => !s)}><Eye size={15} /></Button>
+          <IconButton aria-label="Make a new key" onClick={() => setRenewing(true)}><ArrowsClockwiseIcon size={15} weight="bold" /></IconButton>
+          <IconButton aria-label={shown ? 'Hide API key' : 'Show API key'} onClick={() => setShown(s => !s)}><Eye size={15} /></IconButton>
           <CopyButton text={apiKey ?? ''} label="Copy API key" />
         </span>
       )}

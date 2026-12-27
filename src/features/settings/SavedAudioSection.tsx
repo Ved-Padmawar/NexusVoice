@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { MinusIcon, PlusIcon, WaveformIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { cn, formatBytes } from '../../shared/utils'
 import { useSlice } from '../../shared/mirror'
 import { useChoice } from '../../shared/useChoice'
 import { Switch } from '../../shared/ui/Switch'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { useImporting } from '../history/jobs'
 import { DeleteFiles, SettingRow, SettingsCard } from './SettingRow'
 
@@ -16,9 +17,7 @@ const MAX_KEEP = 100
 
 const saveEnabled = (value: boolean) => commands.setSavedAudio({ kind: 'enabled', value })
 const saveKeep = (value: number) => commands.setSavedAudio({ kind: 'keep', value })
-const saveFailed = (e: unknown) => toast.error(extractErrorMessage(e, 'Could not save the audio setting'))
-
-const stepper = 'grid size-7 cursor-pointer place-items-center text-fg-2 hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:text-fg-2'
+const saveFailed = (e: unknown) => toastError(e, 'Could not save the audio setting')
 
 /** Whether History entries keep their audio for replay and re-transcribing, and for how many. */
 export function SavedAudioSection() {
@@ -40,7 +39,7 @@ export function SavedAudioSection() {
     try {
       await commands.retrySavedAudioCleanup()
     } catch (e) {
-      toast.error(extractErrorMessage(e, 'Could not finish the saved audio cleanup'))
+      toastError(e, 'Could not finish the saved audio cleanup')
     } finally {
       setRetrying(false)
     }
@@ -52,7 +51,7 @@ export function SavedAudioSection() {
         if (!deleted) toast.info(kept ? 'Pinned entries keep their audio. Unpin one to delete it.' : 'There is no saved audio to delete.')
         else toast.success(kept ? 'Saved audio deleted. Pinned entries keep theirs.' : 'Saved audio deleted')
       })
-      .catch((e: unknown) => toast.error(extractErrorMessage(e, 'Could not delete the saved audio')))
+      .catch((e: unknown) => toastError(e, 'Could not delete the saved audio'))
   }
 
   return (
@@ -86,13 +85,13 @@ export function SavedAudioSection() {
           data-tip="How many recent entries keep their audio"
           data-tip-align="end"
         >
-          <button type="button" aria-label="Fewer" disabled={shown.keep <= MIN_KEEP} onClick={() => keepPick.choose(shown.keep - 1)} className={stepper}>
+          <IconButton aria-label="Fewer" disabled={shown.keep <= MIN_KEEP} onClick={() => keepPick.choose(shown.keep - 1)}>
             <MinusIcon size={11} weight="bold" />
-          </button>
+          </IconButton>
           <b className="w-7 text-center text-sm font-semibold text-fg tabular-nums">{shown.keep}</b>
-          <button type="button" aria-label="More" disabled={shown.keep >= MAX_KEEP} onClick={() => keepPick.choose(shown.keep + 1)} className={stepper}>
+          <IconButton aria-label="More" disabled={shown.keep >= MAX_KEEP} onClick={() => keepPick.choose(shown.keep + 1)}>
             <PlusIcon size={11} weight="bold" />
-          </button>
+          </IconButton>
         </span>
         <Switch
           aria-label="Saved audio"

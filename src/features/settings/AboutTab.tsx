@@ -4,14 +4,14 @@ import {
   FileTextIcon, FolderOpenIcon, GraphicsCardIcon, LightningIcon, MemoryIcon, TrashIcon, WarningCircleIcon,
   WaveformIcon, XIcon,
 } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { useSlice } from '../../shared/mirror'
 import { useAppStore } from '../../app/store/useAppStore'
 import logoUrl from '../../assets/logo.png'
 import { commands } from '../../shared/bindings'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { relaunchApp } from '../../shared/relaunch'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { VendorMark } from '../../shared/ui/VendorMark'
 import { cn } from '../../shared/utils'
 import { vendorForFamily } from '../../shared/vendors'
@@ -77,7 +77,7 @@ function CudaRow({ backend }: { backend: string | null }) {
     if (cuda.downloadProgress !== null) {
       return [
         cuda.verifying ? 'Verifying' : <Progress key="d" value={cuda.downloadProgress} />,
-        <Button key="a" variant="ghost" size="icon" aria-label="Cancel download" onClick={cancelCudaDownload} className="hover:bg-danger-soft hover:text-danger"><XIcon size={12} weight="bold" /></Button>,
+        <IconButton key="a" tone="danger" size="lg" aria-label="Cancel download" onClick={cancelCudaDownload}><XIcon size={12} weight="bold" /></IconButton>,
       ]
     }
     switch (cuda.pack) {
@@ -161,7 +161,7 @@ export function AboutTab() {
   const computer = useComputerName()
 
   const openLogs = () => {
-    commands.openLogsFolder().catch(e => toast.error(extractErrorMessage(e, 'Could not open the logs folder')))
+    commands.openLogsFolder().catch(e => toastError(e, 'Could not open the logs folder'))
   }
 
   return (

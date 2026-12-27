@@ -12,7 +12,7 @@ use serde::Serialize;
 use specta::Type;
 use tauri::{AppHandle, Manager};
 
-use crate::data::repositories::transcript::TranscriptRepository;
+use crate::data::transcript::TranscriptRepository;
 use crate::data::Database;
 use crate::mirror::{Patch, Slice, Store};
 use crate::models::preprocess::to_16k;

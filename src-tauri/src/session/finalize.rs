@@ -9,8 +9,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-use crate::data::dto::transcript::CreateTranscript;
-use crate::data::repositories::transcript::TranscriptRepository;
+use crate::data::transcript::{CreateTranscript, TranscriptRepository};
 use crate::data::Database;
 use crate::models::cache::{EngineCache, EngineLease, SharedEngine};
 use crate::models::catalog::ModelEntry;

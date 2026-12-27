@@ -15,7 +15,7 @@ mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -63,12 +63,17 @@ pub struct Spoken<'a> {
     pub vocabulary: &'a [String],
 }
 
+struct Loaded {
+    tagger: Arc<Tagger>,
+    used_at: Instant,
+}
+
 pub struct Cleanup {
     path: PathBuf,
     model: Store<CleanupModel>,
     cancel: Mutex<CancellationToken>,
     /// Loaded by the first recording that needs it.
-    tagger: Mutex<Option<Arc<Tagger>>>,
+    loaded: Mutex<Option<Loaded>>,
 }
 
 impl Cleanup {
@@ -83,7 +88,7 @@ impl Cleanup {
             path,
             model: Store::new(model),
             cancel: Mutex::default(),
-            tagger: Mutex::default(),
+            loaded: Mutex::default(),
         }
     }
 
@@ -162,28 +167,39 @@ impl Cleanup {
     }
 
     pub fn delete(&self) -> std::io::Result<Committed> {
-        let mut tagger = lock_recovering(&self.tagger);
+        let mut loaded = lock_recovering(&self.loaded);
         std::fs::remove_file(&self.path)?;
-        *tagger = None;
+        *loaded = None;
         Ok(self.model.set(|model| *model = CleanupModel::Absent))
     }
 
-    pub fn unload(&self) {
-        *lock_recovering(&self.tagger) = None;
+    fn unload(&self) {
+        *lock_recovering(&self.loaded) = None;
+    }
+
+    /// Unload the model if `idle_too_long` says so of the time since it was
+    /// last used. Whether one was unloaded.
+    pub fn unload_if(&self, idle_too_long: impl FnOnce(Duration) -> bool) -> bool {
+        lock_recovering(&self.loaded)
+            .take_if(|loaded| idle_too_long(loaded.used_at.elapsed()))
+            .is_some()
     }
 
     /// `None` until the model is downloaded, or when it won't load.
     fn tagger(&self) -> Option<Arc<Tagger>> {
-        let mut tagger = lock_recovering(&self.tagger);
-        if tagger.is_none() && self.model.read(|model| *model == CleanupModel::Ready) {
+        let mut loaded = lock_recovering(&self.loaded);
+        if loaded.is_none() && self.model.read(|model| *model == CleanupModel::Ready) {
             let started = Instant::now();
-            let loaded = std::fs::read(&self.path)
+            let read = std::fs::read(&self.path)
                 .map_err(|e| e.to_string())
                 .and_then(|archive| Tagger::load(&archive));
-            match loaded {
-                Ok(loaded) => {
+            match read {
+                Ok(tagger) => {
                     log::info!("cleanup model loaded in {:?}", started.elapsed());
-                    *tagger = Some(Arc::new(loaded));
+                    *loaded = Some(Loaded {
+                        tagger: Arc::new(tagger),
+                        used_at: Instant::now(),
+                    });
                 }
                 Err(e) => {
                     log::error!("the cleanup model won't load: {e}");
@@ -194,7 +210,9 @@ impl Cleanup {
                 }
             }
         }
-        tagger.clone()
+        let loaded = loaded.as_mut()?;
+        loaded.used_at = Instant::now();
+        Some(Arc::clone(&loaded.tagger))
     }
 
     /// `spoken` cleaned up by the model if it is turned on and the text is

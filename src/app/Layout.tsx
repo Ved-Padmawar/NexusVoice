@@ -7,6 +7,7 @@ import { useAppStore } from './store/useAppStore'
 import { ROUTES } from './routes'
 import { useSlice } from '../shared/mirror'
 import { preloadRoute } from './routeModules'
+import { Button } from '../shared/ui/Button'
 import { cn } from '../shared/utils'
 import logoUrl from '../assets/logo.png'
 
@@ -47,14 +48,14 @@ function UpdateCard() {
 
   return (
     <div className="grid px-2 pb-2">
-      <button
-        type="button"
+      <Button
+        variant="tinted"
         onClick={downloadUpdate}
         tabIndex={status === 'available' ? 0 : -1}
-        className={cn(PHASE, phase(status === 'available'), 'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-accent-soft px-3.5 text-xs font-semibold text-accent-ink ring-1 ring-accent-line ring-inset hover:bg-accent/25 hover:ring-accent')}
+        className={cn(PHASE, phase(status === 'available'))}
       >
         <DownloadSimpleIcon size={13} weight="bold" />Install v{version}
-      </button>
+      </Button>
       <span
         role="progressbar"
         aria-valuenow={progress}
@@ -64,14 +65,14 @@ function UpdateCard() {
         <span className="absolute inset-y-0 left-0 bg-accent/30" style={{ width: `${progress}%` }} />
         <span className="relative">Downloading {progress}%</span>
       </span>
-      <button
-        type="button"
+      <Button
+        variant="success"
         onClick={restartForUpdate}
         tabIndex={status === 'ready' ? 0 : -1}
-        className={cn(PHASE, phase(status === 'ready'), 'inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-success-soft px-3.5 text-xs font-semibold text-success ring-1 ring-success/30 ring-inset hover:bg-success/25 hover:ring-success/60')}
+        className={cn(PHASE, phase(status === 'ready'))}
       >
         <ArrowClockwiseIcon size={13} weight="bold" />Restart to update
-      </button>
+      </Button>
     </div>
   )
 }
@@ -113,7 +114,7 @@ export function Layout() {
                   <span className="rounded-xs bg-accent-soft px-1.25 py-px text-[9px] leading-none font-bold tracking-[0.06em] text-accent-ink uppercase">Dev</span>
                 )}
               </div>
-              <div className="mt-0.5 text-2xs tracking-[0.03em] text-fg-2">v{__APP_VERSION__}</div>
+              <div className="mt-0.5 text-xs tracking-[0.03em] text-fg-2">v{__APP_VERSION__}</div>
             </div>
           </Link>
         </div>

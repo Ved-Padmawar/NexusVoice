@@ -1,7 +1,20 @@
+use chrono::NaiveDateTime;
 use sqlx::SqlitePool;
 
-use crate::data::dto::dictionary::CreateDictionaryEntry;
-use crate::data::rows::dictionary::DictionaryEntry;
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct DictionaryEntry {
+    pub id: i64,
+    pub term: String,
+    pub replacement: String,
+    pub hits: i64,
+    pub created_at: NaiveDateTime,
+}
+
+#[derive(Debug, Clone)]
+pub struct CreateDictionaryEntry {
+    pub term: String,
+    pub replacement: String,
+}
 
 #[derive(Clone)]
 pub struct DictionaryRepository {
@@ -114,5 +127,5 @@ impl DictionaryRepository {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/data/repositories/dictionary.rs"]
+#[path = "../../tests/unit/data/dictionary.rs"]
 mod tests;

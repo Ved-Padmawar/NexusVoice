@@ -73,6 +73,13 @@ pub fn foreground_outranks_us() -> bool {
     windows::foreground_outranks_us()
 }
 
+/// Whether `window` belongs to the process the foreground window does.
+#[cfg(target_os = "windows")]
+#[must_use]
+pub fn is_in_foreground_app(window: ::windows::Win32::Foundation::HWND) -> bool {
+    windows::is_in_foreground_app(window)
+}
+
 #[cfg(test)]
 #[path = "../../../tests/unit/platform/focus/mod.rs"]
 mod tests;

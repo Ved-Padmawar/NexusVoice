@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use crate::data::repositories::transcript::TranscriptRepository;
+use crate::data::transcript::TranscriptRepository;
 use crate::data::Database;
 use crate::jobs::Previous;
 use crate::mirror::Committed;

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::data::connection::init_database;
-use crate::data::dto::transcript::CreateTranscript;
+use crate::data::transcript::CreateTranscript;
 use sqlx::sqlite::SqlitePoolOptions;
 
 #[test]

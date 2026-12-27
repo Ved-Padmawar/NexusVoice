@@ -1,9 +1,8 @@
 import { useMutation } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { toast } from 'sonner'
 import { commands, type DictionaryResponse } from '../../shared/bindings'
 import { createPendingDeletes, deleteWithUndo } from '../../shared/deleteWithUndo'
-import { extractErrorMessage } from '../../shared/errors'
+import { toastError } from '../../shared/toastError'
 import { mirrored, useSlice } from '../../shared/mirror'
 
 export type UpdateDictionaryArgs = {
@@ -29,7 +28,7 @@ export function useUpdateDictionary() {
       const { rev } = await commands.updateDictionary(term, replacement, id ?? null)
       await mirrored(rev)
     },
-    onError: (e) => toast.error(extractErrorMessage(e, 'Failed to update dictionary')),
+    onError: (e) => toastError(e, 'Failed to update dictionary'),
   })
 }
 
@@ -37,7 +36,7 @@ export function useUpdateDictionary() {
 export function useDeleteDictionaryEntry() {
   const { mutateAsync } = useMutation({
     mutationFn: (id: number) => commands.deleteDictionaryEntry(id),
-    onError: (e) => toast.error(extractErrorMessage(e, 'Failed to delete entry')),
+    onError: (e) => toastError(e, 'Failed to delete entry'),
   })
   return (entry: DictionaryResponse) => deleteWithUndo({
     message: `“${entry.term}” deleted`,
