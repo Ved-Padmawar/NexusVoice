@@ -149,7 +149,7 @@ fn init_backends() -> Result<(), String> {
         if let Some(app_data) = &app_data {
             crate::models::cuda::register(app_data);
         }
-        transcribe_cpp::init_backends_default()
+        init_bundled_backends()
     };
     // Fails only with no compute device at all; the hello reports it.
     init.map_err(|e| format!("failed to initialize transcribe.cpp backends: {e}"))?;
@@ -164,6 +164,46 @@ fn init_backends() -> Result<(), String> {
             .join(", ")
     );
     Ok(())
+}
+
+fn init_bundled_backends() -> Result<(), Error> {
+    #[cfg(all(debug_assertions, windows, not(feature = "gpu")))]
+    if let Some(dir) = installed_backends() {
+        return transcribe_cpp::init_backends(dir);
+    }
+    transcribe_cpp::init_backends_default()
+}
+
+/// Dev builds have no Vulkan module (building it needs the SDK), so they load
+/// the installed app's. `None` unless it runs the same transcribe.cpp.
+#[cfg(all(debug_assertions, windows, not(feature = "gpu")))]
+fn installed_backends() -> Option<PathBuf> {
+    use libloading::os::windows::Library;
+
+    /// `DONT_RESOLVE_DLL_REFERENCES`. Initialized, the library would point ggml's
+    /// logger at itself, which dangles once it is dropped.
+    const UNINITIALIZED: u32 = 1;
+
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("NexusVoice");
+    // SAFETY: the function only returns a constant, copied before the drop.
+    let installed = unsafe {
+        let library = Library::load_with_flags(dir.join("transcribe.dll"), UNINITIALIZED).ok()?;
+        let version = library
+            .get::<unsafe extern "C" fn() -> *const std::ffi::c_char>(b"transcribe_version")
+            .ok()?;
+        std::ffi::CStr::from_ptr(version())
+            .to_string_lossy()
+            .into_owned()
+    };
+    let ours = transcribe_cpp::version();
+    if installed != ours {
+        log::info!(
+            "the installed NexusVoice runs transcribe.cpp {installed}, not {ours}; using the CPU"
+        );
+        return None;
+    }
+    log::info!("using the compute backends of {}", dir.display());
+    Some(dir)
 }
 
 /// Forwards requests to the main loop, and ends the process when the parent

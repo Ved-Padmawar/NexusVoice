@@ -19,7 +19,6 @@ pub(super) const STAMPS: &str = "verified.json";
 pub(super) const MAX_MANIFEST_BYTES: usize = 16 * 1024;
 const MAX_LIBRARY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Asks the next start to delete a pack that is loaded and so locked now.
-pub(super) const REMOVE_MARKER: &str = "remove";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Manifest {
@@ -261,7 +260,7 @@ pub(super) fn files_verified(dir: &Path, manifest: &Manifest, trusted: &[FileSta
             let Some(name) = name.to_str() else {
                 return false;
             };
-            matches!(name, MANIFEST | SIGNATURE | STAMPS | REMOVE_MARKER)
+            matches!(name, MANIFEST | SIGNATURE | STAMPS)
                 || manifest.files.iter().any(|file| file.name == name)
         })
     }) {

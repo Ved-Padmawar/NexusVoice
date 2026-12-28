@@ -62,7 +62,7 @@ fn an_unsigned_staged_pack_cannot_replace_an_existing_pack() {
     install(&data.path().join(STAGING_DIR), &transcribe_cpp::version());
     assert_eq!(pack_state(data.path()), PackState::Unverified);
 
-    install_staged(data.path());
+    install_staged(data.path()).unwrap();
 
     assert!(data.path().join(STAGING_DIR).exists());
     let retained: Manifest =
@@ -71,18 +71,34 @@ fn an_unsigned_staged_pack_cannot_replace_an_existing_pack() {
     assert_eq!(retained.engine, "0.0.0-old");
 }
 
+#[cfg(windows)]
 #[test]
-fn a_pack_marked_for_removal_is_deleted_at_start() {
+fn a_pack_in_use_makes_way_at_once_and_is_deleted_once_free() {
     let data = tempfile::tempdir().unwrap();
     let dir = data.path().join(PACK_DIR);
-    install(&dir, &transcribe_cpp::version());
-    std::fs::write(dir.join(REMOVE_MARKER), b"").unwrap();
-    assert_eq!(pack_state(data.path()), PackState::PendingRemoval);
-
-    install_staged(data.path());
-
-    assert!(!dir.exists());
+    let load = || {
+        install(&dir, &transcribe_cpp::version());
+        let system = std::env::var("SystemRoot").unwrap();
+        std::fs::copy(
+            Path::new(&system).join("System32/version.dll"),
+            dir.join("ggml-cuda.dll"),
+        )
+        .unwrap();
+        // SAFETY: a system library with no load-time side effects.
+        unsafe { libloading::Library::new(dir.join("ggml-cuda.dll")) }.unwrap()
+    };
+    let in_use = [load(), {
+        remove(data.path()).unwrap();
+        load()
+    }];
+    remove(data.path()).unwrap();
     assert_eq!(pack_state(data.path()), PackState::Absent);
+
+    clear_retired(data.path());
+    assert!(data.path().read_dir().unwrap().next().is_some());
+    drop(in_use);
+    clear_retired(data.path());
+    assert!(data.path().read_dir().unwrap().next().is_none());
 }
 
 #[test]

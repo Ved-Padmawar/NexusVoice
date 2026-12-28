@@ -7,10 +7,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { act, renderHook } from '@testing-library/react'
+import { toast } from 'sonner'
 import { useAppStore } from '../../../app/store/useAppStore'
 import { downloadCuda, listenForCudaNotices, useCuda } from '../../../features/models/cuda'
 import type { CudaStatus } from '../../../shared/types'
 import { mirror, settingsAt, type Send } from '../../utils'
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn() } }))
 
 const mockInvoke = vi.mocked(invoke)
 const mockListen = vi.mocked(listen)
@@ -117,6 +120,24 @@ describe('cuda pack', () => {
 
     expect(state().cudaOfferOpen).toBe(true)
     expect(state().cudaError).toBeNull()
+  })
+
+  it('says CUDA is ready only once the new pack is in place', async () => {
+    const handlers = new Map<string, (e: { payload: unknown }) => void>()
+    mockListen.mockImplementation(async (event, handler) => {
+      handlers.set(event, handler as (e: { payload: unknown }) => void)
+      return () => {}
+    })
+    await listenForCudaNotices()
+    const finish = async (pack: CudaStatus['pack']) => {
+      await setCuda({ ...absent, pack })
+      await act(async () => handlers.get('cuda-download-complete')?.({ payload: { attempt: 0, after: { rev } } }))
+    }
+
+    await finish('damaged')
+    expect(toast.success).not.toHaveBeenCalled()
+    await finish('installed')
+    expect(toast.success).toHaveBeenCalledOnce()
   })
 
   it('does not offer CUDA while it is already downloading', async () => {

@@ -1,4 +1,7 @@
-use super::{keyset_sql, Cursor, Filter, TranscriptRepository};
+use super::{
+    keyset_sql, Cursor, Filter, TranscriptRepository, PENDING_SQL, RELEASE_AUDIO_SQL,
+    WITH_AUDIO_SQL,
+};
 use crate::data::connection::init_database;
 use crate::data::transcript::CreateTranscript;
 use sqlx::sqlite::SqlitePoolOptions;
@@ -30,18 +33,16 @@ async fn insert(pool: &SqlitePool, content: &str, created_at: &str) -> i64 {
 /// Entries 1 to 6, one a day from 2026-01-01, alternating Slack and Notes.
 async fn entries_in_two_apps(pool: &SqlitePool) {
     for i in 1..=6 {
-        let id = insert(
-            pool,
-            &format!("notes {i}"),
-            &format!("2026-01-0{i} 00:00:00"),
+        sqlx::query(
+            "INSERT INTO transcripts (content, word_count, target_app, created_at)
+             VALUES (?, 1, ?, ?)",
         )
-        .await;
-        sqlx::query("UPDATE transcripts SET target_app = ? WHERE id = ?")
-            .bind(if i % 2 == 1 { "Slack" } else { "Notes" })
-            .bind(id)
-            .execute(pool)
-            .await
-            .expect("app");
+        .bind(format!("notes {i}"))
+        .bind(if i % 2 == 1 { "Slack" } else { "Notes" })
+        .bind(format!("2026-01-0{i} 00:00:00"))
+        .execute(pool)
+        .await
+        .expect("insert");
     }
 }
 
@@ -113,7 +114,7 @@ async fn keyset_walks_every_row_without_repeats() {
 }
 
 #[tokio::test]
-async fn keyset_pages_seek_the_index_instead_of_scanning() {
+async fn history_queries_use_an_index_instead_of_scanning() {
     let pool = pool().await;
     let cursor = Cursor {
         created_at: "2026-01-01 00:00:00",
@@ -153,6 +154,21 @@ async fn keyset_pages_seek_the_index_instead_of_scanning() {
         assert!(
             plan.iter().any(|d| d.starts_with("SEARCH")),
             "page must seek the keyset index, got {plan:?}"
+        );
+    }
+
+    for sql in [PENDING_SQL, WITH_AUDIO_SQL, RELEASE_AUDIO_SQL] {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
+            .fetch_all(&pool)
+            .await
+            .expect("plan");
+        let plan: Vec<String> = rows.iter().map(|r| r.get("detail")).collect();
+        assert!(
+            plan.iter().any(|d| d.contains("INDEX idx_transcripts_"))
+                && !plan
+                    .iter()
+                    .any(|d| d == "SCAN transcripts" || d.contains("ORDER BY")),
+            "{sql} must walk its index without a sort, got {plan:?}"
         );
     }
 }
@@ -701,7 +717,7 @@ async fn a_write_takes_the_history_revisions_it_changes_and_reads_take_none() {
 }
 
 #[tokio::test]
-async fn search_finds_a_rewritten_entry_by_its_new_text_only() {
+async fn search_finds_an_entry_by_its_current_text_app_and_file_name() {
     let repo = TranscriptRepository::new(pool().await);
     let entry = repo.create(created("walrus tusk")).await.expect("create");
     repo.set_pinned(entry.id, true).await.expect("pin");
@@ -721,4 +737,14 @@ async fn search_finds_a_rewritten_entry_by_its_new_text_only() {
     };
     assert_eq!(find("narwhal").await, 1);
     assert_eq!(find("walrus").await, 0);
+
+    repo.create(CreateTranscript {
+        target_app: Some("Slack".into()),
+        source_name: Some("Weekly planning.m4a".into()),
+        ..created("agenda")
+    })
+    .await
+    .expect("create");
+    assert_eq!(find("slack").await, 1);
+    assert_eq!(find("planning.m4a").await, 1);
 }

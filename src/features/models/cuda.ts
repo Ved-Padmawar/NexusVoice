@@ -1,5 +1,4 @@
 import { useEffect } from 'react'
-import { relaunchApp } from '../../shared/relaunch'
 import { toast } from 'sonner'
 import { commands, events } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
@@ -56,10 +55,10 @@ export async function listenForCudaNotices(): Promise<() => void> {
   const unlisteners = await Promise.all([
     events.cudaDownloadComplete.listen(async ({ payload: { attempt, after } }) => {
       if (!await stillLatest(attempt, after.rev)) return
-      // The open dialog shows its own Restart.
-      if (!useAppStore.getState().cudaOfferOpen) toast.success('CUDA is ready. Restart NexusVoice to use it.', {
-        action: { label: 'Restart', onClick: () => { void relaunchApp() } },
-      })
+      // The open dialog says so itself.
+      if (latest('cuda')?.pack === 'installed' && !useAppStore.getState().cudaOfferOpen) {
+        toast.success('CUDA is ready. Your next dictation uses it.')
+      }
     }),
     events.cudaDownloadError.listen(async ({ payload: { attempt, message, after } }) => {
       if (!await stillLatest(attempt, after.rev)) return

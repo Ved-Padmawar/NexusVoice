@@ -76,6 +76,15 @@ pub struct Filter<'a> {
 
 const COLUMNS: &str = "t.id, t.content, t.word_count, t.duration_seconds, t.target_app, t.pinned, t.has_audio, t.source_name, t.model, t.pending, t.revision, t.created_at";
 
+const PENDING_SQL: &str =
+    "SELECT id, source_name, model, language FROM transcripts WHERE pending = 1 ORDER BY id";
+const WITH_AUDIO_SQL: &str = "SELECT id FROM transcripts WHERE has_audio = 1";
+/// Newest by `id`, the audio index's own order; `created_at` would need a sort.
+const RELEASE_AUDIO_SQL: &str = "UPDATE transcripts SET has_audio = 0 WHERE id IN (
+         SELECT id FROM transcripts WHERE has_audio = 1 AND pinned = 0 AND pending = 0
+         ORDER BY id DESC LIMIT -1 OFFSET ?
+     ) RETURNING id";
+
 /// Only the conditions that are set: `(? IS NULL OR x >= ?)` hides a bound
 /// from the planner, which then scans from the newest row. The cursor is a row
 /// value, which SQLite seeks; it scans `a < ? OR (a = ? AND b < ?)`.
@@ -106,6 +115,11 @@ fn keyset_sql(sort_desc: bool, cursor: Option<Cursor<'_>>, filter: &Filter<'_>) 
          ORDER BY created_at {order}, id {order}
          LIMIT ?"
     )
+}
+
+/// `text` as a quoted FTS5 literal.
+fn fts_literal(text: &str) -> String {
+    format!("\"{}\"", text.replace('"', "\"\""))
 }
 
 /// The totals and daily words leave out pending imports.
@@ -331,18 +345,12 @@ impl TranscriptRepository {
     }
 
     pub async fn pending(&self) -> Result<Vec<PendingImport>, sqlx::Error> {
-        sqlx::query_as(
-            "SELECT id, source_name, model, language FROM transcripts WHERE pending = 1 ORDER BY id",
-        )
-            .fetch_all(&self.pool)
-            .await
+        sqlx::query_as(PENDING_SQL).fetch_all(&self.pool).await
     }
 
     /// Entries flagged as having saved audio.
     pub async fn ids_with_audio(&self) -> Result<Vec<i64>, sqlx::Error> {
-        let rows: Vec<(i64,)> = sqlx::query_as("SELECT id FROM transcripts WHERE has_audio = 1")
-            .fetch_all(&self.pool)
-            .await?;
+        let rows: Vec<(i64,)> = sqlx::query_as(WITH_AUDIO_SQL).fetch_all(&self.pool).await?;
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
@@ -350,15 +358,10 @@ impl TranscriptRepository {
     /// `None`), skipping pinned entries and pending imports. One statement,
     /// so a pin landing meanwhile is respected.
     pub async fn release_audio_beyond(&self, keep: Option<u32>) -> Result<Vec<i64>, sqlx::Error> {
-        let rows: Vec<(i64,)> = sqlx::query_as(
-            "UPDATE transcripts SET has_audio = 0 WHERE id IN (
-                 SELECT id FROM transcripts WHERE has_audio = 1 AND pinned = 0 AND pending = 0
-                 ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?
-             ) RETURNING id",
-        )
-        .bind(keep.map_or(0, i64::from))
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<(i64,)> = sqlx::query_as(RELEASE_AUDIO_SQL)
+            .bind(keep.map_or(0, i64::from))
+            .fetch_all(&self.pool)
+            .await?;
         self.history
             .wrote(HistoryWrite::Rows.if_any(rows.len() as u64));
         Ok(rows.into_iter().map(|(id,)| id).collect())
@@ -371,11 +374,6 @@ impl TranscriptRepository {
     /// containing FTS syntax characters (`"`, `-`, `:`, `*`, `(`, `^`, etc.) is
     /// treated as literal text instead of breaking the MATCH grammar.
     pub fn build_fts_query(query: &str) -> String {
-        // Wrap a token as a quoted FTS5 literal, doubling embedded quotes.
-        fn quote(token: &str) -> String {
-            format!("\"{}\"", token.replace('"', "\"\""))
-        }
-
         let fts_terms: Vec<String> = query
             .split_whitespace()
             .filter_map(|w| {
@@ -385,11 +383,11 @@ impl TranscriptRepository {
                 if !w_lower.chars().any(char::is_alphanumeric) {
                     return None;
                 }
-                let mut variants: Vec<String> = vec![quote(&w_lower)];
+                let mut variants: Vec<String> = vec![fts_literal(&w_lower)];
 
                 // Prefix match for partial typing — `*` must sit OUTSIDE the quotes.
                 if w_lower.len() >= 3 {
-                    variants.push(format!("{}*", quote(&w_lower)));
+                    variants.push(format!("{}*", fts_literal(&w_lower)));
                 }
 
                 Some(variants.join(" OR "))
@@ -399,20 +397,14 @@ impl TranscriptRepository {
         fts_terms.join(" OR ")
     }
 
-    /// FTS5 search with an optional filter and sort order. The full-text index
-    /// drives the walk; the filter only drops matches as they pass.
+    /// FTS5 search over the text, app and file name. The filter narrows the
+    /// full-text walk itself; dropping matches as they pass reads most of a
+    /// common word's.
     ///
-    /// Ordered by `rowid` (= `transcripts.id`), not by `created_at`. Ordering by
-    /// `created_at` forces SQLite to materialize *every* match into a temp B-tree
-    /// and sort it before `LIMIT` discards all but a page — cost scales with the
-    /// number of matches, not the page size, so a common word costs ~70 ms per
-    /// 50 k matched rows. Ordering by `rowid` lets FTS5 walk its own index and
-    /// stop at `LIMIT` (~0.1 ms).
-    ///
-    /// This is equivalent **only because `created_at` is never written
-    /// explicitly**: `create` omits the column, so it always takes
-    /// `CURRENT_TIMESTAMP` and ids therefore rise with time. Backdating a row
-    /// would break both this ordering and the cursor below.
+    /// Ordered by `rowid` (= `id`), so FTS5 stops at `LIMIT`; `created_at` would
+    /// sort every match first. The two agree **only because `created_at` is
+    /// never written explicitly**: backdating a row would break this ordering,
+    /// the cursor and the date bounds.
     pub async fn search(
         &self,
         query: &str,
@@ -432,27 +424,50 @@ impl TranscriptRepository {
         } else {
             String::new()
         };
+        let from = if filter.from.is_some() {
+            "AND t.created_at >= ?
+             AND transcripts_fts.rowid >= (SELECT id FROM transcripts WHERE created_at >= ?
+                                           ORDER BY created_at, id LIMIT 1)"
+        } else {
+            ""
+        };
+        let to = if filter.to.is_some() {
+            "AND t.created_at <= ?
+             AND transcripts_fts.rowid <= (SELECT id FROM transcripts WHERE created_at <= ?
+                                           ORDER BY created_at DESC, id DESC LIMIT 1)"
+        } else {
+            ""
+        };
+        let app = if filter.app.is_some() {
+            "AND t.target_app = ?"
+        } else {
+            ""
+        };
+        // Punctuation alone has no word to match.
+        let query = match filter.app.filter(|app| app.contains(char::is_alphanumeric)) {
+            Some(app) => format!("({query}) AND target_app : {}", fts_literal(app)),
+            None => query.to_string(),
+        };
         let sql = format!(
             "SELECT {COLUMNS}
              FROM transcripts_fts
              JOIN transcripts t ON transcripts_fts.rowid = t.id
              WHERE transcripts_fts MATCH ?
-               AND (? IS NULL OR t.created_at >= ?)
-               AND (? IS NULL OR t.created_at <= ?)
-               AND (? IS NULL OR t.target_app = ?)
+               {from}
+               {to}
+               {app}
                {after}
              ORDER BY transcripts_fts.rowid {order}
              LIMIT ?"
         );
 
-        let mut q = sqlx::query_as::<_, Transcript>(sqlx::AssertSqlSafe(sql))
-            .bind(query)
-            .bind(filter.from)
-            .bind(filter.from)
-            .bind(filter.to)
-            .bind(filter.to)
-            .bind(filter.app)
-            .bind(filter.app);
+        let mut q = sqlx::query_as::<_, Transcript>(sqlx::AssertSqlSafe(sql)).bind(query);
+        for bound in [filter.from, filter.to].into_iter().flatten() {
+            q = q.bind(bound).bind(bound);
+        }
+        if let Some(app) = filter.app {
+            q = q.bind(app);
+        }
         if let Some(c) = cursor {
             q = q.bind(c.id);
         }

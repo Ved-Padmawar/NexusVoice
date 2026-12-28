@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   commands, events, type Download_Serialize as Download, type DownloadedModel,
@@ -21,13 +21,15 @@ const catalogOptions = {
 
 export const useCatalog = () => useQuery(catalogOptions)
 
-/** GPU, memory and backend. The backend can change when
- *  a model loads, so each view that shows it asks again as it opens. */
+/** GPU, memory and backend. The backend can change when a model loads or the
+ *  CUDA pack does, so each view that shows it asks again on both. */
 export function useHardwareProfile() {
+  const pack = useSlice('cuda', cuda => cuda?.pack)
   return useQuery({
-    queryKey: queryKeys.hardwareProfile,
+    queryKey: queryKeys.hardwareProfile(pack),
     queryFn: () => commands.getHardwareProfile(),
     refetchOnMount: 'always',
+    placeholderData: keepPreviousData,
   })
 }
 

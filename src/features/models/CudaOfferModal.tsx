@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
-import { relaunchApp } from '../../shared/relaunch'
-import { WarningCircleIcon, CheckCircleIcon, DownloadSimpleIcon, HardDrivesIcon, ArrowsClockwiseIcon, ArrowCounterClockwiseIcon, ShieldCheckIcon, XIcon, LightningIcon } from '@phosphor-icons/react'
+import { WarningCircleIcon, CheckCircleIcon, DownloadSimpleIcon, HardDrivesIcon, ArrowsClockwiseIcon, ShieldCheckIcon, XIcon, LightningIcon } from '@phosphor-icons/react'
 import { Button } from '../../shared/ui/Button'
 import { IconButton } from '../../shared/ui/IconButton'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
@@ -68,15 +67,14 @@ export function CudaOfferModal() {
           <Button variant="tinted" onClick={downloadCuda}><ArrowsClockwiseIcon size={11} weight="bold" />Retry</Button>
         </Actions>
       </>
-    ) : cuda?.pack === 'pendingInstall' ? (
+    ) : cuda?.pack === 'installed' ? (
       <>
         {closeButton}
         <Badge tone="success"><CheckCircleIcon size={17} weight="bold" /></Badge>
         <Title>CUDA is ready</Title>
-        <Text>Restart NexusVoice to start transcribing on CUDA.</Text>
+        <Text>Your next dictation uses it.</Text>
         <Actions>
-          <Button variant="outline" onClick={close}>Later</Button>
-          <Button variant="tinted" onClick={relaunchApp}><ArrowCounterClockwiseIcon size={11} weight="bold" />Restart now</Button>
+          <Button variant="tinted" onClick={close}>Done</Button>
         </Actions>
       </>
     ) : (
@@ -140,7 +138,7 @@ function PackFacts() {
   return (
     <div className="flex gap-3.5 mt-3.5 text-[11px] text-fg-2">
       <span className="flex items-center gap-1.25"><HardDrivesIcon size={11} weight="bold" className="text-muted" />About 500 MB download</span>
-      <span className="flex items-center gap-1.25"><ArrowCounterClockwiseIcon size={11} weight="bold" className="text-muted" />Applies after a restart</span>
+      <span className="flex items-center gap-1.25"><CheckCircleIcon size={11} weight="bold" className="text-muted" />No restart needed</span>
     </div>
   )
 }

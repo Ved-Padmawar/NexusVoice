@@ -1,3 +1,5 @@
+import type { PackState } from './bindings'
+
 export type TranscriptFilters = {
   from: string | null
   to: string | null
@@ -20,6 +22,6 @@ export const queryKeys = {
   catalog: ['catalog'] as const,
   languages: ['languages'] as const,
   inputDevices: ['inputDevices'] as const,
-  hardwareProfile: ['hardwareProfile'] as const,
+  hardwareProfile: (pack?: PackState) => ['hardwareProfile', pack] as const,
   injectionStatus: ['injectionStatus'] as const,
 }

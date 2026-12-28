@@ -86,7 +86,6 @@ export const commands = {
 	deleteModel: (variant: string, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("delete_model", { variant }, options),
 	startCudaDownload: (options?: InvokeOptions) => __TAURI_INVOKE<null>("start_cuda_download", undefined, options),
 	cancelCudaDownload: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_cuda_download", undefined, options),
-	/** Remove the pack; one in use is deleted at the next start. */
 	removeCudaPack: (options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_cuda_pack", undefined, options),
 	/**
 	 * Save a server; a new one also transcribes from then on. It must answer
@@ -716,14 +715,10 @@ export type PackState = "absent" |
 /**  Usable by this build; loaded unless the driver is missing or too old. */
 "installed" |
 /**
- *  Signed and current, but a library failed its integrity check at start, so
- *  it was not loaded. Downloading again repairs it.
+ *  Signed and current, but a library failed its integrity check, so it is
+ *  not loaded. Downloading again repairs it.
  */
-"damaged" |
-/**  Downloaded; applied at the next start. */
-"pendingInstall" |
-/**  Removed while loaded; deleted at the next start. */
-"pendingRemoval";
+"damaged";
 
 /**  Pagination, cursor and filter args shared by the transcript list and search. */
 export type PageQuery = PageQuery_Serialize | PageQuery_Deserialize;

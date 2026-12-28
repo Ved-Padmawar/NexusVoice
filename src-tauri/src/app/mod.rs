@@ -137,7 +137,7 @@ pub fn run(context: tauri::Context) {
 fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let app_data_dir = app.path().app_data_dir().map_err(std::io::Error::other)?;
     std::fs::create_dir_all(&app_data_dir)?;
-    let cuda_damaged = crate::models::cuda::install_staged(&app_data_dir);
+    let cuda_damaged = crate::models::cuda::prepare(&app_data_dir);
 
     let models_dir = shared_models_dir(&app_data_dir);
     std::fs::create_dir_all(&models_dir)?;

@@ -1,6 +1,6 @@
 //! Optional CUDA backend: status, download and removal of the CUDA pack.
 
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 use crate::models::cuda::{self, CudaPack};
 
@@ -24,11 +24,10 @@ pub fn cancel_cuda_download(pack: State<'_, CudaPack>) {
     pack.cancel();
 }
 
-/// Remove the pack; one in use is deleted at the next start.
 #[tauri::command]
 pub async fn remove_cuda_pack(app: AppHandle) -> Result<(), ApiError> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<CudaPack>().remove())
+    tauri::async_runtime::spawn_blocking(move || CudaPack::remove(&app))
         .await
-        .expect("CUDA pack removal panicked")?;
-    Ok(())
+        .expect("CUDA pack removal panicked")
+        .map_err(|e| ApiError::new("io_error", e))
 }

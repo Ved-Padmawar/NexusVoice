@@ -324,6 +324,18 @@ impl EngineCache {
         self.edit(Slot::supersede)
     }
 
+    /// Load the engine again, if one is loaded, once no recording holds it.
+    pub async fn reload(app: &AppHandle) {
+        let cache = app.state::<Self>();
+        if cache.unload() == Unload::NothingLoaded {
+            return;
+        }
+        cache.superseded_released().await;
+        if let Err(e) = cache.get_or_load(&app.state::<Settings>()).await {
+            log::info!("engine reload skipped: {e}");
+        }
+    }
+
     /// Unload now, or refuse while a recording holds the engine; never queues.
     pub fn unload_unless_recording(&self) -> bool {
         self.edit(Slot::supersede_unless_leased)

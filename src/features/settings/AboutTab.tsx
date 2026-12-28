@@ -9,7 +9,6 @@ import { useAppStore } from '../../app/store/useAppStore'
 import logoUrl from '../../assets/logo.png'
 import { commands } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
-import { relaunchApp } from '../../shared/relaunch'
 import { Button } from '../../shared/ui/Button'
 import { IconButton } from '../../shared/ui/IconButton'
 import { VendorMark } from '../../shared/ui/VendorMark'
@@ -64,14 +63,13 @@ function UpdateRow() {
   )
 }
 
-/** Download, restart into, or remove the on-demand CUDA pack. NVIDIA only. */
+/** Download, repair or remove the on-demand CUDA pack. NVIDIA only. */
 function CudaRow({ backend }: { backend: string | null }) {
   const cuda = useCuda()
   const error = useAppStore(s => s.cudaError)
   if (!cuda?.supported) return null
 
   const download = <Button variant="tinted" onClick={downloadCuda}><DownloadSimpleIcon size={12} weight="bold" />Download</Button>
-  const restart = <Button variant="outline" onClick={relaunchApp}><ArrowClockwiseIcon size={12} weight="bold" />Restart</Button>
 
   const [detail, action] = ((): [ReactNode, ReactNode] => {
     if (cuda.downloadProgress !== null) {
@@ -81,10 +79,8 @@ function CudaRow({ backend }: { backend: string | null }) {
       ]
     }
     switch (cuda.pack) {
-      case 'pendingInstall': return ['Downloaded. Restart to start using it.', restart]
-      case 'pendingRemoval': return ['Restart to finish removing it', restart]
       case 'installed': return [
-        backend === 'cuda' ? 'Transcription runs on CUDA' : 'CUDA could not start, so NexusVoice uses Vulkan',
+        backend === null || backend === 'cuda' ? 'Transcription runs on CUDA' : 'CUDA could not start, so NexusVoice uses Vulkan',
         <Button key="a" variant="danger" onClick={removeCuda}><TrashIcon size={12} weight="bold" />Remove</Button>,
       ]
       case 'damaged': return [
@@ -156,7 +152,7 @@ function Storage() {
 }
 
 export function AboutTab() {
-  const profile = useHardwareProfile().data
+  const { data: profile, isPlaceholderData } = useHardwareProfile()
   const onServer = useOnServer()
   const computer = useComputerName()
 
@@ -196,7 +192,7 @@ export function AboutTab() {
               label="Transcribes with"
               value={onServer ? computer : profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())}
             />
-            <CudaRow backend={profile?.executionProvider ?? null} />
+            <CudaRow backend={isPlaceholderData ? null : profile?.executionProvider ?? null} />
           </SettingsCard>
         </SettingsGroup>
 

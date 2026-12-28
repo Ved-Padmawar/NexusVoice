@@ -1,14 +1,15 @@
 //! Optional CUDA pack (ggml-cuda module + CUDA runtime), downloaded on demand
-//! for NVIDIA GPUs, loaded by the engine workers. Downloads are staged and
-//! swapped in at the next start, since loaded libraries cannot be replaced.
+//! for NVIDIA GPUs, loaded by the engine workers. A pack in use can be
+//! renamed but not deleted, so a new one takes its place at once and the old
+//! one is deleted once the engine has let go of it.
 //!
 //! - `pack`: the pack on disk: its signed manifest, safe paths, unpacking and
 //!   integrity checks.
 
 mod pack;
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::Serialize;
@@ -21,9 +22,10 @@ use self::pack::PackFile;
 use self::pack::{
     archive_complete, authenticated_manifest, confined_file, files_verified, matches_engine,
     preload, read_manifest, safe_directory, stamp_pack, unpack, verify_installed, Manifest,
-    MANIFEST, MAX_MANIFEST_BYTES, REMOVE_MARKER, SIGNATURE, STAMPS,
+    MANIFEST, MAX_MANIFEST_BYTES, SIGNATURE, STAMPS,
 };
 use crate::mirror::{Committed, Patch, Slice, Store};
+use crate::models::cache::EngineCache;
 use crate::models::downloader::{
     describe_io, describe_request_error, download_file, verified, DownloadError,
 };
@@ -31,6 +33,8 @@ use crate::sync::lock_recovering;
 
 const PACK_DIR: &str = "cuda";
 const STAGING_DIR: &str = "cuda.next";
+/// Replaced or removed packs, numbered, until they can be deleted.
+const RETIRED_PREFIX: &str = "cuda.old.";
 
 const RELEASES_URL: &str = "https://github.com/Ved-Padmawar/NexusVoice/releases/download";
 /// The release this build shipped in; `release.yml` sets the version from the tag.
@@ -178,49 +182,78 @@ pub enum PackState {
     Unverified,
     /// Usable by this build; loaded unless the driver is missing or too old.
     Installed,
-    /// Signed and current, but a library failed its integrity check at start, so
-    /// it was not loaded. Downloading again repairs it.
+    /// Signed and current, but a library failed its integrity check, so it is
+    /// not loaded. Downloading again repairs it.
     Damaged,
-    /// Downloaded; applied at the next start.
-    PendingInstall,
-    /// Removed while loaded; deleted at the next start.
-    PendingRemoval,
 }
 
 pub fn pack_state(app_data_dir: &Path) -> PackState {
     let dir = app_data_dir.join(PACK_DIR);
-    if read_manifest(&app_data_dir.join(STAGING_DIR)).is_some_and(|m| matches_engine(&m)) {
-        PackState::PendingInstall
-    } else if dir.join(REMOVE_MARKER).exists() {
-        PackState::PendingRemoval
-    } else {
-        match read_manifest(&dir) {
-            Some(manifest) if matches_engine(&manifest) => PackState::Installed,
-            None if dir.join(MANIFEST).exists() => PackState::Unverified,
-            _ => PackState::Absent,
-        }
+    match read_manifest(&dir) {
+        Some(manifest) if matches_engine(&manifest) => PackState::Installed,
+        None if dir.join(MANIFEST).exists() => PackState::Unverified,
+        _ => PackState::Absent,
     }
 }
 
-/// Apply a staged download or removal, at app start. Returns whether the
-/// installed pack failed its integrity check, so workers leave it unloaded.
-pub fn install_staged(app_data_dir: &Path) -> bool {
-    let dir = app_data_dir.join(PACK_DIR);
-    let staging = app_data_dir.join(STAGING_DIR);
-
-    if safe_directory(&dir).is_ok() && dir.join(REMOVE_MARKER).exists() {
-        let _ = std::fs::remove_dir_all(&dir);
+/// Clean up after the last run, at app start. Returns whether the installed
+/// pack failed its integrity check, so stays unloaded.
+pub fn prepare(app_data_dir: &Path) -> bool {
+    clear_retired(app_data_dir);
+    // One whose run ended before it was put in place.
+    if let Err(e) = install_staged(app_data_dir) {
+        log::warn!("CUDA pack: could not install the staged download: {e}");
     }
-    if safe_directory(&dir).is_ok()
-        && read_manifest(&staging)
-            .is_some_and(|m| matches_engine(&m) && verify_installed(&staging, &m))
+    is_damaged(app_data_dir)
+}
+
+fn is_damaged(app_data_dir: &Path) -> bool {
+    matches!(
+        usable_pack(&app_data_dir.join(PACK_DIR)),
+        Err(Unusable::Damaged)
+    )
+}
+
+/// Put a complete staged download in place of the pack.
+fn install_staged(app_data_dir: &Path) -> Result<(), String> {
+    let staging = app_data_dir.join(STAGING_DIR);
+    if read_manifest(&staging).is_some_and(|m| matches_engine(&m) && verify_installed(&staging, &m))
     {
-        let _ = std::fs::remove_dir_all(&dir);
-        if let Err(e) = std::fs::rename(&staging, &dir) {
-            log::warn!("CUDA pack: could not install the staged download: {e}");
+        retire(app_data_dir)?;
+        std::fs::rename(&staging, app_data_dir.join(PACK_DIR)).map_err(|e| describe_io(&e))?;
+    }
+    Ok(())
+}
+
+/// Move the pack, if there is one, out of the way of the next.
+fn retire(app_data_dir: &Path) -> Result<(), String> {
+    let dir = app_data_dir.join(PACK_DIR);
+    safe_directory(&dir)?;
+    if !dir.exists() {
+        return Ok(());
+    }
+    let retired = (0..u32::MAX)
+        .map(|n| app_data_dir.join(format!("{RETIRED_PREFIX}{n}")))
+        .find(|retired| !retired.exists())
+        .expect("a free number");
+    std::fs::rename(&dir, retired).map_err(|e| describe_io(&e))
+}
+
+/// Delete the retired packs; one still in use waits for the next call.
+fn clear_retired(app_data_dir: &Path) {
+    for entry in std::fs::read_dir(app_data_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(RETIRED_PREFIX)
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
         }
     }
-    matches!(usable_pack(&dir), Err(Unusable::Damaged))
 }
 
 enum Unusable {
@@ -269,18 +302,12 @@ pub fn register(app_data_dir: &Path) {
     }
 }
 
-/// Delete the pack, or mark it for deletion at the next start when an engine
-/// worker has it loaded.
-pub fn remove(app_data_dir: &Path) -> std::io::Result<()> {
-    for name in [PACK_DIR, STAGING_DIR] {
-        safe_directory(&app_data_dir.join(name)).map_err(std::io::Error::other)?;
-    }
-    let _ = std::fs::remove_dir_all(app_data_dir.join(STAGING_DIR));
-    let dir = app_data_dir.join(PACK_DIR);
-    if !dir.exists() {
-        return Ok(());
-    }
-    std::fs::remove_dir_all(&dir).or_else(|_| File::create(dir.join(REMOVE_MARKER)).map(drop))
+/// Remove the pack and any staged download.
+fn remove(app_data_dir: &Path) -> Result<(), String> {
+    let staging = app_data_dir.join(STAGING_DIR);
+    safe_directory(&staging)?;
+    let _ = std::fs::remove_dir_all(staging);
+    retire(app_data_dir)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -310,8 +337,8 @@ impl Slice for Status {
 /// The pack in the app data dir, and the one download of it allowed at a time.
 pub struct CudaPack {
     app_data_dir: PathBuf,
-    /// The installed pack failed its integrity check at start (see `activate`).
-    damaged: bool,
+    /// The installed pack failed its last integrity check.
+    damaged: AtomicBool,
     cancel: Mutex<Option<CancellationToken>>,
     status: Store<Status>,
 }
@@ -320,7 +347,7 @@ impl CudaPack {
     pub fn new(app_data_dir: PathBuf, damaged: bool) -> Self {
         Self {
             app_data_dir,
-            damaged,
+            damaged: AtomicBool::new(damaged),
             cancel: Mutex::new(None),
             status: Store::new(Status(None)),
         }
@@ -328,21 +355,34 @@ impl CudaPack {
 
     pub fn state(&self) -> PackState {
         match pack_state(&self.app_data_dir) {
-            PackState::Installed if self.damaged => PackState::Damaged,
+            PackState::Installed if self.damaged.load(Ordering::SeqCst) => PackState::Damaged,
             state => state,
         }
     }
 
-    /// Cancel any download, then delete the pack; one in use goes at the next
-    /// start. Blocks on the disk.
-    pub fn remove(&self) -> std::io::Result<()> {
-        let slot = lock_recovering(&self.cancel);
-        if let Some(token) = slot.as_ref() {
-            token.cancel();
+    /// Cancel any download and remove the pack. A recording in progress keeps
+    /// using it; the next runs without. Blocks on the disk.
+    pub fn remove(app: &AppHandle) -> Result<(), String> {
+        let pack = app.state::<Self>();
+        {
+            let slot = lock_recovering(&pack.cancel);
+            if let Some(token) = slot.as_ref() {
+                token.cancel();
+            }
+            remove(&pack.app_data_dir)?;
+            pack.publish_pack(false);
         }
-        remove(&self.app_data_dir)?;
-        self.publish_pack(false);
+        tauri::async_runtime::spawn(Self::reload_engine(app.clone()));
         Ok(())
+    }
+
+    /// Move the engine to the pack now in place, then delete those it let go of.
+    async fn reload_engine(app: AppHandle) {
+        EngineCache::reload(&app).await;
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            clear_retired(&app.state::<Self>().app_data_dir);
+        })
+        .await;
     }
 
     /// Check the GPU and the pack on disk again. Blocks on the driver and the
@@ -366,6 +406,21 @@ impl CudaPack {
         })
     }
 
+    /// Put a finished download in place, unless it was cancelled meanwhile.
+    /// Blocks on the disk.
+    fn swap_in(&self, cancel: &CancellationToken) -> Result<(), DownloadError> {
+        let _slot = lock_recovering(&self.cancel);
+        if cancel.is_cancelled() {
+            // Without its manifest the staged pack isn't applied.
+            let _ = std::fs::remove_file(self.app_data_dir.join(STAGING_DIR).join(MANIFEST));
+            return Err(DownloadError::Cancelled);
+        }
+        install_staged(&self.app_data_dir)?;
+        self.damaged
+            .store(is_damaged(&self.app_data_dir), Ordering::SeqCst);
+        Ok(())
+    }
+
     fn check_pack(&self) {
         let _slot = lock_recovering(&self.cancel);
         self.publish_pack(false);
@@ -385,7 +440,7 @@ impl CudaPack {
         }
     }
 
-    /// Fetch the pack into staging in the background. Its end is also a
+    /// Fetch the pack in the background and put it in place. Its end is also a
     /// notice, for the toast. A running download is left alone. Blocks on the
     /// driver for a first claim, so call it off the runtime.
     pub fn start_download(app: &AppHandle) {
@@ -396,7 +451,19 @@ impl CudaPack {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let pack = app.state::<Self>();
-            let result = pack.fetch(&cancel).await;
+            let mut result = pack.fetch(&cancel).await;
+            if result.is_ok() {
+                let handle = app.clone();
+                result = tauri::async_runtime::spawn_blocking(move || {
+                    handle.state::<Self>().swap_in(&cancel)
+                })
+                .await
+                .expect("CUDA pack swap panicked");
+            }
+            if result.is_ok() {
+                // Before the status shows it, so the backend shown with it is real.
+                Self::reload_engine(app.clone()).await;
+            }
             let checked = app.clone();
             let after =
                 tauri::async_runtime::spawn_blocking(move || checked.state::<Self>().complete())
@@ -479,7 +546,7 @@ impl CudaPack {
         // Invalidate the completion marker before changing any staged files.
         let _ = std::fs::remove_file(staging.join(MANIFEST));
         let _ = std::fs::remove_file(staging.join(STAMPS));
-        let current = read_manifest(&dir).filter(|_| !dir.join(REMOVE_MARKER).exists());
+        let current = read_manifest(&dir);
 
         // Download everything, then unpack and check the pack in one step.
         let total: u64 = manifest.files.iter().map(|f| f.size).sum::<u64>().max(1);

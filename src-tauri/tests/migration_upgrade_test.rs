@@ -8,11 +8,19 @@ async fn apply_schema(pool: &SqlitePool) {
         .run_to(2, pool)
         .await
         .expect("initial schema applies");
-    // Startup supplies this late column before applying the stats migration.
-    sqlx::query("ALTER TABLE transcripts ADD COLUMN pending INTEGER NOT NULL DEFAULT 0")
+    // Startup supplies these late columns before applying the later migrations.
+    for column in [
+        "pending INTEGER NOT NULL DEFAULT 0",
+        "has_audio INTEGER NOT NULL DEFAULT 0",
+        "source_name TEXT",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE transcripts ADD COLUMN {column}"
+        )))
         .execute(pool)
         .await
         .unwrap();
+    }
     migrator
         .run(pool)
         .await
