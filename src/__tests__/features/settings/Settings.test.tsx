@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { Settings } from '../../../features/settings/Settings'
-import { useAppStore } from '../../../app/store/useAppStore'
+import { SETTINGS_PAGE_IDS, SETTINGS_PAGES, type SettingsPageId } from '../../../app/pages'
+import { SETTINGS_INDEX } from '../../../app/settingsSearch'
 import { latest } from '../../../shared/mirror'
 import type { HotkeyBindings } from '../../../shared/types'
 import { invoke } from '@tauri-apps/api/core'
@@ -14,7 +15,7 @@ const mockInvoke = vi.mocked(invoke)
 
 const NO_HOTKEYS: HotkeyBindings = { pushToTalk: null, dictation: null, dictationCommit: null }
 
-/** What the General tab's sections load on mount, and the saved hotkeys,
+/** What the pages' sections load on mount, and the saved hotkeys,
  *  which `set_hotkey` changes and sends as Rust would. `granted` are the ones
  *  the OS bound. */
 async function respond(initial = NO_HOTKEYS, granted = initial) {
@@ -30,29 +31,26 @@ async function respond(initial = NO_HOTKEYS, granted = initial) {
     }
     return Promise.resolve(({
       get_model_catalog: [],
+      get_languages: [],
+      get_hardware_profile: null,
       list_input_devices: [],
-      get_jobs: [],
-      // Windows: injection needs nothing installed.
-      get_injection_status: { configurable: false, session: '', selected: null, tools: [] },
+      get_injection_status: { selected: 'xdotool', tools: [] },
     } as Record<string, unknown>)[cmd])
   })
   const send = await mirror([settingsAt(0, { hotkeys }), { slice: 'hotkeys', rev: 0, value: granted }])
 }
 
 // The Recording (push-to-talk) row's recorder — uniquely identified by its aria-label.
-const recordingRecorder = () => screen.getByRole('button', { name: /click to record recording hotkey/i })
+const recordingRecorder = () => screen.getByRole('button', { name: /set recording hotkey/i })
 
 const savedPushToTalk = () => latest('settings').hotkeys.pushToTalk
 
-// HotkeySection lives in the "General" tab; the tab is controlled by the store.
-// The tab also mounts the microphone and language sections, which fetch on
-// mount — await here so their state lands inside act() rather than after the
-// test has finished.
-async function renderSettings() {
-  useAppStore.setState({ activeSettingsTab: 'general' })
+// The sections beside the hotkeys fetch on mount — await here so their state
+// lands inside act() rather than after the test has finished.
+async function renderSettings(page: SettingsPageId = 'recording') {
   const result = renderWithQuery(
-    <MemoryRouter>
-      <Settings />
+    <MemoryRouter initialEntries={[SETTINGS_PAGES[page].path]}>
+      <Routes><Route path="settings/:page?" element={<Settings />} /></Routes>
     </MemoryRouter>
   )
   await act(async () => { await Promise.resolve() })
@@ -62,6 +60,19 @@ async function renderSettings() {
 beforeEach(async () => {
   mockInvoke.mockReset()
   await respond()
+})
+
+it('shows every setting the search offers, under the title the search gives it', async () => {
+  // The search opens a page and points at the row by its title, so a renamed row is never found.
+  for (const page of SETTINGS_PAGE_IDS) {
+    const { container, unmount } = await renderSettings(page)
+    const titles = SETTINGS_INDEX.filter(entry => entry.page === page).map(entry => entry.title)
+    await waitFor(() => {
+      const shown = [...container.querySelectorAll<HTMLElement>('[data-setting]')].map(el => el.dataset.setting)
+      expect(titles.filter(title => !shown.includes(title))).toEqual([])
+    })
+    unmount()
+  }
 })
 
 describe('HotkeySection', () => {
@@ -149,7 +160,7 @@ describe('HotkeySection', () => {
     const saved = { pushToTalk: 'Ctrl+A', dictation: null, dictationCommit: null }
     await respond(saved, { ...saved, pushToTalk: null })
     await renderSettings()
-    expect(await screen.findByText(/another app is using this shortcut/i)).toBeInTheDocument()
+    expect(await screen.findByText(/another app is using these keys/i)).toBeInTheDocument()
   })
 
   it('releases the hotkeys while editing without changing the saved one', async () => {
@@ -212,7 +223,7 @@ describe('HotkeySection', () => {
     fireEvent.keyDown(window, { key: 'B', code: 'KeyB' })
     fireEvent.keyUp(window, { key: 'B', code: 'KeyB' })
 
-    const dictation = screen.getByRole('button', { name: /click to record dictation hotkey/i })
+    const dictation = screen.getByRole('button', { name: /change dictation hotkey/i })
     fireEvent.mouseDown(dictation)
     fireEvent.click(dictation)
 

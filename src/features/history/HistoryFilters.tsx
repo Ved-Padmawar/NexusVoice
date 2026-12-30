@@ -1,6 +1,7 @@
 import { useRef, useState, type MouseEvent } from 'react'
 import { ArrowCounterClockwiseIcon, CalendarBlankIcon, CaretLeftIcon, CaretRightIcon, FunnelSimpleIcon, XIcon } from '@phosphor-icons/react'
 import { Button } from '../../shared/ui/Button'
+import { Field } from '../../shared/ui/Field'
 import { Chip } from '../../shared/ui/Chip'
 import { IconButton } from '../../shared/ui/IconButton'
 import { Popover } from '../../shared/ui/Popover'
@@ -57,7 +58,7 @@ function Calendar({ today, view, onView, picked, band, onPick }: CalendarProps) 
               disabled={v > today}
               onClick={() => onPick(v)}
               className={cn(
-                'grid h-7.5 cursor-pointer place-items-center rounded-[7px] text-xs text-fg transition-colors hover:bg-surface-hover disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent',
+                'grid h-7.5 cursor-pointer place-items-center rounded-[7px] text-xs text-fg transition-colors enabled:hover:bg-surface-hover disabled:cursor-default disabled:text-muted/75',
                 d.getMonth() !== m && 'text-muted',
                 v === today && 'ring-1 ring-inset ring-line',
                 band && v > band.from && v < band.to && 'rounded-none bg-surface',
@@ -87,15 +88,13 @@ function DateFieldButton({ value, expanded, onClick }: {
       type="button"
       aria-expanded={expanded}
       onClick={onClick}
-      className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-field px-2.5 text-left text-xs ring-1 ring-inset ring-line-soft transition-shadow hover:ring-line"
+      className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg bg-field px-2.5 text-left text-xs ring-1 ring-inset ring-line-soft transition-shadow hover:ring-muted"
     >
       <CalendarBlankIcon size={14} weight="bold" className="shrink-0 text-muted" />
       <span className={cn('min-w-0 truncate', value ? 'text-fg' : 'text-muted')}>{value ? dateFmt.format(fromIso(value)) : 'Pick a date'}</span>
     </button>
   )
 }
-
-const fieldLabel = 'text-xs font-semibold text-fg-2'
 
 const daysBefore = (today: Date, days: number) => toIso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days))
 
@@ -210,15 +209,14 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
       </IconButton>
       <Popover open={open} onOpenChange={handleOpenChange} anchorRef={anchorRef} placement="bottom-end" className="w-72 rounded-2xl p-4">
         <div ref={bodyRef} className="flex flex-col gap-3.5">
-          <div className="flex flex-col gap-1.5">
-            <span className={fieldLabel}>Date</span>
+          <Field as="div" label="Date">
             <Segmented
               fill
               value={dateMode}
               onChange={setDateMode}
               options={[{ value: 'range', label: 'Range' }, { value: 'on', label: 'One day' }]}
             />
-          </div>
+          </Field>
           <div className="grid auto-cols-fr grid-flow-col gap-1.5">
             {PRESETS[dateMode].map(({ label, pick }) => {
               const next = { ...dates, ...pick(today) }
@@ -239,18 +237,18 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
           </div>
           <div className="flex gap-2">
             {FIELDS[dateMode].map(({ key, label }) => (
-              <div key={key} className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <span className={fieldLabel}>{label}</span>
-                <DateFieldButton value={dates[key]} expanded={calField === key} onClick={event => {
-                  calTrigger.current = event.currentTarget
-                  toggleField(key)
-                }} />
+              <div key={key} className="min-w-0 flex-1">
+                <Field as="div" label={label}>
+                  <DateFieldButton value={dates[key]} expanded={calField === key} onClick={event => {
+                    calTrigger.current = event.currentTarget
+                    toggleField(key)
+                  }} />
+                </Field>
               </div>
             ))}
           </div>
           {apps.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <span className={fieldLabel}>App</span>
+            <Field as="div" label="App">
               <Select
                 aria-label="App"
                 value={app ?? ''}
@@ -259,17 +257,16 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
                 searchPlaceholder="Search apps"
                 className="h-8 px-2.5 text-xs"
               />
-            </div>
+            </Field>
           )}
-          <div className="flex flex-col gap-1.5">
-            <span className={fieldLabel}>Order</span>
+          <Field as="div" label="Order">
             <Segmented
               fill
               value={sortAsc ? 'asc' : 'desc'}
               onChange={v => setSortAsc(v === 'asc')}
               options={[{ value: 'desc', label: 'Newest first' }, { value: 'asc', label: 'Oldest first' }]}
             />
-          </div>
+          </Field>
           <div className="flex items-center gap-2 border-t border-line-soft pt-3">
             <Button size="sm" variant="ghost" onClick={reset}><ArrowCounterClockwiseIcon size={12} weight="bold" />Reset</Button>
             <Button size="sm" variant="tinted" onClick={apply} className="ml-auto px-4">Apply</Button>

@@ -78,7 +78,7 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
       title="Microphone"
       description={<InputHint input="microphone">The device that records your voice.</InputHint>}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1">
+      <div className="flex max-w-72 min-w-0 flex-1 items-center gap-1">
         <div className="min-w-0 flex-1">
           <Select
             value={selected}
@@ -94,8 +94,6 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
           onClick={refresh}
           disabled={devicesQuery.isPending}
           aria-label="Refresh the device list"
-          data-tip="Refresh the device list"
-          data-tip-pos="bottom"
         >
           <ArrowsClockwiseIcon size={14} weight="bold" className={spinning ? 'animate-spin' : undefined} onAnimationIteration={turned} />
         </IconButton>

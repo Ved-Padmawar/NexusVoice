@@ -190,6 +190,7 @@ describe('downloadUpdate', () => {
     await expect(state().downloadUpdate()).resolves.toBeUndefined()
     expect(state().updateStatus).toBe('error')
     expect(state().updateError).toBe('checksum mismatch')
+    expect(toast.error).toHaveBeenCalledWith('checksum mismatch')
   })
 })
 
@@ -233,6 +234,7 @@ describe('restartForUpdate', () => {
     expect(mockInvoke).not.toHaveBeenCalledWith('relaunch_app')
     expect(state().updateStatus).toBe('error')
     expect(state().updateError).toBe('bad signature')
+    expect(toast.error).toHaveBeenCalledWith('bad signature')
   })
 
   it('installs once when Restart is clicked twice', async () => {

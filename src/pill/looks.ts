@@ -1,5 +1,5 @@
 /** The pill's shapes, the voices each can draw, and the live-transcript
- *  choices, for the pill window and its settings tab. */
+ *  choices, for the pill window and its settings page. */
 
 import type {
   DisplayVoice, IslandVoice, OrbVoice, PillLook, TranscriptPlacement, TranscriptSize, WaveformStyle,
@@ -24,38 +24,38 @@ export const isDictation = (state: PillState) => state === 'dictation' || state 
 /** The voices drawn as a shape's whole body. */
 export type BodyVoice = OrbVoice | IslandVoice | DisplayVoice
 
-export type Option<T> = { id: T; label: string; hint: string }
+export type Option<T> = { value: T; label: string }
 
 export const WAVEFORM_STYLES: Option<WaveformStyle>[] = [
-  { id: 'bars', label: 'Bars', hint: 'Live level meter' },
-  { id: 'memo', label: 'Memo', hint: 'Scrolling voice note' },
-  { id: 'eq', label: 'EQ', hint: 'Retro equalizer' },
-  { id: 'spectrum', label: 'Spectrum', hint: 'Analyser columns' },
-  { id: 'ribbon', label: 'Ribbon', hint: 'Three silky lines' },
-  { id: 'scope', label: 'Scope', hint: 'Oscilloscope trace' },
-  { id: 'dots', label: 'Dots', hint: 'LED dot matrix' },
-  { id: 'radial', label: 'Radial', hint: 'Spokes around a hub' },
-  { id: 'blob', label: 'Blob', hint: 'A wobbly droplet' },
-  { id: 'bounce', label: 'Bounce', hint: 'Hops to your voice' },
+  { value: 'bars', label: 'Bars' },
+  { value: 'memo', label: 'Memo' },
+  { value: 'eq', label: 'EQ' },
+  { value: 'spectrum', label: 'Spectrum' },
+  { value: 'ribbon', label: 'Ribbon' },
+  { value: 'scope', label: 'Scope' },
+  { value: 'dots', label: 'Dots' },
+  { value: 'radial', label: 'Radial' },
+  { value: 'blob', label: 'Blob' },
+  { value: 'bounce', label: 'Bounce' },
 ]
 
 export const ORB_VOICES: Option<OrbVoice>[] = [
-  { id: 'liquid', label: 'Liquid', hint: 'A droplet that wobbles' },
-  { id: 'ripple', label: 'Ripple', hint: 'Rings on every syllable' },
-  { id: 'iris', label: 'Iris', hint: 'A dial that lights up' },
-  { id: 'core', label: 'Core', hint: 'A speaker cone' },
+  { value: 'liquid', label: 'Liquid' },
+  { value: 'ripple', label: 'Ripple' },
+  { value: 'iris', label: 'Iris' },
+  { value: 'core', label: 'Core' },
 ]
 
 export const ISLAND_VOICES: Option<IslandVoice>[] = [
-  { id: 'timeline', label: 'Timeline', hint: 'The shape of the whole take' },
-  { id: 'stream', label: 'Stream', hint: 'A filled wave scrolling by' },
-  { id: 'beat', label: 'Beat', hint: 'A blip on every syllable' },
-  { id: 'analyser', label: 'Analyser', hint: 'Columns from the middle out' },
+  { value: 'timeline', label: 'Timeline' },
+  { value: 'stream', label: 'Stream' },
+  { value: 'beat', label: 'Beat' },
+  { value: 'analyser', label: 'Analyser' },
 ]
 
 export const DISPLAY_VOICES: Option<DisplayVoice>[] = [
-  { id: 'matrix', label: 'Matrix', hint: 'LED columns and words' },
-  { id: 'vu', label: 'VU', hint: 'A swinging needle' },
+  { value: 'matrix', label: 'Matrix' },
+  { value: 'vu', label: 'VU' },
 ]
 
 /** Each shape's box while it listens. */
@@ -78,18 +78,18 @@ export const CAPSULE_WIDTH: Record<PillState, number> = {
 }
 
 export const PILL_LOOKS: Option<PillLook>[] = [
-  { id: 'capsule', label: 'Capsule', hint: 'The classic, ten waveforms' },
-  { id: 'orb', label: 'Orb', hint: 'Your voice inside a sphere' },
-  { id: 'island', label: 'Island', hint: 'A wide bar with a timer' },
-  { id: 'display', label: 'Display', hint: 'A retro hi-fi panel' },
+  { value: 'capsule', label: 'Capsule' },
+  { value: 'orb', label: 'Orb' },
+  { value: 'island', label: 'Island' },
+  { value: 'display', label: 'Display' },
 ]
 
-export const PLACEMENTS: { value: TranscriptPlacement; label: string }[] = [
+export const PLACEMENTS: Option<TranscriptPlacement>[] = [
   { value: 'card', label: 'Grow the pill' },
   { value: 'bubble', label: 'Bubble' },
 ]
 
-export const TRANSCRIPT_SIZES: { value: TranscriptSize; label: string }[] = [
+export const TRANSCRIPT_SIZES: Option<TranscriptSize>[] = [
   { value: 'small', label: 'Small' },
   { value: 'medium', label: 'Medium' },
   { value: 'large', label: 'Large' },

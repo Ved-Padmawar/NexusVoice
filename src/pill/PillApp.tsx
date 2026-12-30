@@ -12,6 +12,7 @@ import { Capsule } from './Capsule'
 import { CAPSULE_WIDTH, isDictation as isDictationState, type PillState } from './looks'
 import { Bubble } from './parts'
 import { Shape } from './shapes'
+import { setHitbox } from './hitbox'
 import { usePillGeometry } from './usePillGeometry'
 import { usePillVisibility } from './usePillVisibility'
 import './PillApp.css'
@@ -19,8 +20,6 @@ import './pill.css'
 
 /** A hidden or returning pill is a circle, the shape it blooms from. */
 const BLOOM_WIDTH = 32
-const NO_HITBOX = { x: 0, y: 0, width: 0, height: 0 }
-
 
 /** Map a capture failure to the short label the pill has room for. */
 function captureErrorLabel(message: string): string {
@@ -43,7 +42,7 @@ export function PillApp() {
   }
   const session: SessionState = errorShown ? 'error' : status
   const [errorMsg, setErrorMsg] = useState('')
-  // From Rust's download registry, shared with the Voice tab. Null when idle.
+  // From Rust's download registry, shared with the Models page. Null when idle.
   const downloadPct = useDownloadSummary()
   // Downloads show only when nothing else needs the pill.
   const state: PillState = session === 'idle' && downloadPct !== null ? 'downloading' : session
@@ -98,17 +97,13 @@ export function PillApp() {
     void getCurrentWindow().setAlwaysOnTop(true)
   }, [])
 
-  // Windows passes clicks through everywhere but this box, and everywhere
-  // while hidden. A resize never reports the bloom's transform, so its end does.
+  // A resize never reports the bloom's transform, so its end does.
   const hidden = visibility === 'hidden'
   useEffect(() => {
     const target = capsule ? pillRef.current : shapeRef.current
     const host = hostRef.current
     if (!target || !host) return
-    const report = () => {
-      const { x, y, width, height } = hidden ? NO_HITBOX : target.getBoundingClientRect()
-      commands.setPillHitbox({ x, y, width, height }).catch(() => {})
-    }
+    const report = () => setHitbox(hidden ? null : target)
     report()
     const observer = new ResizeObserver(report)
     observer.observe(target)

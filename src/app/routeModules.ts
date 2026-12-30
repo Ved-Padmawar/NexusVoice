@@ -1,5 +1,5 @@
-import { ROUTES } from './routes'
 import { createElement, lazy, type ComponentType } from 'react'
+import { MAIN_PAGES } from './pages'
 
 // A warmed route renders synchronously. Passing an already-loaded module through
 // a new React.lazy promise still suspends once and can hold its fallback for 300ms.
@@ -21,6 +21,6 @@ export const SettingsPage = settings.Page
 export const DictionaryPage = dictionary.Page
 
 export function preloadRoute(path: string) {
-  if (path === ROUTES.SETTINGS) void settings.preload().catch(() => {})
-  if (path === ROUTES.DICTIONARY) void dictionary.preload().catch(() => {})
+  if (path.startsWith('/settings')) void settings.preload().catch(() => {})
+  if (path === MAIN_PAGES.dictionary.path) void dictionary.preload().catch(() => {})
 }

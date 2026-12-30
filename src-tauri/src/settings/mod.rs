@@ -768,7 +768,15 @@ impl Settings {
     /// The endpoint goes to the file, its key to the credential store.
     pub fn save_formatter_endpoint(&self, draft: &FormatterDraft) -> Result<Committed, String> {
         let _changing = lock_recovering(&self.changing_keys);
-        let Some(key) = draft.profile.api_key.as_deref().map(str::trim) else {
+        // A key saved for another server is removed.
+        let key = draft.typed_key().or_else(|| {
+            self.saved
+                .read(|s| {
+                    s.keyed.contains(&draft.provider) && !draft.is_same_server(&s.file.formatter)
+                })
+                .then_some("")
+        });
+        let Some(key) = key else {
             return self
                 .update(|s| draft.apply(&mut s.file.formatter))
                 .map_err(|e| e.to_string());
@@ -811,7 +819,7 @@ impl Settings {
     /// key where the draft leaves it unchanged.
     pub fn format_config_for(&self, draft: &FormatterDraft) -> FormatConfig {
         let _changing = lock_recovering(&self.changing_keys);
-        draft.resolve(&self.secrets)
+        self.read(|f| draft.resolve(&f.formatter, &self.secrets))
     }
 }
 

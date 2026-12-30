@@ -1,4 +1,4 @@
-//! Window & shell commands: forward webview logs, open the logs folder.
+//! Window & shell commands: forward webview logs, open the logs folder, copy a key.
 
 use tauri::{AppHandle, Manager, State};
 
@@ -82,6 +82,29 @@ pub async fn open_logs_folder(app: AppHandle) -> Result<(), ApiError> {
     std::fs::create_dir_all(&logs_dir).map_err(|e| ApiError::new("io_error", e.to_string()))?;
     opener::open(&logs_dir).map_err(|e| ApiError::new("open_error", e.to_string()))?;
     Ok(())
+}
+
+/// Copy a key, kept out of Windows' clipboard history and cloud sync, which a
+/// webview's own copy lands in.
+#[tauri::command]
+pub fn copy_secret(app: AppHandle, text: String) -> Result<(), ApiError> {
+    #[cfg(windows)]
+    let copied = {
+        use arboard::SetExtWindows;
+        let _ = app;
+        arboard::Clipboard::new()
+            .and_then(|mut clipboard| clipboard.set().exclude_from_monitoring().text(text))
+            .map_err(|e| e.to_string())
+    };
+    #[cfg(not(windows))]
+    let copied = {
+        use tauri_plugin_clipboard_manager::ClipboardExt;
+        app.clipboard().write_text(text).map_err(|e| e.to_string())
+    };
+    copied.map_err(|e| {
+        log::warn!("could not copy a key: {e}");
+        ApiError::new("clipboard_error", "Could not copy to the clipboard")
+    })
 }
 
 /// The pill's box in its window; clicks elsewhere pass through.

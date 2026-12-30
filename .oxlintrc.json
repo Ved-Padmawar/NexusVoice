@@ -36,6 +36,8 @@
       "files": ["src/**/*.{ts,tsx}"],
       "excludeFiles": ["src/__tests__/**"],
       "rules": {
+        // UI errors go to Rust's log file through the shared logger.
+        "no-console": "error",
         "no-restricted-properties": ["error",
           { "property": "setQueryData", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
           { "property": "setQueriesData", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
@@ -44,6 +46,14 @@
           { "property": "cancelQueries", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
           { "property": "resetQueries", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." },
           { "property": "removeQueries", "message": "Read Rust state with useSlice; key a History read on useRevision('history'); after a save, await mirrored(slice, rev)." }
+        ]
+      }
+    },
+    {
+      "files": ["src/shared/**"],
+      "rules": {
+        "no-restricted-imports": ["error",
+          { "patterns": [{ "group": ["**/app/**", "**/features/**", "**/pill/**"], "message": "The app, features and pill build on shared code, never the reverse." }] }
         ]
       }
     }

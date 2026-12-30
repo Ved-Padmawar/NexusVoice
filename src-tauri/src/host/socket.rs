@@ -233,6 +233,9 @@ impl<T: Transcriber> Connection<T> {
     }
 
     fn start(&mut self, id: u32, hints: Hints, live: bool) {
+        // Replaced without this, a dictation with the same id would hold the
+        // engine for good, waiting for audio that no longer reaches it.
+        self.cancel(id);
         // An answered dictation's decoder has let go of its audio.
         self.dictations
             .retain(|_, dictation| Arc::strong_count(&dictation.audio) > 1);

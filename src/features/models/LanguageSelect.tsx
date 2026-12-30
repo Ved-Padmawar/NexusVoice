@@ -22,7 +22,7 @@ export function LanguageSelect({ value, languages, onChange, disabled }: {
       icon={<TranslateIcon size={14} weight="bold" />}
       searchPlaceholder={`Search ${options.filter(o => o.value !== AUTO).length} languages`}
       disabled={disabled}
-      className="h-8 rounded-lg text-xs font-semibold disabled:opacity-60"
+      className="h-8 rounded-lg text-xs font-semibold"
     />
   )
 }

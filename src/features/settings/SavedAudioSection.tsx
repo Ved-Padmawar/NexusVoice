@@ -80,16 +80,12 @@ export function SavedAudioSection() {
           hidden={!shown.enabled && !remaining}
           onClick={clear}
         />
-        <span
-          className={cn('inline-flex shrink-0 items-center rounded-lg bg-field ring-1 ring-line-soft transition-opacity ring-inset', !shown.enabled && 'pointer-events-none opacity-40')}
-          data-tip="How many recent entries keep their audio"
-          data-tip-align="end"
-        >
-          <IconButton aria-label="Fewer" disabled={shown.keep <= MIN_KEEP} onClick={() => keepPick.choose(shown.keep - 1)}>
+        <span className="inline-flex shrink-0 items-center rounded-lg bg-field ring-1 ring-line-soft ring-inset">
+          <IconButton className="rounded-r-none" aria-label="Fewer" disabled={!shown.enabled || shown.keep <= MIN_KEEP} onClick={() => keepPick.choose(shown.keep - 1)}>
             <MinusIcon size={11} weight="bold" />
           </IconButton>
-          <b className="w-7 text-center text-sm font-semibold text-fg tabular-nums">{shown.keep}</b>
-          <IconButton aria-label="More" disabled={shown.keep >= MAX_KEEP} onClick={() => keepPick.choose(shown.keep + 1)}>
+          <b className={cn('w-7 text-center text-sm font-semibold tabular-nums', shown.enabled ? 'text-fg' : 'text-muted')}>{shown.keep}</b>
+          <IconButton className="rounded-l-none" aria-label="More" disabled={!shown.enabled || shown.keep >= MAX_KEEP} onClick={() => keepPick.choose(shown.keep + 1)}>
             <PlusIcon size={11} weight="bold" />
           </IconButton>
         </span>

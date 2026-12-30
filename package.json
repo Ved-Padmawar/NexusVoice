@@ -1,12 +1,12 @@
 {
   "name": "nexusvoice",
   "private": true,
-  "version": "1.26.2",
+  "version": "1.27.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "bun check --build && vite build",
-    "lint": "bun lint",
+    "lint": "bun lint --max-warnings 0",
     "typecheck": "bun check --build",
     "test": "vitest run",
     "test:watch": "vitest",

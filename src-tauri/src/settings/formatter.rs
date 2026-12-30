@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::text::llm::config::{check_base_url, is_anthropic, FormatConfig};
+use crate::text::llm::config::{check_base_url, is_anthropic, same_server, FormatConfig};
 
 use super::secrets::{ApiKey, Secrets};
 
@@ -108,7 +108,7 @@ pub struct FormatterDraft {
 pub struct ProfileUpdate {
     pub base_url: String,
     pub model: String,
-    /// `None` keeps the saved key, an empty string removes it.
+    /// `None` keeps the key saved for this server, an empty string removes it.
     pub api_key: Option<String>,
 }
 
@@ -138,12 +138,27 @@ impl FormatterDraft {
         saved.enabled = true;
     }
 
-    pub fn resolve(&self, secrets: &Secrets) -> FormatConfig {
-        let api_key = match self.profile.api_key.as_deref() {
-            Some(key) => key.trim().to_string(),
-            None => secrets
+    pub fn typed_key(&self) -> Option<&str> {
+        self.profile.api_key.as_deref().map(str::trim)
+    }
+
+    /// Whether this is still the server the provider's key was saved for: a
+    /// key never goes to another one.
+    pub fn is_same_server(&self, saved: &FormatterSettings) -> bool {
+        is_anthropic(&self.provider)
+            || saved
+                .endpoints
+                .get(&self.provider)
+                .is_some_and(|e| same_server(&e.base_url, &self.profile.base_url))
+    }
+
+    pub fn resolve(&self, saved: &FormatterSettings, secrets: &Secrets) -> FormatConfig {
+        let api_key = match self.typed_key() {
+            Some(key) => key.to_string(),
+            None if self.is_same_server(saved) => secrets
                 .api_key(ApiKey::Formatter(&self.provider))
                 .unwrap_or_default(),
+            None => String::new(),
         };
         active_config(true, &self.provider, self.endpoint(), api_key)
     }

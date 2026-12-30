@@ -32,10 +32,22 @@ beforeEach(async () => {
 
 async function openForm() {
   renderWithQuery(<FormattingToggle />)
-  await waitFor(() => expect(screen.getByText('good')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getByText('Custom · good')).toBeInTheDocument())
   fireEvent.click(screen.getByRole('button', { name: /configure/i }))
   return await screen.findByRole('textbox', { name: /model/i })
 }
+
+it('counts on the saved key only while the address reaches its server', async () => {
+  const profiles = { custom: { baseUrl: 'http://127.0.0.1:1/v1', model: 'good', hasApiKey: true } }
+  await mirror([settingsAt(0, { formatter: { ...CONFIG, profiles } })])
+  await openForm()
+  const removable = () => screen.queryByRole('button', { name: 'Remove saved key' })
+  const address = screen.getByRole('textbox', { name: 'Base URL' })
+  fireEvent.change(address, { target: { value: 'http://127.0.0.1:1/v2' } })
+  expect(removable()).toBeInTheDocument()
+  fireEvent.change(address, { target: { value: 'http://elsewhere:1/v1' } })
+  expect(removable()).not.toBeInTheDocument()
+})
 
 const testButton = () => screen.getByRole('button', { name: /test connection/i })
 

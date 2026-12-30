@@ -12,7 +12,6 @@ const ENGLISH_ONLY = [{ code: ENGLISH, name: 'English' }]
 const saveLanguage = (code: string) => commands.setLanguage(code)
 const saveFailed = (e: unknown) => toastError(e, 'Could not set language')
 
-/** What you dictate in, as a compact picker for the Voice toolbar. */
 export const LanguageSection = memo(function LanguageSection() {
   const language = useSlice('settings', settings => settings.language)
   const { pending, choose } = useChoice('settings', 'language', saveLanguage, saveFailed)
@@ -23,7 +22,7 @@ export const LanguageSection = memo(function LanguageSection() {
   const languages = supported ? language.options : ENGLISH_ONLY
   const selected = supported ? (pending ? pending.value : language.options.find(o => o.isSelected)?.code ?? AUTO) : ENGLISH
 
-  let tip = 'Language: what you dictate in'
+  let tip
   if (!supported) tip = 'This model only understands English'
   else if (kept) tip = 'Saved. This recording keeps the previous one.'
 

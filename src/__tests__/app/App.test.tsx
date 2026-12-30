@@ -26,7 +26,6 @@ describe("App", () => {
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockImplementation((cmd: string) => {
       if (cmd === "get_transcripts") return Promise.resolve([]);
-      if (cmd === "get_dictionary") return Promise.resolve([]);
       // React Query rejects `undefined` as query data.
       if (cmd === "get_usage_stats")
         return Promise.resolve({
@@ -55,5 +54,17 @@ describe("App", () => {
     const before = [reads("get_usage_stats"), reads("get_daily_words")];
     await send({ slice: "historyTotals", rev: 1, value: 1 });
     await waitFor(() => expect([reads("get_usage_stats"), reads("get_daily_words")]).toEqual(before.map(n => n + 1)));
+  });
+
+  it("finds a setting by another word for it and opens its page", async () => {
+    renderWithQuery(<App />);
+    const search = await screen.findByRole("searchbox", { name: "Find a setting" });
+    fireEvent.change(search, { target: { value: "dark" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(await screen.findByRole("radiogroup", { name: "Window theme" })).toBeInTheDocument();
+    // The results stay, to open another.
+    expect(search).toHaveValue("dark");
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveValue("");
   });
 });

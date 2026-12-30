@@ -5,6 +5,7 @@ import {
   PushPinIcon, TrashIcon, WarningCircleIcon, WaveformIcon,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { shallow } from 'zustand/shallow'
 import { commands, type ExportFormat } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
 import {
@@ -13,6 +14,7 @@ import {
   hiddenForUndo,
   useDeleteTranscript,
   NO_FILTERS,
+  PAGE_SIZE,
 } from './queries'
 import { isFiltered, isNarrowed, type TranscriptFilters } from '../../shared/queryKeys'
 import { useSlice } from '../../shared/mirror'
@@ -23,7 +25,7 @@ import { IconButton } from '../../shared/ui/IconButton'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
 import { MenuItem, Popover } from '../../shared/ui/Popover'
 import { CopyButton } from '../../shared/ui/CopyButton'
-import { TextInput } from '../../shared/ui/TextInput'
+import { SearchInput } from '../../shared/ui/SearchInput'
 import { SectionState } from '../../shared/ui/SectionState'
 import { AudioPlayer } from './AudioPlayer'
 import { ImportControls } from './ImportFlow'
@@ -118,18 +120,15 @@ function SearchBox({ onSearch, typedRef }: { onSearch: (term: string) => void; t
   }, [query, onSearch])
 
   return (
-    <TextInput
-      type="search"
+    <SearchInput
       value={query}
-      onChange={e => {
-        typedRef.current = e.target.value
-        setQuery(e.target.value)
+      onChange={text => {
+        typedRef.current = text
+        setQuery(text)
       }}
       placeholder="Search transcripts…"
       aria-label="Search transcripts"
-      icon={<MagnifyingGlassIcon size={14} weight="bold" />}
       wrapperClassName="w-56"
-      className="h-8"
     />
   )
 }
@@ -189,11 +188,17 @@ function AudioBoundary({ keep, onChange }: { keep: number; onChange: () => void 
   )
 }
 
+/** Off screen, a row past the first page skips layout and paint, so a long
+ *  history costs little more than a short one. The first page has none of it: a
+ *  row starts at a guessed height, which would shift what is on screen. It also
+ *  clips the row to its box, so not while its tooltips show. */
+const SKIP_OFFSCREEN = '[contain-intrinsic-size:auto_84px] [content-visibility:auto] focus-within:[content-visibility:visible] hover:[content-visibility:visible]'
+
 const ROW = "group relative grid grid-cols-[84px_minmax(0,1fr)_124px] gap-x-5 py-4 not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-26 not-first:before:h-px not-first:before:bg-line-soft not-first:before:content-['']"
 
 const NONE_SHOWN: ReadonlySet<number> = new Set()
 
-const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Transcript; onDelete: (id: number) => void }) {
+const TranscriptRow = memo(function TranscriptRow({ item, later, onDelete }: { item: Transcript; later: boolean; onDelete: (id: number) => void }) {
   const { clock, meridiem } = splitClock(parseSqliteDate(item.createdAt))
   // A pending import is busy before its job shows in the list too.
   const busy = useHasJob(item.id) || item.pending
@@ -216,7 +221,7 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
     ),
   ].filter(Boolean)
   return (
-    <li className={ROW}>
+    <li className={cn(ROW, later && SKIP_OFFSCREEN)}>
       <p className="text-xl leading-tight font-bold tracking-tight text-fg tabular-nums">
         {clock}{meridiem && <small className="ml-0.5 text-xs font-semibold tracking-normal text-muted">{meridiem}</small>}
       </p>
@@ -259,7 +264,8 @@ const TranscriptRow = memo(function TranscriptRow({ item, onDelete }: { item: Tr
       </div>
     </li>
   )
-})
+  // Each read of History returns new objects for rows that didn't change.
+}, (a, b) => a.later === b.later && a.onDelete === b.onDelete && shallow(a.item, b.item))
 
 type EmptyFeedProps = { searching: boolean; narrowed: boolean; hotkey: string | null; onClearFilters: () => void }
 
@@ -307,7 +313,7 @@ export function Dashboard() {
   const keep = useSlice('settings', settings => (settings.savedAudio.enabled ? settings.savedAudio.keep : 0))
   // Only an unfiltered feed shows where the audio limit falls.
   const wholeFeed = !isSearchMode && !isFiltered(filters)
-  const { groups, boundaryId, seen } = useMemo(() => {
+  const { groups, boundaryId, seen, firstPage } = useMemo(() => {
     const rows = active.data?.pages.flatMap(page => page.rows) ?? []
     const seen = new Set<number>()
     const unique: Transcript[] = []
@@ -317,7 +323,12 @@ export function Dashboard() {
         unique.push(row)
       }
     }
-    return { groups: groupByDay(unique), boundaryId: wholeFeed ? audioBoundary(unique, keep, hasNextPage) : null, seen }
+    return {
+      groups: groupByDay(unique),
+      boundaryId: wholeFeed ? audioBoundary(unique, keep, hasNextPage) : null,
+      seen,
+      firstPage: new Set(unique.slice(0, PAGE_SIZE).map(row => row.id)),
+    }
   }, [active.data, keep, wholeFeed, hasNextPage])
   // A feed error shows its message instead of the rows.
   const shown = active.status === 'success' ? seen : NONE_SHOWN
@@ -344,7 +355,7 @@ export function Dashboard() {
         <div className="mb-4 flex items-center gap-3 rounded-xl bg-warning-soft py-2.5 pr-2.5 pl-4 text-sm text-fg ring-1 ring-inset ring-warning/30">
           <WarningCircleIcon size={18} weight="fill" className="shrink-0 text-warning" />
           <span className="flex-1">No hotkey set. NexusVoice can't hear you until a hotkey is set.</span>
-          <Button size="sm" variant="primary" onClick={() => openSettings('general')}>
+          <Button size="sm" variant="primary" onClick={() => openSettings('recording', 'Recording')}>
             <KeyboardIcon size={14} weight="bold" />Set a hotkey
           </Button>
         </div>
@@ -352,7 +363,7 @@ export function Dashboard() {
 
       {!bothFailed && <StatsHero stats={stats} keys={keys} />}
 
-      <div className="mt-7">
+      <div className={bothFailed ? undefined : 'mt-7'}>
         {/* The scroll box has no top padding (a spacer above stands in): sticky
             pins against the padding edge, which would leave rows showing above. */}
         <div className="sticky top-0 z-10 -mx-2 flex items-center gap-2.5 bg-bg px-2 py-2.5">
@@ -387,9 +398,9 @@ export function Dashboard() {
                   <ol>
                     {group.items.map(item => (
                       <Fragment key={item.id}>
-                        <TranscriptRow item={item} onDelete={deleteTranscript} />
+                        <TranscriptRow item={item} later={!firstPage.has(item.id)} onDelete={deleteTranscript} />
                         {item.id === boundaryId && (
-                          <AudioBoundary keep={keep} onChange={() => openSettings('general')} />
+                          <AudioBoundary keep={keep} onChange={() => openSettings('recording', 'Saved audio')} />
                         )}
                       </Fragment>
                     ))}

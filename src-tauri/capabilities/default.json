@@ -3,20 +3,18 @@
   "description": "Default permissions for the app.",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:app:allow-name",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:resources:allow-close",
     "core:window:allow-close",
     "core:window:allow-minimize",
-    "core:window:allow-maximize",
     "core:window:allow-toggle-maximize",
-    "core:window:allow-is-maximized",
-    "core:window:allow-set-focus",
+    "core:window:allow-internal-toggle-maximize",
     "core:window:allow-start-dragging",
-    "core:window:allow-set-always-on-top",
-    "core:event:allow-listen",
-    "core:event:allow-emit",
     "dialog:allow-open",
-    "updater:default",
-    "log:default",
-    "log:allow-log"
+    "updater:allow-check",
+    "updater:allow-download",
+    "updater:allow-install"
   ]
 }

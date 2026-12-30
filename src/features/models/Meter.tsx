@@ -29,8 +29,8 @@ export function AccuracyMeter({ errorPercent, language }: { errorPercent: number
   )
 }
 
-/** The wait for a 30 s dictation on this PC, as bars and seconds. */
-/** `null` is a wait the backend couldn't work out (NaN never survives JSON). */
+/** The wait for a 30 s dictation on this PC, as bars and seconds; null when
+ *  the backend couldn't work it out. */
 export function SpeedMeter({ waitSeconds }: { waitSeconds: number | null }) {
   if (waitSeconds === null) {
     return <><Meter lit={0} tip="Speed unknown on this PC" /><span className="text-muted">–</span></>

@@ -42,13 +42,14 @@ function subscribe(listener: FrameListener) {
   }
 }
 
-/** Ticks `onFrame` on the shared ~30 fps clock while `element` is on screen. */
-export function subscribeWhileVisible(element: Element, onFrame: FrameListener) {
-  if (typeof IntersectionObserver === 'undefined') return subscribe(onFrame)
+/** Ticks `onFrame` while `element` is on screen, by default on the shared
+ *  ~30 fps clock. */
+export function subscribeWhileVisible(element: Element, onFrame: FrameListener, clock = subscribe) {
+  if (typeof IntersectionObserver === 'undefined') return clock(onFrame)
 
   let unsubscribe: (() => void) | undefined
   const observer = new IntersectionObserver(([entry]) => {
-    if (entry.isIntersecting) unsubscribe ??= subscribe(onFrame)
+    if (entry.isIntersecting) unsubscribe ??= clock(onFrame)
     else {
       unsubscribe?.()
       unsubscribe = undefined

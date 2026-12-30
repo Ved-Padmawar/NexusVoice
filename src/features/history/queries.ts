@@ -119,7 +119,7 @@ export function useHistoryApps() {
   })
 }
 
-export type DayWords = { day: Date; words: number }
+type DayWords = { day: Date; words: number }
 
 /** How many days the Dashboard's chart covers. */
 export const WAVE_DAYS = 60

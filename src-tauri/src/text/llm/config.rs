@@ -84,6 +84,12 @@ pub fn check_base_url(base_url: &str) -> Result<(), &'static str> {
     }
 }
 
+/// Whether two base URLs reach the same server: only the path may differ.
+pub fn same_server(a: &str, b: &str) -> bool {
+    let origin = |url: &str| reqwest::Url::parse(url.trim()).ok().map(|url| url.origin());
+    origin(a).is_some_and(|a| Some(a) == origin(b))
+}
+
 #[cfg(test)]
 #[path = "../../../tests/unit/text/llm/config.rs"]
 mod tests;

@@ -16,7 +16,7 @@ export function TextInput({ icon, trailing, wrapperClassName, className, ...prop
       {icon && <span className="pointer-events-none absolute left-3 flex text-sm text-fg-2">{icon}</span>}
       <input
         className={cn(
-          'h-9 w-full rounded-lg bg-field px-3 text-sm text-fg ring-1 ring-line ring-inset outline-none transition-shadow placeholder:text-muted hover:ring-muted focus:ring-accent disabled:cursor-not-allowed disabled:opacity-50',
+          'h-9 w-full rounded-lg bg-field px-3 text-sm text-fg ring-1 ring-line ring-inset outline-none transition-shadow placeholder:text-muted hover:ring-muted focus:ring-accent disabled:cursor-not-allowed disabled:dimmed',
           icon && 'pl-9',
           trailing && 'pr-9',
           className,

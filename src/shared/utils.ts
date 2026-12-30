@@ -5,6 +5,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+export const capitalize = (word: string) => word[0].toUpperCase() + word.slice(1)
+
 export function fmtTime(s: number): string {
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60), rem = s % 60

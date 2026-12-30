@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { screen, fireEvent, waitFor, act } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
-import { useAppStore } from '../../../app/store/useAppStore'
+import { MemoryRouter, useLocation } from 'react-router'
 import { Dashboard } from '../../../features/history/Dashboard'
 import { invoke } from '@tauri-apps/api/core'
 import { mirror, renderWithQuery, settingsAt, type Send } from '../../utils'
@@ -51,10 +50,9 @@ type Backend = {
   transcripts?: Transcript[]
   search?: Transcript[]
   stats?: UsageStats | null
-  pushToTalk?: string | null
 }
 
-function mockBackend({ transcripts = [], search = [], stats = null, pushToTalk = 'Ctrl+Space' }: Backend = {}) {
+function mockBackend({ transcripts = [], search = [], stats = null }: Backend = {}) {
   mockInvoke.mockImplementation((cmd) => {
     if (cmd === 'get_transcripts') return Promise.resolve(transcripts)
     if (cmd === 'get_model_catalog') return Promise.resolve([])
@@ -62,15 +60,14 @@ function mockBackend({ transcripts = [], search = [], stats = null, pushToTalk =
     if (cmd === 'get_usage_stats') return Promise.resolve(stats)
     if (cmd === 'get_daily_words') return Promise.resolve([])
     if (cmd === 'get_history_apps') return Promise.resolve(['Slack', 'Notes'])
-    if (cmd === 'get_jobs') return Promise.resolve([])
-    if (cmd === 'get_downloaded_models') return Promise.resolve([])
-    if (cmd === 'get_hotkeys') return Promise.resolve({ pushToTalk, dictation: null, dictationCommit: null })
     return Promise.resolve(undefined)
   })
 }
 
+const Path = () => <span data-testid="path">{useLocation().pathname}</span>
+
 const renderDashboard = () =>
-  renderWithQuery(<MemoryRouter><Dashboard /></MemoryRouter>)
+  renderWithQuery(<MemoryRouter><Dashboard /><Path /></MemoryRouter>)
 
 let send: Send
 let writes = 0
@@ -113,7 +110,6 @@ describe('Dashboard — empty state', () => {
   })
 
   it('shows hotkey warning when no hotkey set', async () => {
-    mockBackend({ pushToTalk: null })
     renderDashboard()
     expect(await screen.findByText(/until a hotkey is set/i)).toBeInTheDocument()
   })
@@ -138,7 +134,7 @@ describe('Dashboard — transcripts', () => {
   it('omits the app label when the target app is unknown', async () => {
     renderDashboard()
     await screen.findByText('Hello world')
-    // The second fixture has targetApp: null, pinned: false, audioPath: null, sourceName: null, model: null, so it is labelled as the clipboard.
+    // The second fixture has no target app, so it is labelled as the clipboard.
     expect(screen.getAllByText('VS Code')).toHaveLength(1)
     expect(screen.getAllByText('Clipboard')).toHaveLength(1)
   })
@@ -189,7 +185,7 @@ describe('Dashboard — stats', () => {
     expect(screen.getByText('Dictations').closest('div')).toHaveTextContent('5')
 
     fireEvent.click(screen.getByRole('button', { name: 'Whisper Tiny' }))
-    expect(useAppStore.getState().activeSettingsTab).toBe('voice')
+    expect(screen.getByTestId('path')).toHaveTextContent('/settings/models')
   })
 
   it('shows dash when stats are empty', async () => {

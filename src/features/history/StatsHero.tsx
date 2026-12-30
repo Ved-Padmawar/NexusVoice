@@ -1,5 +1,4 @@
 import { memo, useEffect, useState, type CSSProperties } from 'react'
-import { SETTINGS_TABS } from '../../app/routes'
 import { useOpenSettings } from '../../app/useOpenSettings'
 import { cn, fmtTime, plural } from '../../shared/utils'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
@@ -68,10 +67,7 @@ function ModelInUse() {
   return (
     <button
       type="button"
-      onClick={() => openSettings(SETTINGS_TABS.VOICE)}
-      data-tip="Change the model"
-      data-tip-pos="bottom"
-      data-tip-align="end"
+      onClick={() => openSettings('models')}
       className="flex cursor-pointer items-center gap-1.5 border-muted/60 font-semibold text-fg-2 transition-colors not-first:border-l not-first:pl-4 hover:text-fg max-lg:hidden"
     >
       {vendor && <VendorMark vendor={vendor} className="size-3.5 shrink-0" />}

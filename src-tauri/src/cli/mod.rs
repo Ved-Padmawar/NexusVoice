@@ -42,6 +42,8 @@ enum Request {
     Serve {
         model: Option<String>,
         background: bool,
+        /// Whether this command started the app, which then closes with it.
+        started: bool,
     },
     StopServing,
     Models,
@@ -94,7 +96,13 @@ fn parse_serve(mut options: &[&str]) -> Result<Request, String> {
     let (mut model, mut background) = (None, false);
     loop {
         options = match options {
-            [] => return Ok(Request::Serve { model, background }),
+            [] => {
+                return Ok(Request::Serve {
+                    model,
+                    background,
+                    started: false,
+                })
+            }
             [BACKGROUND_FLAG, rest @ ..] => {
                 background = true;
                 rest
@@ -119,7 +127,7 @@ pub fn run(identifier: &str) -> Option<i32> {
     let done = command
         .map_err(|message| format!("{message} See `nexusvoice help`."))
         .and_then(|command| match command {
-            Command::Ask(request) => ask(identifier, &request),
+            Command::Ask(request) => ask(identifier, request),
             Command::Help => {
                 println!("{HELP}");
                 Ok(())
@@ -180,7 +188,7 @@ fn keep_terminal() {
     }
 }
 
-fn ask(identifier: &str, request: &Request) -> Result<(), String> {
+fn ask(identifier: &str, mut request: Request) -> Result<(), String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -195,9 +203,14 @@ fn ask(identifier: &str, request: &Request) -> Result<(), String> {
                     println!("NexusVoice isn't running.");
                     return Ok(());
                 }
-                Err(_) => start_app(identifier).await?,
+                Err(_) => {
+                    if let Request::Serve { started, .. } = &mut request {
+                        *started = true;
+                    }
+                    start_app(identifier).await?
+                }
             };
-            relay(app, request)
+            relay(app, &request)
                 .await
                 .map_err(|e| format!("Lost the connection to NexusVoice: {e}"))?
         })
@@ -215,7 +228,7 @@ async fn start_app(identifier: &str) -> Result<pipe::Client, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    // Ctrl+C here must not reach the app.
+    // Ctrl+C must not kill the app: it closes by itself when `serve` ends.
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

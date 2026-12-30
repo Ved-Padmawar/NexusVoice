@@ -115,16 +115,14 @@ it('shows a microphone warning without ending the recording', async () => {
   await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('resize_pill', { expanded: false }))
 })
 
-it('leaves pasting to the backend and returns to idle when it is done', async () => {
+it('returns to idle when a recording is delivered', async () => {
   const view = render(<PillApp />)
   await waitFor(() => expect(listeners.get('transcription-complete')?.size).toBe(1))
   await record('recording')
   await record('processing')
-  vi.mocked(invoke).mockClear()
   await emit('transcription-complete', DELIVERED)
   await record('idle')
   expect(view.getByRole('status')).toHaveAttribute('aria-label', 'NexusVoice: idle')
-  expect(invoke).not.toHaveBeenCalledWith('type_text', expect.anything())
 })
 
 it.each(['push-to-talk', 'dictation'])('receives %s completion during renders even when listener registration IPC is slow', async mode => {

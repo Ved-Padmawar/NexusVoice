@@ -6,6 +6,7 @@ fn commands_are_told_from_the_apps_own_flags_and_from_typos() {
         Some(Ok(Command::Ask(Request::Serve {
             model: model.map(str::to_string),
             background,
+            started: false,
         })))
     };
     assert_eq!(parse(&["serve"]), serve(None, false));

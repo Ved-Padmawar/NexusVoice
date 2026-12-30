@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { CheckIcon, CaretDownIcon, MagnifyingGlassIcon } from '@phosphor-icons/react'
+import { CheckIcon, CaretDownIcon } from '@phosphor-icons/react'
 import { cn } from '../utils'
 import { Popover } from './Popover'
-import { TextInput } from './TextInput'
+import { SearchInput } from './SearchInput'
 
 export type SelectOption<T extends string> = {
   value: T
@@ -23,20 +23,19 @@ type Props<T extends string> = {
   /** Dimmed, before the picked label: "Sort:". */
   prefix?: string
   placeholder?: string
-  /** `md`: a full field. `sm`: nested inside a chip. */
-  size?: 'md' | 'sm'
   disabled?: boolean
-  /** A search field appears when the list is longer than this. */
-  searchAfter?: number
   searchPlaceholder?: string
   className?: string
 }
 
+/** A search field appears when the list is longer than this. */
+const SEARCH_AFTER = 12
+
 /** A listbox in a popover. Arrow keys move, Enter picks, typing searches when
  *  the list is long enough to need it. */
 export function Select<T extends string>({
-  value, options, onChange, 'aria-label': label, icon: ownIcon, prefix, placeholder = 'Select…', size = 'md', disabled,
-  searchAfter = 12, searchPlaceholder = 'Search', className,
+  value, options, onChange, 'aria-label': label, icon: ownIcon, prefix, placeholder = 'Select…', disabled,
+  searchPlaceholder = 'Search', className,
 }: Props<T>) {
   const listId = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -46,7 +45,7 @@ export function Select<T extends string>({
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
 
-  const searchable = options.length > searchAfter
+  const searchable = options.length > SEARCH_AFTER
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q ? options.filter((o) => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q)) : options
@@ -99,9 +98,8 @@ export function Select<T extends string>({
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); openList() } }}
         className={cn(
-          'relative flex w-full min-w-0 cursor-pointer items-center gap-2 text-left text-fg ring-1 ring-line ring-inset transition-shadow hover:ring-muted disabled:cursor-not-allowed disabled:opacity-50',
-          size === 'md' ? 'h-9 rounded-lg bg-field pr-3 pl-3 text-sm' : 'h-6 rounded-md bg-field pr-2 pl-2.5 text-xs font-medium',
-          icon && size === 'md' && 'pl-9',
+          'relative flex h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-field px-3 text-left text-sm text-fg ring-1 ring-line ring-inset transition-shadow hover:ring-muted disabled:cursor-not-allowed disabled:dimmed',
+          icon && 'pl-9',
           className,
         )}
       >
@@ -109,28 +107,25 @@ export function Select<T extends string>({
         {prefix && <span className="shrink-0 text-muted">{prefix}</span>}
         <span className={cn('min-w-0 flex-1 truncate', !current && 'text-muted')}>{current?.label ?? placeholder}</span>
         <CaretDownIcon
-          size={size === 'md' ? 12 : 11}
+          size={12}
           weight="bold"
           className={cn('shrink-0 text-fg-2 transition-transform duration-200 ease-out-quint', open && 'rotate-180')}
         />
       </button>
 
-      <Popover open={open} onOpenChange={setOpen} anchorRef={triggerRef} anchorMinWidth={size === 'md'} offset={4} className={cn(size === 'sm' ? 'min-w-32' : 'max-w-[min(280px,calc(100vw-16px))]')}>
+      <Popover open={open} onOpenChange={setOpen} anchorRef={triggerRef} anchorMinWidth offset={4} className="max-w-[min(280px,calc(100vw-16px))]">
         {searchable && (
-          <div className="border-b border-line-soft p-2">
-            <TextInput
+          <div className="min-w-56 border-b border-line-soft p-2">
+            <SearchInput
               ref={searchRef}
-              type="search"
               // Takes the menu's width rather than widening it.
               size={1}
               value={query}
-              onChange={(e) => { setQuery(e.target.value); setActive(0) }}
+              onChange={(text) => { setQuery(text); setActive(0) }}
               onKeyDown={onKeyDown}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
               aria-controls={listId}
-              icon={<MagnifyingGlassIcon size={14} weight="bold" />}
-              className="h-8"
             />
           </div>
         )}

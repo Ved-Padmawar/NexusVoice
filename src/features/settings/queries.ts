@@ -10,6 +10,7 @@ import {
 import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 import { useChoice } from '../../shared/useChoice'
+import { isLinux } from '../../shared/platform'
 import { queryKeys } from '../../shared/queryKeys'
 import type { PillSettings } from '../../shared/types'
 
@@ -21,6 +22,17 @@ export function useInputDevices() {
     refetchOnMount: 'always',
   })
 }
+
+/** What types transcripts on Linux. Looking spawns a process per tool, and the
+ *  tools change only when the user installs one, so it looks again only on request.
+ *  Looking can also open the desktop's permission prompt: without `look`, this
+ *  is only what was already found. */
+export const useInjectionStatus = ({ look }: { look: boolean }) => useQuery({
+  queryKey: queryKeys.injectionStatus,
+  queryFn: () => commands.getInjectionStatus(),
+  staleTime: Infinity,
+  enabled: isLinux && look,
+})
 
 /** A saved preference, and how to change it: a pick shows until it is saved. */
 export function useSetting<K extends keyof SettingsView>(

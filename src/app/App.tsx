@@ -7,7 +7,7 @@ import { useAppStore } from './store/useAppStore'
 import { listenForJobsFinishing } from '../features/history/jobs'
 import { listenForLanguageReset } from '../features/models/queries'
 import { listenForCudaNotices, useCuda } from '../features/models/cuda'
-import { ROUTES } from './routes'
+import { MAIN_PAGES, SETTINGS_PAGES } from './pages'
 import { useDelayedFlag } from '../shared/hooks'
 import { KeepLoaded } from './KeepLoaded'
 import { Layout } from './Layout'
@@ -54,8 +54,7 @@ function RouteFallback() {
   )
 }
 
-// Shown once, on first run. Eager, it put its whole tree on every startup.
-// Opens only after first-run setup, so it loads on demand like the picker.
+// Each opens once or rarely, so neither loads at startup.
 const CudaOfferModal = lazy(() => import('../features/models/CudaOfferModal').then(m => ({ default: m.CudaOfferModal })))
 const ModelPickerModal = lazy(() => import('../features/models/ModelPickerModal').then(m => ({ default: m.ModelPickerModal })))
 
@@ -78,7 +77,7 @@ function App() {
 
   useEffect(() => {
     if (starting) return
-    const preload = () => { preloadRoute(ROUTES.SETTINGS); preloadRoute(ROUTES.DICTIONARY) }
+    const preload = () => { preloadRoute(SETTINGS_PAGES.recording.path); preloadRoute(MAIN_PAGES.dictionary.path) }
     if ('requestIdleCallback' in window) {
       const id = window.requestIdleCallback(preload, { timeout: 1000 })
       return () => window.cancelIdleCallback(id)
@@ -125,14 +124,18 @@ function App() {
   }
 
   return (
-    <BrowserRouter>
+    // As a transition, a page change waits behind the pill previews' animation: seconds on a slow PC.
+    <BrowserRouter useTransitions={false}>
       <KeepLoaded />
       <AppRoutes initialRoute={initialRoute} />
-      {/* No fallback: nothing should flash on screen while the chunk loads. */}
+      {/* No fallback: nothing should flash on screen while the chunk loads.
+          The offer is optional, so if it breaks the app stays as it is. */}
       {cudaOfferOpen && (
-        <Suspense fallback={null}>
-          <CudaOfferModal />
-        </Suspense>
+        <ErrorBoundary fallback={() => null}>
+          <Suspense fallback={null}>
+            <CudaOfferModal />
+          </Suspense>
+        </ErrorBoundary>
       )}
       {!modelChosen && (
         <Suspense fallback={null}>
@@ -148,18 +151,18 @@ function AppRoutes({ initialRoute }: { initialRoute: string }) {
   const location = useLocation()
   return (
     <Routes location={location}>
-      <Route path={ROUTES.DASHBOARD} element={<Layout />}>
+      <Route path={MAIN_PAGES.dashboard.path} element={<Layout />}>
         <Route index element={
           <ErrorBoundary>
             <Dashboard />
           </ErrorBoundary>
         } />
-        <Route path={ROUTES.SETTINGS.slice(1)} element={
+        <Route path="settings/:page?" element={
           <ErrorBoundary>
             <Suspense fallback={<RouteFallback />}><Settings /></Suspense>
           </ErrorBoundary>
         } />
-        <Route path={ROUTES.DICTIONARY.slice(1)} element={
+        <Route path={MAIN_PAGES.dictionary.path} element={
           <ErrorBoundary>
             <Suspense fallback={<RouteFallback />}><Dictionary /></Suspense>
           </ErrorBoundary>

@@ -5,6 +5,7 @@ import {
   type JobFinish_Serialize as JobFinish,
   type Previous_Serialize as Previous,
 } from '../../shared/bindings'
+import { copyText } from '../../shared/clipboard'
 import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 
@@ -45,7 +46,7 @@ function announce({ outcome, kind, transcriptId, previous, entry, message }: Job
   if (kind === 'import') {
     toast.success('File transcribed', {
       description: entry.sourceName ?? undefined,
-      action: { label: 'Copy', onClick: () => void navigator.clipboard.writeText(entry.content) },
+      action: { label: 'Copy', onClick: () => void copyText(entry.content) },
     })
     return
   }

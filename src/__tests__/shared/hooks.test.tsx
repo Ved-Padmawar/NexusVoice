@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { listen } from '@tauri-apps/api/event'
+import { invoke } from '@tauri-apps/api/core'
 import { useDelayedFlag, useEventListener } from '../../shared/hooks'
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
 
-beforeEach(() => { vi.useFakeTimers() })
+beforeEach(() => { vi.useFakeTimers(); vi.mocked(invoke).mockResolvedValue(null) })
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 
 describe('useDelayedFlag', () => {
@@ -136,9 +137,10 @@ describe('useEventListener', () => {
     expect(unlisten).toHaveBeenCalledOnce()
   })
 
-  it('handles registration failure immediately while still mounted', async () => {
+  it('logs a registration that failed while still mounted', async () => {
     vi.mocked(listen).mockRejectedValue(new Error('window gone'))
     renderHook(() => useEventListener('transcriptionComplete', () => {}))
     await act(async () => { await vi.runAllTimersAsync() })
+    expect(invoke).toHaveBeenCalledWith('log_frontend', expect.objectContaining({ level: 'error', context: expect.stringContaining('window gone') }))
   })
 })

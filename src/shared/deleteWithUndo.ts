@@ -23,7 +23,7 @@ export function createPendingDeletes() {
   }
 }
 
-export type PendingDeletes = ReturnType<typeof createPendingDeletes>
+type PendingDeletes = ReturnType<typeof createPendingDeletes>
 
 type DeleteWithUndo = {
   message: string

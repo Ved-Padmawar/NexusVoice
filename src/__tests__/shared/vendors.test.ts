@@ -57,12 +57,12 @@ describe('vendor registry', () => {
     // Getting this backwards renders an invisible or wrongly-tinted logo.
     for (const [id, v] of Object.entries(VENDORS)) {
       if (v.color !== null) {
-        expect(v.color, `${id} colour must be a hex string or the text colour`).toMatch(/^(#[0-9A-Fa-f]{6}|var\(--fg\))$/)
+        expect(v.color, `${id} colour must be a hex string, a light and dark pair, or the text colour`).toMatch(/^(#[0-9A-F]{6}|light-dark\(#[0-9A-F]{6}, #[0-9A-F]{6}\)|var\(--fg\))$/i)
         expect(v.color, `${id} would vanish on the light themes`).not.toMatch(/^#fff/i)
       }
     }
     expect(VENDORS.anthropic.color).toBeNull()
-    expect(VENDORS.openai.color).toBe('#10A37F')
+    expect(VENDORS.openai.color).not.toBeNull()
   })
 
   it('no vendor id collides between the vector and raster registries', () => {

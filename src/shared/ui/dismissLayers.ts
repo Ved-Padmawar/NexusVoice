@@ -31,6 +31,9 @@ export function registerLayer(layer: Layer) {
   }
 }
 
+/** How many layers are open, to stack the newest on top. */
+export const layerCount = () => layers.length
+
 /** Whether `node` is inside a layer opened after `layer`: one opened from it,
  *  such as a select's list in a popover, though portaled outside it. */
 export function insideNewerLayer(layer: Layer, node: Node) {

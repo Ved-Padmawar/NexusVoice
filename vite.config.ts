@@ -4,7 +4,6 @@ import { resolve } from "path";
 import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
 import tailwindcss from "@tailwindcss/vite";
-import path from "path";
 import { readFileSync } from "fs";
 
 const pkg = JSON.parse(readFileSync("./package.json", "utf-8")) as { version: string };
@@ -20,11 +19,6 @@ export default defineConfig({
     withFilter(svgr(), { load: { id: /\.svg\?react$/ } }),
     tailwindcss({ optimize: false }),
   ],
-  resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "./src"),
-    },
-  },
   // Cargo locks its build output mid-compile, which the watcher reports as EBUSY.
   server: {
     watch: { ignored: ["**/src-tauri/**", "**/.cargo-target/**"] },

@@ -21,13 +21,13 @@ type Vendor = {
 }
 
 export const VENDORS = {
-  openai: { Mark: openai, color: '#10A37F' },
+  openai: { Mark: openai, color: 'light-dark(#0B7F62, #10A37F)' },
   anthropic: { Mark: anthropic, color: null },
   ollama: { Mark: ollama, color: 'var(--fg)' },
-  lmstudio: { Mark: lmstudio, color: '#4B27E5' },
+  lmstudio: { Mark: lmstudio, color: 'light-dark(#4B27E5, #8F78FF)' },
   openrouter: { Mark: openrouter, color: null },
-  nvidia: { Mark: nvidia, color: '#76B900' },
-  ibm: { Mark: ibm, color: '#0F62FE' },
+  nvidia: { Mark: nvidia, color: 'light-dark(#4F7D00, #76B900)' },
+  ibm: { Mark: ibm, color: 'light-dark(#0F62FE, #78A9FF)' },
   qwen: { Mark: qwen, color: null },
   cohere: { Mark: cohere, color: null },
 } as const satisfies Record<string, Vendor>

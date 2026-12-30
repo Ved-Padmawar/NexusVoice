@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import {
   SparkleIcon, SlidersHorizontalIcon, CheckIcon, CheckCircleIcon, SpinnerGapIcon, WarningCircleIcon,
-  PlugIcon, PlugsConnectedIcon, LinkIcon, CubeIcon, KeyIcon, LockSimpleIcon,
+  PlugIcon, PlugsConnectedIcon, LinkIcon, CubeIcon, KeyIcon,
 } from '@phosphor-icons/react'
 import { commands, type Committed } from '../../shared/bindings'
 import { extractErrorMessage } from '../../shared/errors'
@@ -46,8 +46,9 @@ const PRESETS: Preset[] = [
   { id: 'custom',     label: 'Custom',     hint: 'Any endpoint', baseUrl: '',                      needsKey: false, modelHint: 'your-model-name' },
 ]
 
-/** Host and path of a base URL, without the scheme. */
-const hostOf = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/+$/, '')
+/** Rust keeps a saved key only while the address reaches the same server. */
+const sameServer = (a: string, b: string) =>
+  URL.canParse(a) && URL.canParse(b) && new URL(a).origin === new URL(b).origin
 
 const saveEnabled = (enabled: boolean) => commands.setFormatEnabled(enabled)
 const saveFailed = (e: unknown) => toastError(e, 'Failed to save formatting settings')
@@ -87,34 +88,17 @@ export function FormattingToggle() {
     <SettingRow
       icon={<SparkleIcon size={16} weight="bold" />}
       title="Smart formatting"
-      tip="Each transcript goes to the endpoint below. If it fails or times out, the raw transcript is pasted. Pick a small instruct model, not a reasoning one."
-      description={<p className="text-xs text-pretty text-muted">Your LLM fixes punctuation and spoken lists.</p>}
-      below={
-        <div className="flex h-11 items-center gap-2.5 rounded-lg bg-[light-dark(var(--surface),var(--field))] pr-1.5 pl-2 ring-1 ring-line-soft ring-inset">
-          <span className="grid size-7 shrink-0 place-items-center rounded-md bg-panel ring-1 ring-line-soft ring-inset">
-            {configured
-              ? <VendorMark vendor={config.provider as VendorId} className="size-4" />
-              : <PlugIcon size={14} weight="bold" className="text-muted" />}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-xs text-muted">
-            {configured ? (
-              <>
-                <span className="font-semibold text-fg">{preset?.label ?? config.provider}</span>
-                {' · '}
-                <span className="font-mono text-fg-2">{active.model}</span>
-                {active.baseUrl && ` at ${hostOf(active.baseUrl)}`}
-              </>
-            ) : (
-              <span className="font-semibold text-fg">No endpoint configured</span>
-            )}
-          </span>
-          <Button variant="chip" size="sm" onClick={openModal} className="hover:text-accent-ink hover:ring-accent-line">
-            <SlidersHorizontalIcon size={12} weight="bold" />
-            Configure
-          </Button>
-        </div>
+      tip="Each transcript goes to the endpoint you configure. If it fails or times out, the raw transcript is pasted. Pick a small instruct model, not a reasoning one."
+      description={
+        <p className="truncate text-xs text-muted">
+          {configured ? `${preset?.label ?? config.provider} · ${active.model}` : 'Your LLM fixes punctuation and lists.'}
+        </p>
       }
     >
+      <Button variant="chip" size="sm" onClick={openModal}>
+        <SlidersHorizontalIcon size={12} weight="bold" />
+        Configure
+      </Button>
       <Switch checked={enabled} onChange={toggle} aria-label="Smart formatting" />
 
       <Modal open={modalOpen} aria-labelledby="format-title" className="w-135" onClose={() => setModalOpen(false)}>
@@ -130,12 +114,11 @@ type FormDraft = {
   model: string
   /** The saved key never comes back from the backend: typing replaces it. */
   apiKey: string
-  keySaved: boolean
   removeKey: boolean
 }
 
 const seedFor = (providerId: string, saved: ProfileView | undefined, baseUrl: string): FormDraft => ({
-  providerId, baseUrl, model: saved?.model ?? '', apiKey: '', keySaved: saved?.hasApiKey ?? false, removeKey: false,
+  providerId, baseUrl, model: saved?.model ?? '', apiKey: '', removeKey: false,
 })
 
 function ProviderForm({
@@ -151,7 +134,7 @@ function ProviderForm({
     const seed = activeProfile(initial)
     return seedFor(initial.provider || 'ollama', seed, seed.baseUrl)
   })
-  const { providerId, baseUrl, model, apiKey, keySaved, removeKey } = draft
+  const { providerId, baseUrl, model, apiKey, removeKey } = draft
   const [testing, setTesting] = useState(false)
   const [testResult, flashResult, clearResult] = useFlash<'idle' | 'ok' | 'fail'>('idle', 4000)
   const [saving, setSaving] = useState(false)
@@ -159,6 +142,10 @@ function ProviderForm({
   const preset = PRESETS.find((p) => p.id === providerId) ?? PRESETS[0]
   // Anthropic pins its own endpoint, so a base URL field would mislead.
   const showBaseUrl = providerId !== 'anthropic'
+  const saved = initial.profiles[providerId]
+  const hasKey = saved?.hasApiKey ?? false
+  const keyFits = !showBaseUrl || sameServer(saved?.baseUrl ?? '', baseUrl.trim())
+  const keySaved = hasKey && keyFits && !removeKey
 
   const edit = (patch: Partial<FormDraft>) => {
     setDraft((d) => ({ ...d, ...patch }))
@@ -230,7 +217,7 @@ function ProviderForm({
       <div className="flex items-center gap-3 px-6 pt-5 pb-4">
         <div className="flex-1">
           <h2 id="format-title" className="text-xl font-bold tracking-tight text-fg">Smart formatting</h2>
-          <p className="text-xs text-muted">Connect Anthropic or any OpenAI-compatible endpoint.</p>
+          <p className="text-xs text-muted">Connect Anthropic or any OpenAI-compatible endpoint. Stored on this device.</p>
         </div>
         <ModalClose onClick={onClose} />
       </div>
@@ -247,7 +234,7 @@ function ProviderForm({
                 aria-checked={on}
                 onClick={() => selectProvider(p.id)}
                 className={`flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
-                  on ? 'bg-accent-soft ring-2 ring-accent ring-inset' : 'bg-field ring-1 ring-transparent ring-inset hover:ring-line'
+                  on ? 'bg-accent-soft ring-2 ring-accent ring-inset' : 'bg-field ring-1 ring-line-soft ring-inset hover:ring-muted'
                 }`}
               >
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-panel ring-1 ring-line-soft ring-inset">
@@ -304,37 +291,27 @@ function ProviderForm({
             spellCheck={false}
             value={apiKey}
             onChange={(e) => edit({ apiKey: e.target.value })}
-            placeholder={keySaved && !removeKey
-              ? 'Saved in your system keychain - type to replace'
+            placeholder={keySaved ? 'Saved in your system keychain - type to replace'
+              : hasKey && !keyFits ? 'The saved key is for another server - type this one’s'
               : preset.needsKey ? 'sk-…' : 'Leave blank for local servers'}
             className="font-mono placeholder:font-sans"
           />
-          {keySaved && !removeKey && apiKey === '' && (
-            <button
-              type="button"
-              onClick={() => edit({ removeKey: true })}
-              className="cursor-pointer self-start text-xs text-muted hover:text-danger"
-            >
-              Remove saved key
-            </button>
+          {keySaved && apiKey === '' && (
+            <Button variant="danger" size="xs" className="self-start" onClick={() => edit({ removeKey: true })}>Remove saved key</Button>
           )}
         </Field>
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-line-soft px-6 py-3.5">
-        <span className="mr-auto flex items-center gap-1.5 text-xs text-muted">
-          <LockSimpleIcon size={12} weight="bold" />
-          Stored on this device
-        </span>
-        <Button variant="outline" onClick={handleTest} disabled={!canSubmit || testing}>
+      <div className="flex items-center gap-2 border-t border-line-soft px-6 py-3.5">
+        <Button variant="outline" className="mr-auto" onClick={handleTest} disabled={!canSubmit || testing}>
           {testing ? <SpinnerGapIcon size={13} weight="bold" className="animate-spin" />
             : testResult === 'ok' ? <CheckCircleIcon size={13} weight="fill" className="text-success" />
             : testResult === 'fail' ? <WarningCircleIcon size={13} weight="fill" className="text-danger" />
             : <PlugIcon size={13} weight="bold" />}
           Test connection
         </Button>
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" onClick={handleSave} disabled={!canSubmit || saving}>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button variant="tinted" onClick={handleSave} disabled={!canSubmit || saving}>
           {saving ? <SpinnerGapIcon size={13} weight="bold" className="animate-spin" /> : <CheckIcon size={13} weight="bold" />}
           {saving ? 'Saving…' : 'Save & enable'}
         </Button>

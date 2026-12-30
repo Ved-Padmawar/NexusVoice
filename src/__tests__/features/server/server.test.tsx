@@ -3,8 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
 import type { Link, SavedServer_Serialize } from '../../../shared/bindings'
 import { ServerModal } from '../../../features/server/ServerModal'
-import { ServerUnreachable, TranscribeOn } from '../../../features/server/TranscribeOn'
-import { mirror, settingsAt, type PatchAt } from '../../utils'
+import { ServerUnreachable } from '../../../features/server/TranscribeOn'
+import { ModelsPage } from '../../../features/settings/ModelsPage'
+import { mirror, renderWithQuery, settingsAt, type PatchAt } from '../../utils'
 
 const mockInvoke = vi.mocked(invoke)
 const address = 'http://gpu:7870'
@@ -38,10 +39,11 @@ describe('server settings', () => {
 
   it('does not show the last server’s connection as the newly chosen one’s', async () => {
     await mirror([settingsAt(0, { server: { using: 2, saved } }), linkAt(0, 1, { kind: 'offline', message: 'Gone.' })])
-    render(<TranscribeOn onSettings={() => {}} />)
+    mockInvoke.mockImplementation(cmd => Promise.resolve(cmd === 'get_model_catalog' ? [] : null))
+    renderWithQuery(<ModelsPage />)
 
-    expect(screen.getByRole('button', { name: 'Transcribe on' })).toHaveTextContent('Office PC')
-    expect(screen.getByRole('status')).toHaveTextContent('Connecting')
+    expect(await screen.findByRole('button', { name: 'Transcribe on' })).toHaveTextContent('Office PC')
+    expect(screen.getByRole('status')).toHaveTextContent('Connecting to Office PC')
   })
 
   it('says why a server is out of reach and goes back to this PC in one click', async () => {

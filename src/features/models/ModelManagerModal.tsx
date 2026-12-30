@@ -3,7 +3,7 @@ import { TrashIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { commands } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
-import { plural } from '../../shared/utils'
+import { cn, plural } from '../../shared/utils'
 import { formatModelSize } from './models'
 import { VENDORS, vendorForFamily, isRaster } from '../../shared/vendors'
 import { mirrored } from '../../shared/mirror'
@@ -75,7 +75,7 @@ export function ModelManagerModal({ open, onClose }: Props) {
               {i > 0 && <div aria-hidden="true" className="mx-3 h-px bg-line-soft" />}
               <div className="flex h-14 items-center gap-3 px-3">
                 <span
-                  className="grid size-8 shrink-0 place-items-center rounded-lg bg-field"
+                  className={cn('grid size-8 shrink-0 place-items-center rounded-lg', !color && 'bg-field ring-1 ring-line-soft ring-inset')}
                   style={color ? { background: `color-mix(in oklab, ${color} 14%, transparent)` } : undefined}
                 >
                   {vendor && <VendorMark vendor={vendor} className="size-4.5" />}

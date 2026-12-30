@@ -1,33 +1,45 @@
 import type { ReactNode } from 'react'
 import { InfoIcon, TrashIcon } from '@phosphor-icons/react'
+import { HoverCard } from '../../shared/ui/HoverCard'
 import { IconButton } from '../../shared/ui/IconButton'
 import { ProgressBar } from '../../shared/ui/ProgressBar'
+import { cn } from '../../shared/utils'
 
-/** An ⓘ beside a title: the longer explanation, on hover or focus. */
-function InfoTip({ text }: { text: string }) {
-  return (
-    <span tabIndex={0} aria-label={text} data-tip={text} className="inline-grid size-4 shrink-0 cursor-help place-items-center text-muted transition-colors hover:text-fg">
-      <InfoIcon size={14} weight="bold" />
-    </span>
-  )
-}
+const IconTile = ({ children }: { children: ReactNode }) => (
+  <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-accent-soft text-accent-ink">{children}</span>
+)
 
 /** One setting: icon tile, title over a description, its control on the right.
- *  `below` adds a full-width line under the row. */
-export function SettingRow({ icon, title, tip, description, below, children }: {
+ *  `tip` is the longer explanation, behind an ⓘ. `below` adds a full-width line under the row.
+ *  `name` is what the search finds it by, when its title changes. */
+export function SettingRow({ icon, title, name = title, tip, description, below, children }: {
   icon: ReactNode
   title: string
+  name?: string
   tip?: string
   description?: ReactNode
   below?: ReactNode
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
-    <div className="flex flex-1 flex-col justify-center gap-2.5 px-4 py-3">
+    <div data-setting={name} className="flex flex-1 flex-col justify-center gap-2.5 px-4 py-3">
       <div className="flex items-center gap-3">
-        <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-accent-soft text-accent-ink">{icon}</span>
+        <IconTile>{icon}</IconTile>
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 text-sm font-semibold text-fg">{title}{tip && <InfoTip text={tip} />}</p>
+          <p className="flex items-center gap-2 text-sm font-semibold text-fg">
+            {title}
+            {tip && (
+              <HoverCard
+                icon={<IconTile>{icon}</IconTile>}
+                title={title}
+                text={tip}
+                aria-label={tip}
+                className="inline-grid size-4 shrink-0 cursor-help place-items-center rounded-full text-muted transition-colors hover:text-fg"
+              >
+                <InfoIcon size={14} weight="bold" />
+              </HoverCard>
+            )}
+          </p>
           {description}
         </div>
         {children}
@@ -69,20 +81,29 @@ export function DeleteFiles({ label, tip = label, disabled, hidden, onClick }: {
   )
 }
 
-/** A titled block of a settings tab. */
-export function SettingsGroup({ title, children, className = '' }: { title: string; children: ReactNode; className?: string }) {
+export function Section({ title, note, action, className, children }: {
+  title: string
+  note?: string
+  action?: ReactNode
+  className?: string
+  children: ReactNode
+}) {
   return (
-    <section className={`flex min-w-0 flex-col ${className}`}>
-      <h2 className="mb-2 text-sm font-semibold text-fg-2">{title}</h2>
+    <section data-setting={title} className={cn('flex min-w-0 flex-col', className)}>
+      <div className="mb-2.5 flex min-h-5 items-center gap-2.5">
+        <h2 className="shrink-0 text-base leading-5 font-semibold text-fg">{title}</h2>
+        {note && <p className="truncate text-sm text-muted">{note}</p>}
+        {action && <span className="ml-auto shrink-0">{action}</span>}
+      </div>
       {children}
     </section>
   )
 }
 
 /** Cards of rows share one look: a hairline between rows. */
-export function SettingsCard({ children, className = '' }: { children: ReactNode; className?: string }) {
+export function SettingsCard({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`flex flex-col divide-y divide-line-soft rounded-2xl bg-panel ring-1 ring-line-soft ring-inset ${className}`}>
+    <div className={cn('flex flex-col divide-y divide-line-soft rounded-2xl bg-panel ring-1 ring-line-soft ring-inset', className)}>
       {children}
     </div>
   )

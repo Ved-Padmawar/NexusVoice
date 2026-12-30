@@ -1,4 +1,4 @@
-// Generated from the Rust types — never redeclare by hand. Regenerate: `cargo run`.
+// Generated from the Rust types — never redeclare by hand. Regenerate: `cargo nextest run`.
 export type {
   TranscriptResponse_Serialize as Transcript,
   DictionaryResponse as DictionaryEntry,

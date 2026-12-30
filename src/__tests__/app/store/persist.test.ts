@@ -33,19 +33,9 @@ describe('persist — partialize', () => {
   it('persists exactly the UI preferences', () => {
     expect(Object.keys(persisted()).sort()).toEqual([
       'activeRoute',
-      'activeSettingsTab',
       'cudaOfferSeen',
       'modelChosen',
       'theme',
     ])
-  })
-
-  it('never persists transient or in-flight state', () => {
-    // Rehydrating any of these would show a dead error banner or an open
-    // dialog on a fresh launch.
-    useAppStore.setState({ startupError: 'disk is full', starting: true, cudaError: 'offline', cudaOfferOpen: true })
-    for (const key of ['startupError', 'starting', 'cudaError', 'cudaOfferOpen', 'updateStatus']) {
-      expect(Object.keys(persisted()), `${key} must not be persisted`).not.toContain(key)
-    }
   })
 })

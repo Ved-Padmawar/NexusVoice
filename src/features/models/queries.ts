@@ -131,17 +131,11 @@ export async function switchModel(id: ModelId) {
   await mirrored(rev)
 }
 
-/** Resolves false when the backend refused to start the download, else once
- * the screen shows it queued. With `activate`, Rust makes the model the
- * active one once it is on disk. */
-export async function startDownload(id: ModelId, { activate = false } = {}): Promise<boolean> {
-  try {
-    const { rev } = await commands.startModelDownload(id, activate)
-    await mirrored(rev)
-    return true
-  } catch {
-    return false
-  }
+/** Settles once the screen shows the download queued. With `activate`, Rust
+ * makes the model the active one once it is on disk. */
+export async function startDownload(id: ModelId, { activate = false } = {}) {
+  const { rev } = await commands.startModelDownload(id, activate)
+  await mirrored(rev)
 }
 
 export async function cancelDownload(id: ModelId) {

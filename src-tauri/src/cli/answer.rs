@@ -16,6 +16,7 @@ use crate::mirror;
 use crate::models::catalog::{self, ModelEntry};
 use crate::models::library::{Download, DownloadStatus, LibraryState, ModelLibrary};
 use crate::server::{Link, Server};
+use crate::session::Recorder;
 use crate::settings::Settings;
 
 use super::{line_of, pipe, Reply, Request};
@@ -71,9 +72,18 @@ async fn answer<S: AsyncRead + AsyncWrite>(app: AppHandle, stream: S) {
     let Ok(Some(line)) = terminal.input.next_line().await else {
         return;
     };
+    let mut closes = false;
     let done = match serde_json::from_str(&line) {
         Ok(request) => {
             log::info!("asked from a terminal: {request:?}");
+            closes = matches!(
+                request,
+                Request::Serve {
+                    started: true,
+                    background: false,
+                    ..
+                }
+            );
             perform(&app, request, &mut terminal).await
         }
         Err(e) => {
@@ -84,6 +94,21 @@ async fn answer<S: AsyncRead + AsyncWrite>(app: AppHandle, stream: S) {
     if let Err(message) = done {
         terminal.send(Reply::Failed(message)).await;
     }
+    if closes {
+        close_unless_used(&app);
+    }
+}
+
+/// Close the app `serve` started, unless its window is open or a dictation is
+/// going on.
+fn close_unless_used(app: &AppHandle) {
+    let window_open = app
+        .get_webview_window("main")
+        .is_some_and(|window| window.is_visible().unwrap_or(true));
+    if !window_open && app.state::<Recorder>().hold_for_restart() {
+        log::info!("closing with the terminal that started the app");
+        app.exit(0);
+    }
 }
 
 /// Errors are fit to show.
@@ -93,7 +118,9 @@ async fn perform<S: AsyncRead + AsyncWrite>(
     terminal: &mut Terminal<S>,
 ) -> Result<(), String> {
     match request {
-        Request::Serve { model, background } => serve(app, model, background, terminal).await,
+        Request::Serve {
+            model, background, ..
+        } => serve(app, model, background, terminal).await,
         Request::StopServing => {
             if !app.state::<Settings>().shares() {
                 terminal.print("This PC isn't shared.").await;
@@ -152,21 +179,26 @@ async fn serve<S: AsyncRead + AsyncWrite>(
             return Ok(());
         }
         terminal.print("Press Ctrl+C to stop.").await;
+        let mut in_use = model_in_use(app);
         let mut changes = mirror::revisions();
         loop {
             tokio::select! {
                 event = activity.recv() => match event {
-                    Ok(event) => {
-                        let time = chrono::Local::now().format("%H:%M:%S");
-                        terminal.print(format!("{time}  {event}")).await;
-                    }
+                    Ok(event) => terminal.print(timed(&event)).await,
                     Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => return Ok(()),
                 },
-                _ = changes.changed() => if !app.state::<Settings>().shares() {
-                    terminal.print("This PC is no longer shared.").await;
-                    return Ok(());
-                },
+                _ = changes.changed() => {
+                    if !app.state::<Settings>().shares() {
+                        terminal.print("This PC is no longer shared.").await;
+                        return Ok(());
+                    }
+                    let now = model_in_use(app);
+                    if let Some(name) = now.filter(|_| now != in_use) {
+                        terminal.print(timed(&format!("{name} is now in use"))).await;
+                    }
+                    in_use = now;
+                }
                 _ = terminal.input.next_line() => return Ok(()),
             }
         }
@@ -176,6 +208,16 @@ async fn serve<S: AsyncRead + AsyncWrite>(
         set_sharing(app, false).await?;
     }
     shared
+}
+
+fn timed(event: &str) -> String {
+    format!("{}  {event}", chrono::Local::now().format("%H:%M:%S"))
+}
+
+fn model_in_use(app: &AppHandle) -> Option<&'static str> {
+    app.state::<ModelLibrary>()
+        .usable(&app.state::<Settings>())
+        .map(|entry| entry.display_name.as_str())
 }
 
 /// Start sharing, and return the address and API key.

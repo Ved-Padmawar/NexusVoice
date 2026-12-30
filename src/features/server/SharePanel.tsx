@@ -34,7 +34,7 @@ export function SharePanel({ onClose }: { onClose: () => void }) {
   return (
     <>
       <div className="flex flex-1 flex-col gap-4 px-6 pb-5">
-        <p className="text-sm text-pretty text-fg-2">Let your other devices on this network transcribe here, with this PC’s model and graphics card.</p>
+        <p className="text-sm text-pretty text-fg-2">Let your other devices on this network transcribe here, with this PC’s model and graphics card. Audio and text cross the network unencrypted, so share only on one you trust.</p>
         <div className="divide-y divide-line-soft">
           <Line
             icon={<BroadcastIcon size={18} weight="bold" />}
@@ -88,7 +88,7 @@ function KeyLine({ apiKey }: { apiKey: string | null }) {
         <span className="flex">
           <IconButton aria-label="Make a new key" onClick={() => setRenewing(true)}><ArrowsClockwiseIcon size={15} weight="bold" /></IconButton>
           <IconButton aria-label={shown ? 'Hide API key' : 'Show API key'} onClick={() => setShown(s => !s)}><Eye size={15} /></IconButton>
-          <CopyButton text={apiKey ?? ''} label="Copy API key" />
+          <CopyButton text={apiKey ?? ''} label="Copy API key" secret />
         </span>
       )}
     </Line>
@@ -100,7 +100,7 @@ type LineProps = { icon: ReactNode; title: string; note: string; noteClass?: str
 /** One line: what it is, then its control. Dimmed while it does nothing. */
 function Line({ icon, title, note, noteClass, off, children }: LineProps) {
   return (
-    <div inert={off} className={cn('flex h-14 items-center gap-3 transition-opacity', off && 'opacity-45')}>
+    <div inert={off} className={cn('flex h-14 items-center gap-3 transition-opacity', off && 'dimmed')}>
       <span className="grid w-4.5 shrink-0 place-items-center text-muted">{icon}</span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-fg">{title}</p>

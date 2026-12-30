@@ -43,9 +43,7 @@
   position: relative;
   overflow: hidden;
 
-  background: #0f0f18;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+  border: 1px solid;
   transition:
     width 280ms cubic-bezier(0.22, 1, 0.36, 1),
     height 280ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -126,9 +124,6 @@
   .pill__transcript { opacity: 0; }
 }
 
-.pill__committed { color: rgba(255,255,255,0.95); }
-.pill__tentative { color: rgba(255,255,255,0.45); }
-
 .pill__caret {
   animation: pill-caret 1050ms linear infinite;
   display: inline-block;
@@ -137,7 +132,6 @@
   vertical-align: -0.16em;
   margin-left: 3px;
   border-radius: 999px;
-  background: #78a2f4;
 }
 
 /* `display:contents` leaves the strip's children as direct children of
@@ -188,51 +182,14 @@
   font-weight: 500;
   white-space: nowrap;
   letter-spacing: 0.01em;
-  color: rgba(255,255,255,0.38);
 }
 
 .pill--expanded .pill__hint { display: block; }
 
 /* ===== Recording ===== */
-.pill--recording {
-  border-color: rgba(255, 255, 255, 0.16);
-}
-
-.pill--dictation,
-.pill--dictation-paused {
-  border-color: rgba(255, 255, 255, 0.18);
-}
-
 .pill--dictation:not(.pill--expanded),
 .pill--dictation-paused:not(.pill--expanded) {
   padding: 0 5px;
-}
-
-.pill--dictation-paused {
-  border-color: rgba(120, 162, 244, 0.35);
-  background: #10121c;
-}
-
-/* ===== Processing / Downloading — morph to a circle =====
-   The ring is an inset shadow, not the border: at a fractional display scale
-   the browser snaps a border to whole device pixels but not the circle's
-   curve, so a border looks cut off there. */
-.pill--processing {
-  border-color: transparent;
-  box-shadow: inset 0 0 0 1px rgba(120, 162, 244, 0.6);
-  background: #0c0c16;
-}
-
-.pill--downloading {
-  border-color: transparent;
-  box-shadow: inset 0 0 0 1px var(--p-warn-ring, rgba(245, 158, 11, 0.7));
-  background: #0f0e0c;
-}
-
-/* ===== Error ===== */
-.pill--error {
-  border-color: rgba(239, 68, 68, 0.55);
-  background: #130e0e;
 }
 
 /* ===== Icon ===== */
@@ -241,7 +198,6 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: #78a2f4;
   position: relative;
   z-index: 1;
 }
@@ -250,7 +206,6 @@
 .pill__brand {
   font-size: 11px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.80);
   letter-spacing: 0.01em;
   white-space: nowrap;
   flex-shrink: 0;
@@ -285,14 +240,10 @@
   justify-content: center;
 }
 
-
-/* Not 100%: easing from a percentage tracks the growing shell and overshoots. */
 .pill__bar {
   flex: 1;
   max-width: 4px;
   border-radius: 999px;
-  background: #78a2f4;
-  transition: height 0.08s ease;
   will-change: height;
   min-height: 3px;
 }
@@ -338,31 +289,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.82);
-  background: rgba(255, 255, 255, 0.07);
   cursor: pointer;
   flex-shrink: 0;
   padding: 0;
   transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
 
-.pill__control:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
-}
-
 .pill__control:active {
   transform: scale(0.94);
-}
-
-.pill__control--commit {
-  color: #7dd3a7;
-  background: rgba(34, 197, 94, 0.14);
-}
-
-.pill__control--commit:hover {
-  background: rgba(34, 197, 94, 0.22);
-  color: #b7f7cc;
 }
 
 /* ===== Download percentage ===== */
@@ -386,7 +320,6 @@
 .pill__error-label {
   font-size: 10px;
   font-weight: 600;
-  color: #f87171;
   letter-spacing: 0.02em;
   white-space: nowrap;
   position: relative;
@@ -423,7 +356,7 @@
 }
 
 /* ================================================================
-   PILL THEMES — override defaults when data-pill-theme is set
+   PILL THEMES — every colour comes from the theme
    ================================================================ */
 
 /* Per-theme --p-* values, shared rules below. Mirror src/pill/pillThemes.ts. */
@@ -488,8 +421,11 @@
 .pill[data-pill-theme].pill--recording,
 .pill[data-pill-theme].pill--dictation,
 .pill[data-pill-theme].pill--dictation-paused { border-color: var(--p-border-live); }
+/* A circle's ring is an inset shadow, not the border: at a fractional display
+   scale the browser snaps a border to whole device pixels but not the
+   circle's curve, so a border looks cut off there. */
 .pill[data-pill-theme].pill--processing { border-color: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p-accent) 50%, transparent); }
-.pill[data-pill-theme].pill--downloading { border-color: transparent; box-shadow: inset 0 0 0 1px rgba(245,158,11,0.5); }
+.pill[data-pill-theme].pill--downloading { border-color: transparent; box-shadow: inset 0 0 0 1px var(--p-warn-ring, rgba(245,158,11,0.5)); }
 .pill[data-pill-theme].pill--error { border-color: var(--p-err-line); }
 .pill[data-pill-theme] .pill__icon { color: var(--p-accent); }
 .pill[data-pill-theme].pill--error .pill__icon { color: var(--p-err); }
@@ -499,6 +435,7 @@
 .pill[data-pill-theme] .pill__control { color: var(--p-fg); background: var(--p-ctrl); }
 .pill[data-pill-theme] .pill__control:hover { background: color-mix(in srgb, var(--p-ctrl), var(--p-fg) 12%); }
 .pill[data-pill-theme] .pill__control--commit { color: var(--p-commit); background: rgba(34,197,94,0.16); }
+.pill[data-pill-theme] .pill__control--commit:hover { background: rgba(34,197,94,0.28); }
 .pill[data-pill-theme] .pill__committed { color: var(--p-fg); }
 .pill[data-pill-theme] .pill__tentative,
 .pill[data-pill-theme] .pill__hint { color: var(--p-dim); }
@@ -665,7 +602,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pill-host, .pill, .pill__bar, .pill__control, .pill__waveform--dictation,
+  .pill-host, .pill, .pill__control, .pill__waveform--dictation,
   .pill__tide, .pill__transcript, .pill__strip {
     transition: none;
   }

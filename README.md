@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.26.2-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.27.0-violet?style=flat-square)
 
 </div>
 
@@ -39,20 +39,20 @@ NexusVoice is a push-to-talk voice transcription tool that lives in your system 
 - **Push-to-talk** — hold any custom hotkey to record, release to transcribe and paste
 - **Live streaming transcription** — your speech is transcribed as you talk, so there's barely anything left to process when you release the hotkey
 - **Dictation Mode** — a hands-free alternative: press a hotkey to start, then pause/resume and save from the pill or by hotkey — ideal for longer, uninterrupted dictation
-- **Microphone selection** — pick which input device records your voice (Settings → General); defaults to the system default and falls back to it automatically if your chosen mic is unplugged. An optional **Keep ready** switch holds the mic open between recordings instead of releasing it after 60 seconds idle
+- **Microphone selection** — pick which input device records your voice (Settings → Recording); defaults to the system default and falls back to it automatically if your chosen mic is unplugged. An optional **Keep ready** switch holds the mic open between recordings instead of releasing it after 60 seconds idle
 - **100% local** — transcription runs entirely on your machine, nothing is sent to the cloud
 - **Your own server (optional)** — transcribe on another computer of yours, such as one with a better GPU, by [connecting to NexusVoice there](#use-another-pc-as-a-server-optional). Off by default
 - **GPU-accelerated** — Vulkan on NVIDIA, AMD and Intel GPUs, with optional CUDA on NVIDIA; falls back to CPU
-- **Live transcript in the pill (optional)** — the pill expands into a card and fills in as you speak, on any model. Off by default (Settings → Appearance → Pill)
-- **Start sound (optional)** — a short chime once the microphone is listening. Off by default (Settings → General)
+- **Live transcript in the pill (optional)** — the pill expands into a card and fills in as you speak, on any model. Off by default (Settings → Pill)
+- **Start sound (optional)** — a short chime once the microphone is listening. Off by default (Settings → Recording)
 - **Smart model selection** — picks the best model for your hardware automatically
 - **First-run model picker** — choose your model on first launch with a hardware-aware recommendation, then download on demand
 - **Personal dictionary** — map spoken words to their correct form (e.g. "gonna" → "going to"), including names speech-to-text splits into several words ("next js" → "Next.js")
 - **Filler words removed** — "uh", "umm" and "hmm" are dropped from every transcript, plus "um", "er" and "ah" in English, with or without smart formatting
-- **Speech cleanup (optional)** — a small model on your PC (27 MB, downloaded when you turn it on) also takes out repeated words, false starts and corrections like "at two, no, three". English only, off by default (Settings → General)
-- **Paste shortcut that fits the app (Windows)** — pastes with Ctrl+Shift+V in terminals and Ctrl+V everywhere else; or choose Ctrl+V, Ctrl+Shift+V, Shift+Insert or copy only (Settings → General)
+- **Speech cleanup (optional)** — a small model on your PC (27 MB, downloaded when you turn it on) also takes out repeated words, false starts and corrections like "at two, no, three". English only, off by default (Settings → Recording)
+- **Paste shortcut that fits the app (Windows)** — pastes with Ctrl+Shift+V in terminals and Ctrl+V everywhere else; or choose Ctrl+V, Ctrl+Shift+V, Shift+Insert or copy only (Settings → Recording)
 - **Your clipboard kept (Windows)** — whatever you had copied is put back after the paste, and the transcript stays out of clipboard history
-- **Unload when idle (optional)** — free the model's memory after 2, 5, 10, 15 or 60 minutes without dictation (Settings → General); the next dictation reloads it
+- **Unload when idle (optional)** — free the model's memory after 2, 5, 10, 15 or 60 minutes without dictation (Settings → Recording); the next dictation reloads it
 - **Smart formatting (optional)** — clean up punctuation and turn spoken lists into real lists using any OpenAI-compatible LLM. Off by default; works fully local with Ollama or LM Studio, or with a cloud provider (OpenAI, OpenRouter, Anthropic) if you prefer
 - **8 themes** — Steel, Midnight, Mocha, Crimson (dark) + Canvas, Dawn, Breeze, Blossom (light)
 - **Compact pill overlay** — draggable recording indicator that stays on top while you work
@@ -110,7 +110,7 @@ Moonshine, Granite and Cohere families. A few of the picks:
 | Moonshine Streaming Small   | 199&nbsp;MB | Live, low memory use            |
 | Whisper Tiny                | 44&nbsp;MB  | Fastest, lowest accuracy        |
 
-Models marked **live** are fed audio incrementally and own their decode session; the rest re-read a growing window instead. Both transcribe while you speak, so either can drive the live transcript card. All run locally, and all are quantized for smaller downloads and faster inference at near-identical accuracy. On first launch a model picker lets you choose — the app recommends the best one for your hardware. You can change it anytime in Settings → Voice, where you can also delete downloaded models. Models download from HuggingFace and are cached locally.
+Models marked **live** are fed audio incrementally and own their decode session; the rest re-read a growing window instead. Both transcribe while you speak, so either can drive the live transcript card. All run locally, and all are quantized for smaller downloads and faster inference at near-identical accuracy. On first launch a model picker lets you choose — the app recommends the best one for your hardware. You can change it anytime in Settings → Models, where you can also delete downloaded models. Models download from HuggingFace and are cached locally.
 
 ---
 
@@ -120,7 +120,7 @@ Models marked **live** are fed audio incrementally and own their decode session;
 
 | Command | What it does |
 |---|---|
-| `nexusvoice serve` | Share this PC with your other devices until Ctrl+C, and show what they do |
+| `nexusvoice serve` | Share this PC with your other devices until Ctrl+C, and show what they do. An app it started closes with it, unless you opened its window |
 | `nexusvoice serve --background` | Share it and keep on from the tray, for a startup script |
 | `nexusvoice serve --model <name>` | Share it with that model, downloaded first if needed |
 | `nexusvoice serve stop` | Stop sharing |
@@ -136,8 +136,8 @@ On Windows, open a new terminal after installing. The AppImage takes the same co
 
 NexusVoice on one computer can transcribe for your others, such as a laptop using the GPU in your desktop. Your history, dictionary, hotkeys and formatting stay on the device you dictate on; only the audio is sent, and the text comes back.
 
-1. On the computer that will transcribe, open **Settings → Voice**, choose **Server settings…** from the **Models on** list, and turn on **Share this PC**. If Windows Firewall asks, allow it on private networks. It listens on port `7870`.
-2. On the device you dictate on, open the same **Server settings…**, and under **Use a server** enter the address and API key the other computer shows. You can save several servers and switch between them, or back to this PC, from the **Models on** list.
+1. On the computer that will transcribe, open **Settings → Models**, choose **Server settings** from the **Runs on** list, and turn on **Share this PC**. If Windows Firewall asks, allow it on private networks. It listens on port `7870`.
+2. On the device you dictate on, open the same **Server settings**, and under **Use a server** enter the address and API key the other computer shows. You can save several servers and switch between them, or back to this PC, from the **Runs on** list.
 
 You then pick, download and delete that computer's models from either one. NexusVoice has to stay open there; the tray is enough. From a terminal, `nexusvoice serve` does the same (see [Command line](#command-line)). When both dictate at once, the person at that computer goes first.
 
@@ -153,7 +153,7 @@ The connection isn't encrypted by itself, so never expose the port directly to t
 
 ## Smart Formatting (optional)
 
-By default NexusVoice pastes the raw transcription. Enable **Smart Formatting** (Settings → General) to have an LLM clean up punctuation and infer structure — e.g. turning a spoken "first… second… third…" into a real numbered list — before pasting.
+By default NexusVoice pastes the raw transcription. Enable **Smart Formatting** (Settings → Recording) to have an LLM clean up punctuation and infer structure — e.g. turning a spoken "first… second… third…" into a real numbered list — before pasting.
 
 It connects to Anthropic's Messages API or any **OpenAI-compatible** chat endpoint. Presets prefill the base URL; you supply the model name and (where needed) an API key:
 
@@ -231,8 +231,8 @@ needed on X11 beyond installing `xdotool`.
 **1. Install a text-injection tool** — unless your desktop provides one.
 NexusVoice first asks the desktop portal for permission to type, which needs
 nothing installed and works on current GNOME and KDE. Where the portal is
-unavailable, it falls back to a helper tool. Settings › General › Text injection
-shows what was found and what will be used.
+unavailable, it falls back to a helper tool. Settings › Recording
+shows which one is in use, or how to install one.
 
 | Desktop | Install |
 |---------|---------|
@@ -289,7 +289,7 @@ bun run tauri dev
 ## Usage
 
 1. Launch NexusVoice — it appears in the system tray
-2. Go to **Settings → General** and set your recording hotkey (and, optionally, a separate Dictation hotkey)
+2. Go to **Settings → Recording** and set your recording hotkey (and, optionally, a separate Dictation hotkey)
 3. Choose your model in the first-run picker — the recommended one is pre-selected for your hardware
 4. Click into any text field in any app
 5. **Push-to-talk:** hold your hotkey → speak → release
@@ -302,7 +302,7 @@ bun run tauri dev
 
 All **audio processing and transcription happen locally** on your device — audio is never transmitted anywhere unless you connect to a server of your own. Saved dictation audio stays on your disk, and you can delete it or switch it off in Settings. The only network request in the default setup is the one-time model download from HuggingFace.
 
-**Using another PC as a server** is **off by default**. When you connect to one in Settings → Voice, your audio is sent there, and only there, to be transcribed. A computer that acts as the server accepts only devices with its API key, unless you turn that off.
+**Using another PC as a server** is **off by default**. When you connect to one in Settings → Models, your audio is sent there, and only there, to be transcribed. A computer that acts as the server accepts only devices with its API key, unless you turn that off.
 
 **Smart Formatting** is also **off by default**. When enabled, your transcript text (never the audio) is sent to whichever LLM endpoint you configure. Point it at a local server (Ollama or LM Studio) to keep everything on-device, or at a cloud provider (OpenAI, OpenRouter) if you choose — in which case the transcript text is sent to that provider. The choice, and whether to enable it at all, is entirely yours.
 

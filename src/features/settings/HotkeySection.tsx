@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { toast } from 'sonner'
-import { CheckIcon, CircleNotchIcon, KeyboardIcon, MicrophoneIcon, FloppyDiskIcon, XIcon, PencilSimpleIcon, RecordIcon, type Icon } from '@phosphor-icons/react'
+import { CheckIcon, CircleNotchIcon, KeyboardIcon, MicrophoneIcon, FloppyDiskIcon, XIcon, RecordIcon, type Icon } from '@phosphor-icons/react'
 import { commands } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
 import type { HotkeyKind } from '../../shared/types'
@@ -164,85 +164,69 @@ function HotkeyCard({ config, currentHotkey, inactive }: {
   const hotkeyName = `${config.title.toLowerCase()} hotkey`
 
   return (
-    <div ref={hotkeyRef} className="flex items-center gap-3 px-4 py-2.5">
+    <div
+      ref={hotkeyRef}
+      data-setting={config.title}
+      className="flex flex-1 items-center gap-3 px-4 py-2.5"
+    >
       <span className={`grid size-8 shrink-0 place-items-center rounded-[10px] ${currentHotkey ? 'bg-accent-soft text-accent-ink' : 'bg-field text-muted ring-1 ring-line-soft ring-inset'}`}>
         <Icon size={16} weight="bold" />
       </span>
 
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-fg">{config.title}</span>
-        {inactive ? (
-          <span className="block truncate text-xs text-danger">Not active: another app is using this shortcut</span>
-        ) : (
-          <span className="block truncate text-xs text-muted">{config.description}</span>
-        )}
+        <span className={`block truncate text-xs ${inactive ? 'text-danger' : 'text-muted'}`}>
+          {inactive ? 'Another app is using these keys' : config.description}
+        </span>
       </span>
 
-      <button
-        type="button"
-        onClick={startListening}
-        aria-label={`Click to record ${hotkeyName}`}
-        className={`flex h-9 min-w-40 cursor-pointer items-center justify-center gap-1 rounded-lg px-3 ring-1 ring-inset transition ${editing ? 'bg-accent-soft ring-accent' : 'bg-field ring-line-soft hover:ring-line'}`}
-      >
-        {pressedKeys.length > 0 ? (
-          <HotkeyKeys keys={pressedKeys} />
-        ) : isListening ? (
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-accent-ink">
-            <RecordIcon size={14} weight="fill" />Press the keys
-          </span>
-        ) : currentHotkey ? (
-          <HotkeyKeys keys={currentHotkey.split('+')} />
-        ) : (
-          <span className="text-xs text-muted">Click to set</span>
-        )}
-      </button>
+      {/* The buttons sit inside the field, so an edit swaps them without a shift. */}
+      <span className="relative block w-46 shrink-0">
+        <button
+          type="button"
+          onClick={startListening}
+          aria-label={`${currentHotkey ? 'Change' : 'Set'} ${hotkeyName}`}
+          className={`flex h-10 w-full cursor-pointer items-center gap-1 rounded-lg px-2.5 ring-1 ring-inset transition ${editing ? 'bg-accent-soft ring-accent' : 'bg-field ring-line-soft hover:ring-muted'}`}
+        >
+          {pressedKeys.length > 0 ? (
+            <HotkeyKeys keys={pressedKeys} />
+          ) : isListening ? (
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-accent-ink">
+              <RecordIcon size={14} weight="fill" />Press the keys
+            </span>
+          ) : currentHotkey ? (
+            <HotkeyKeys keys={currentHotkey.split('+')} />
+          ) : (
+            <span className="text-xs text-muted">Click to set</span>
+          )}
+        </button>
 
-      {/* All the same size, so editing swaps them without a shift. */}
-      <span className="flex shrink-0 gap-1">
-        {editing ? (
-          <>
-            <IconButton
-              tone="tinted"
-              size="lg"
-              aria-label={`Save ${hotkeyName}`}
-              data-tip="Save"
-              disabled={saving || pressedKeys.length === 0}
-              onClick={handleSaveHotkey}
-            >
-              {saving ? <CircleNotchIcon size={14} weight="bold" className="animate-spin" /> : <CheckIcon size={14} weight="bold" />}
+        <span className="absolute inset-y-0 right-2.5 flex items-center gap-1.5">
+          {editing ? (
+            <>
+              <IconButton
+                tone="success"
+                size="xs"
+                aria-label={`Save ${hotkeyName}`}
+                disabled={saving || pressedKeys.length === 0}
+                onClick={handleSaveHotkey}
+              >
+                {saving ? <CircleNotchIcon size={12} weight="bold" className="animate-spin" /> : <CheckIcon size={12} weight="bold" />}
+              </IconButton>
+              <IconButton tone="danger" size="xs" aria-label="Cancel" disabled={saving} onClick={cancelListening}>
+                <XIcon size={12} weight="bold" />
+              </IconButton>
+            </>
+          ) : currentHotkey ? (
+            <IconButton tone="danger" size="xs" aria-label={`Remove ${hotkeyName}`} onClick={handleRemoveHotkey}>
+              <XIcon size={12} weight="bold" />
             </IconButton>
-            <IconButton
-              size="lg"
-              aria-label="Cancel"
-              data-tip="Cancel"
-              disabled={saving}
-              onClick={cancelListening}
-            >
-              <XIcon size={14} weight="bold" />
+          ) : (
+            <IconButton tone="outlined" size="sm" aria-label={`Record ${hotkeyName}`} onClick={startListening} className="-mr-0.5">
+              <RecordIcon size={12} weight="bold" />
             </IconButton>
-          </>
-        ) : (
-          <>
-            <IconButton
-              tone="accent"
-              size="lg"
-              aria-label={`Change ${hotkeyName}`}
-              disabled={!currentHotkey}
-              onClick={startListening}
-            >
-              <PencilSimpleIcon size={14} weight="bold" />
-            </IconButton>
-            <IconButton
-              tone="danger"
-              size="lg"
-              aria-label={`Remove ${hotkeyName}`}
-              disabled={!currentHotkey}
-              onClick={handleRemoveHotkey}
-            >
-              <XIcon size={14} weight="bold" />
-            </IconButton>
-          </>
-        )}
+          )}
+        </span>
       </span>
     </div>
   )
@@ -252,19 +236,19 @@ const HOTKEY_CONFIGS: HotkeyConfig[] = [
   {
     kind: 'pushToTalk',
     title: 'Recording',
-    description: 'Hold to record, let go to paste.',
+    description: 'Hold, speak, let go.',
     icon: KeyboardIcon,
   },
   {
     kind: 'dictation',
     title: 'Dictation',
-    description: 'Start, pause or resume hands-free.',
+    description: 'Start or pause, hands-free.',
     icon: MicrophoneIcon,
   },
   {
     kind: 'dictationCommit',
     title: 'Finish dictation',
-    description: 'Save without the pill’s button.',
+    description: 'Save and paste.',
     icon: FloppyDiskIcon,
   },
 ]
@@ -274,7 +258,7 @@ export function HotkeySection() {
   const bound = useSlice('hotkeys', granted => granted)
 
   return (
-    <div className="flex flex-col divide-y divide-line-soft rounded-2xl bg-panel ring-1 ring-line-soft ring-inset">
+    <div className="flex flex-1 flex-col divide-y divide-line-soft rounded-2xl bg-panel ring-1 ring-line-soft ring-inset">
       {HOTKEY_CONFIGS.map(config => {
         const saved = hotkeys[config.kind]
         const inactive = saved !== null && bound[config.kind] !== saved

@@ -1,9 +1,10 @@
-import { BroomIcon } from '@phosphor-icons/react'
+import { BroomIcon, XIcon } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useSlice } from '../../shared/mirror'
 import { commands } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
 import { Button } from '../../shared/ui/Button'
+import { IconButton } from '../../shared/ui/IconButton'
 import { Switch } from '../../shared/ui/Switch'
 import { DeleteFiles, Progress, SettingRow } from './SettingRow'
 import { useSetting } from './queries'
@@ -41,6 +42,9 @@ export function CleanSpeechToggle() {
           disabled={clean}
           onClick={deleteModel}
         />
+      )}
+      {downloading && (
+        <IconButton tone="danger" size="sm" aria-label="Cancel download" onClick={() => choose(false)}><XIcon size={12} weight="bold" /></IconButton>
       )}
       {failed && <Button variant="chip" size="sm" onClick={() => choose(true)}>Try again</Button>}
       <Switch checked={clean} onChange={choose} aria-label="Clean up speech" />

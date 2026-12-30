@@ -1,67 +1,39 @@
-import { memo, useState, useEffect, useRef } from 'react'
+import { memo } from 'react'
 import {
   ArrowClockwiseIcon, CheckIcon, CpuIcon, DownloadSimpleIcon, HourglassMediumIcon, PlayIcon, WarningCircleIcon, XIcon,
 } from '@phosphor-icons/react'
 import { formatModelSize, isStreaming, PICK_LABEL, type CatalogModel, type ModelId, type PickRole } from './models'
 import { Button } from '../../shared/ui/Button'
 import { IconButton } from '../../shared/ui/IconButton'
-import { Popover } from '../../shared/ui/Popover'
+import { HoverCard } from '../../shared/ui/HoverCard'
 import { ProgressBar } from '../../shared/ui/ProgressBar'
 import { VendorMark } from '../../shared/ui/VendorMark'
 import { VENDOR_NAME, vendorForFamily } from '../../shared/vendors'
 import { AccuracyMeter } from './Meter'
+import { toastError } from '../../shared/toastError'
 import { cn } from '../../shared/utils'
 import { cancelDownload, startDownload, useDownload } from './queries'
 
 const ACTION = 'flex-1 hover:bg-accent-soft hover:text-accent-ink hover:ring-accent-line [&_svg]:text-accent-ink'
 
-/** The card's own description, with the full text in a popover when it is clipped. */
+/** The card's own description, with the full text in a card when it is clipped. */
 function Description({ model }: { model: CatalogModel }) {
-  const ref = useRef<HTMLParagraphElement>(null)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const [open, setOpen] = useState(false)
   const vendor = vendorForFamily(model.family)
-
-  useEffect(() => () => clearTimeout(timer.current), [])
-
-  const show = () => {
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => {
-      const el = ref.current
-      if (el && el.scrollHeight > el.clientHeight + 1) setOpen(true)
-    }, 300)
-  }
-  const hide = () => {
-    clearTimeout(timer.current)
-    setOpen(false)
-  }
-
   return (
-    <>
-      <p
-        ref={ref}
-        tabIndex={0}
-        onPointerEnter={show}
-        onPointerLeave={hide}
-        onFocus={show}
-        onBlur={hide}
-        className="line-clamp-2 min-h-[2lh] rounded-xs text-xs text-pretty text-muted"
-      >
-        {model.detail}
-      </p>
-      <Popover open={open} onOpenChange={setOpen} anchorRef={ref} className="w-72 p-3">
-        <div className="flex items-center gap-2.5">
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-field">
-            {vendor ? <VendorMark vendor={vendor} className="size-4.5" /> : <CpuIcon size={16} weight="bold" className="text-muted" />}
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-fg">{model.displayName}</p>
-            {vendor && <p className="text-xs text-muted">{VENDOR_NAME[vendor]}</p>}
-          </div>
-        </div>
-        <p className="mt-2.5 text-xs leading-normal text-fg-2">{model.detail}</p>
-      </Popover>
-    </>
+    <HoverCard
+      icon={
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-field ring-1 ring-line-soft ring-inset">
+          {vendor ? <VendorMark vendor={vendor} className="size-4.5" /> : <CpuIcon size={16} weight="bold" className="text-muted" />}
+        </span>
+      }
+      title={model.displayName}
+      subtitle={vendor && VENDOR_NAME[vendor]}
+      text={model.detail}
+      whenClipped
+      className="line-clamp-2 min-h-[2lh] rounded-xs text-xs text-pretty text-muted"
+    >
+      {model.detail}
+    </HoverCard>
   )
 }
 
@@ -111,7 +83,7 @@ export const ModelCard = memo(function ModelCard({
             {vendor && VENDOR_NAME[vendor]}
             {streaming && <span className="rounded-md bg-accent-2-soft px-1.5 font-semibold text-accent-2-ink">Streaming</span>}
             {role && (
-              <span className={cn('rounded-md px-1.5 font-semibold', role === 'best' ? 'bg-accent-soft text-accent-ink' : 'bg-field text-fg-2')}>
+              <span className={cn('rounded-md px-1.5 font-semibold', role === 'best' ? 'bg-accent-soft text-accent-ink' : 'bg-surface-hover text-fg-2')}>
                 {PICK_LABEL[role]}
               </span>
             )}
@@ -123,7 +95,7 @@ export const ModelCard = memo(function ModelCard({
       <Description model={model} />
 
       {/* One row: spread across the card, each cell as wide as its content. */}
-      <dl className="flex justify-between gap-3 rounded-xl bg-field px-3 py-2 whitespace-nowrap">
+      <dl className="flex justify-between gap-3 rounded-xl bg-field px-3 py-2 whitespace-nowrap ring-1 ring-line-soft ring-inset">
         <div>
           <dt className="text-xs text-muted">Accuracy</dt>
           <dd className="mt-0.5 flex items-center gap-1.5 text-xs font-semibold text-fg">
@@ -179,13 +151,13 @@ export const ModelCard = memo(function ModelCard({
         ) : (
           <Button
             variant="chip"
-            onClick={() => void startDownload(model.id)}
+            onClick={() => { startDownload(model.id).catch(e => toastError(e, 'Could not start the download')) }}
             disabled={disabled}
-            className={cn(ACTION, failed && 'text-danger ring-danger/40 hover:bg-danger-soft hover:text-danger hover:ring-danger/60 [&_svg]:text-danger')}
+            className={ACTION}
           >
             {failed ? <ArrowClockwiseIcon size={12} weight="bold" /> : <DownloadSimpleIcon size={12} weight="bold" />}
             {failed ? 'Retry' : 'Download'}
-            <span className="font-normal tabular-nums opacity-70">{formatModelSize(model.sizeBytes)}</span>
+            <span className="font-normal tabular-nums">{formatModelSize(model.sizeBytes)}</span>
           </Button>
         )}
       </footer>

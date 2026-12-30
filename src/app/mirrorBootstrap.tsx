@@ -2,30 +2,27 @@ import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { extractErrorMessage } from '../shared/errors'
-import { logger } from '../shared/logger'
-import { ErrorBoundary, ErrorScreen } from './ErrorBoundary'
+import { logger, logUncaughtErrors } from '../shared/logger'
+import { ErrorBoundary } from './ErrorBoundary'
 import { mirrorRust, type SliceName } from '../shared/mirror'
 import { queryClient } from '../shared/queryClient'
 
-type Fallback = (message: string, retry: () => void) => ReactNode
+type Options = {
+  loading?: ReactNode
+  /** Shown when the window can't sync or crashes; `retry` starts over. */
+  fallback: (message: string, retry: () => void) => ReactNode
+}
 
-/** Render a window once it mirrors the `slices` of Rust's state it shows; a
- *  failed subscribe shows `fallback`, whose retry subscribes again. */
-export function bootstrapMirror(
-  slices: SliceName[],
-  render: () => ReactNode,
-  { loading = null, fallback = (message, retry) => <ErrorScreen title="Couldn't connect" message={message} retry={retry} /> }: {
-    loading?: ReactNode
-    fallback?: Fallback
-  } = {},
-) {
+/** Render a window once it mirrors the `slices` of Rust's state it shows. */
+export function bootstrapMirror(slices: SliceName[], render: () => ReactNode, { loading = null, fallback }: Options) {
+  logUncaughtErrors()
   const root = createRoot(document.getElementById('root')!)
 
   const start = () => {
     root.render(loading)
     mirrorRust(slices).then(() => root.render(
       <StrictMode>
-        <ErrorBoundary>
+        <ErrorBoundary fallback={reset => fallback('This window ran into a problem.', reset)}>
           <QueryClientProvider client={queryClient}>{render()}</QueryClientProvider>
         </ErrorBoundary>
       </StrictMode>,

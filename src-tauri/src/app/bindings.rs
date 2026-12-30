@@ -69,6 +69,7 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::resize_pill,
             commands::set_pill_hitbox,
             commands::log_frontend,
+            commands::copy_secret,
             commands::wait_for_app_ready,
             commands::reveal_main_window,
             commands::prepare_restart,

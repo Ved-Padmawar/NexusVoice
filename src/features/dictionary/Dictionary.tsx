@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import {
-  BookOpenTextIcon, MagnifyingGlassIcon, PencilSimpleIcon, PlusIcon, TrashIcon,
+  BookOpenTextIcon, PencilSimpleIcon, PlusIcon, TrashIcon,
 } from '@phosphor-icons/react'
+import { PageTitle } from '../../app/PageTitle'
 import { useDictionary, useUpdateDictionary, useDeleteDictionaryEntry } from './queries'
 import { cn } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
 import { IconButton } from '../../shared/ui/IconButton'
 import { Kbd } from '../../shared/ui/Kbd'
+import { SearchInput } from '../../shared/ui/SearchInput'
 import { Select, type SelectOption } from '../../shared/ui/Select'
 import { TextInput } from '../../shared/ui/TextInput'
 
@@ -32,6 +34,18 @@ function ArrowCell() {
         <path d="M2 8h44M41.5 3.5 46 8l-4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </td>
+  )
+}
+
+/** One line of text, with a tooltip only while it is cut off. */
+function Word({ className, children }: { className: string; children: string }) {
+  return (
+    <span
+      onPointerEnter={({ currentTarget: el }) => { el.title = el.scrollWidth > el.clientWidth ? children : '' }}
+      className={cn('block truncate', className)}
+    >
+      {children}
+    </span>
   )
 }
 
@@ -136,26 +150,23 @@ export function Dictionary() {
   const showEmpty = dictionary.length === 0 && editId !== NEW
 
   return (
-    <div className="relative flex min-h-0 flex-col overflow-hidden pt-3">
-      <div className="flex shrink-0 items-center gap-2.5 px-7">
-        <h1 className="text-2xl font-bold tracking-[-0.03em] text-fg">Dictionary</h1>
-        {dictionary.length > 0 && (
-          <span className="rounded-md px-1.75 py-0.5 text-sm font-semibold text-muted tabular-nums ring-1 ring-inset ring-line-soft">{dictionary.length}</span>
-        )}
+    <div className="relative flex min-h-0 flex-col overflow-hidden pt-1.5">
+      <div className="shrink-0 px-7">
+        <PageTitle
+          id="dictionary"
+          note={dictionary.length > 0 && <span className="rounded-md px-1.5 text-xs leading-5 font-semibold text-muted tabular-nums ring-1 ring-line-soft ring-inset">{dictionary.length}</span>}
+        />
       </div>
 
       <div className="flex shrink-0 items-center gap-2.5 px-7 pt-5 pb-3.5">
-        <TextInput
+        <SearchInput
           ref={searchRef}
-          type="search"
           value={query}
-          onChange={e => setQuery(e.target.value)}
+          onChange={setQuery}
           onKeyDown={e => { if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() } }}
           placeholder="Find a word…"
           aria-label="Search the dictionary"
-          autoComplete="off"
-          icon={<MagnifyingGlassIcon size={14} weight="bold" />}
-          trailing={<Kbd>/</Kbd>}
+          hint={<Kbd>/</Kbd>}
           wrapperClassName="w-80"
           className="h-8.5"
         />
@@ -197,15 +208,14 @@ export function Dictionary() {
                   onClick={() => startEdit(entry.id, entry.term, entry.replacement)}
                 >
                   <td className={cell}>
-                    <span className="block truncate text-fg-2" title={entry.term}>{entry.term}</span>
+                    <Word className="text-fg-2">{entry.term}</Word>
                   </td>
                   <ArrowCell />
-                  <td className={cell}><span className="block truncate font-semibold text-fg" title={entry.replacement}>{entry.replacement}</span></td>
+                  <td className={cell}><Word className="font-semibold text-fg">{entry.replacement}</Word></td>
                   <td className={cn(cell, 'text-right text-xs text-muted tabular-nums')}>{entry.hits}</td>
                   <td className={cell}>
                     <div className="flex justify-end gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                       <IconButton
-                        tone="accent"
                         aria-label={`Edit ${entry.term}`}
                         onClick={e => { e.stopPropagation(); startEdit(entry.id, entry.term, entry.replacement) }}
                       >

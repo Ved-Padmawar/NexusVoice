@@ -38,7 +38,7 @@ function Check({ on, className }: { on: boolean; className?: string }) {
   return (
     <span className={cn(
       'grid size-4 shrink-0 place-items-center rounded-full transition-colors duration-200',
-      on ? 'bg-accent text-accent-fg' : 'ring-[1.5px] ring-fg/35 ring-inset',
+      on ? 'bg-accent text-accent-fg' : 'ring-[1.5px] ring-fg/55 ring-inset',
       className,
     )}>
       {on && <CheckIcon size={9} weight="bold" />}
@@ -119,9 +119,11 @@ export function ModelPickerModal() {
     if (!selected) return
     awaiting.current = selected
     setConfirming(true)
-    if (!(await startDownload(selected, { activate: true }))) {
+    try {
+      await startDownload(selected, { activate: true })
+    } catch (e) {
       awaiting.current = null
-      setStartError('Could not start the download.')
+      setStartError(extractErrorMessage(e, 'Could not start the download.'))
       setConfirming(false)
       return
     }
@@ -197,7 +199,7 @@ export function ModelPickerModal() {
                 onClick={() => pick(model.id)}
                 className={cn(
                   'relative flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl p-3 text-left ring-inset transition-[background-color,box-shadow] duration-200 disabled:cursor-not-allowed',
-                  on ? 'bg-accent-soft ring-[1.5px] ring-accent' : 'bg-surface ring-1 ring-line-soft hover:bg-surface-hover',
+                  on ? 'bg-accent-soft ring-[1.5px] ring-accent' : 'bg-surface ring-1 ring-line-soft hover:ring-muted',
                 )}
               >
                 <Check on={on} className="absolute top-3 right-3" />

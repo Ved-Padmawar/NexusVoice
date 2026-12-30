@@ -6,7 +6,7 @@ const LINGER_MS = 3000
 
 /** A returning pill: `blooming` grows it as an empty circle, `opening` widens
  *  it to its state while the contents fade in, so they are never cut off. */
-export type PillVisibility = 'hidden' | 'blooming' | 'opening' | 'shown'
+type PillVisibility = 'hidden' | 'blooming' | 'opening' | 'shown'
 type Returning = Exclude<PillVisibility, 'hidden'>
 
 /** Each step of a return, and how long it lasts. `opening` spans the shell's width morph. */

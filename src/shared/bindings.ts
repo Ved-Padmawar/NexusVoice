@@ -128,6 +128,11 @@ export const commands = {
 	 */
 	logFrontend: (level: string, message: string, context: string | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("log_frontend", { level, message, context }, options),
 	/**
+	 * Copy a key, kept out of Windows' clipboard history and cloud sync, which a
+	 * webview's own copy lands in.
+	 */
+	copySecret: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("copy_secret", { text }, options),
+	/**
 	 * Resolves once the database is open. A command, not an event — an event fired
 	 * before the webview attaches its listener would be missed, wedging startup.
 	 */
@@ -536,20 +541,14 @@ export type HotkeyKind =
 export type InjectionStatus = InjectionStatus_Serialize | InjectionStatus_Deserialize;
 
 export type InjectionStatus_Deserialize = {
-	/**  `true` where injection needs external tools the user must install. */
-	configurable: boolean,
-	/**  Human-readable session, e.g. "Wayland (GNOME)". Empty off Linux. */
-	session: string,
+	/**  `None` when nothing can type; always off Linux, which needs no tool. */
 	selected?: string | null,
 	/**  Best first. */
 	tools: InjectionTool_Deserialize[],
 };
 
 export type InjectionStatus_Serialize = {
-	/**  `true` where injection needs external tools the user must install. */
-	configurable: boolean,
-	/**  Human-readable session, e.g. "Wayland (GNOME)". Empty off Linux. */
-	session: string,
+	/**  `None` when nothing can type; always off Linux, which needs no tool. */
 	selected: string | null,
 	/**  Best first. */
 	tools: InjectionTool_Serialize[],
@@ -916,14 +915,14 @@ export type ProfileUpdate = ProfileUpdate_Serialize | ProfileUpdate_Deserialize;
 export type ProfileUpdate_Deserialize = {
 	baseUrl: string,
 	model: string,
-	/**  `None` keeps the saved key, an empty string removes it. */
+	/**  `None` keeps the key saved for this server, an empty string removes it. */
 	apiKey?: string | null,
 };
 
 export type ProfileUpdate_Serialize = {
 	baseUrl: string,
 	model: string,
-	/**  `None` keeps the saved key, an empty string removes it. */
+	/**  `None` keeps the key saved for this server, an empty string removes it. */
 	apiKey: string | null,
 };
 

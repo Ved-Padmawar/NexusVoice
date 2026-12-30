@@ -4,6 +4,7 @@ import { subscribeLive, subscribeWhileVisible } from '../shared/frameClock'
 import { BARS } from '../shared/waveform'
 import type { PillSettings } from '../shared/types'
 import { CAPSULE_WIDTH, SHAPE_BOX, isDictation as isDictationState, type PillState } from './looks'
+import { cssEase } from './cssEase'
 import { CommitControl, LiveText, MicIcon, PauseControl, Spinner } from './parts'
 import { pillThemeDef } from './pillThemes'
 import { CARD_W } from './usePillGeometry'
@@ -12,7 +13,7 @@ type Levels = RefObject<number[]>
 
 /** The capsule's box, from usePillGeometry in the pill window. `roomy` lays
  *  it out as the transcript card; `expanded` is false while the card closes. */
-export type CapsuleFrame = { roomy: boolean; expanded: boolean; width: number; height: number; radius: number }
+type CapsuleFrame = { roomy: boolean; expanded: boolean; width: number; height: number; radius: number }
 
 const capsuleFrame = (state: PillState): CapsuleFrame => ({
   roomy: false, expanded: false, width: CAPSULE_WIDTH[state], height: SHAPE_BOX.capsule.h, radius: SHAPE_BOX.capsule.h / 2,
@@ -21,27 +22,37 @@ const capsuleFrame = (state: PillState): CapsuleFrame => ({
 const BAR_SLOTS = Array.from({ length: BARS }, (_, i) => i)
 const BAR_MIN_H = 3
 const BAR_MAX_H = 16
+const BAR_EASE_SECONDS = 0.08
 
 const slotClass = (dictation: boolean) => `pill__waveform pill__wave-slot${dictation ? ' pill__waveform--dictation' : ''}`
 
-/** DOM bars, sized when new levels arrive; CSS eases each step. */
+/** DOM bars, eased to each new level here: a CSS transition restyles them at
+ *  the display's full rate, about twice the CPU on a 120 Hz screen. */
 function Bars({ levelsRef, dictation, preview }: { levelsRef: Levels; dictation: boolean; preview: boolean }) {
   const slotRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     const slot = slotRef.current
     if (!slot) return
-    let drawn: number[] | null = null
-    const draw = () => {
-      // The same array as last frame means no new levels arrived.
-      if (levelsRef.current === drawn) return
-      drawn = levelsRef.current
-      for (const i of BAR_SLOTS) {
-        (slot.children[i] as HTMLElement).style.height = `${Math.round(BAR_MIN_H + (BAR_MAX_H - BAR_MIN_H) * (drawn[i] ?? 0))}px`
-      }
+    const easeSeconds = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : BAR_EASE_SECONDS
+    const bars = BAR_SLOTS.map((i) => ({
+      element: slot.children[i] as HTMLElement, height: BAR_MIN_H, from: BAR_MIN_H, to: BAR_MIN_H, elapsed: 0,
+    }))
+    const draw = (dt: number) => {
+      bars.forEach((bar, i) => {
+        bar.elapsed += dt
+        const height = bar.elapsed < easeSeconds
+          ? bar.from + (bar.to - bar.from) * cssEase(bar.elapsed / easeSeconds)
+          : bar.to
+        if (height !== bar.height) {
+          bar.height = height
+          bar.element.style.height = `${height}px`
+        }
+        const to = Math.round(BAR_MIN_H + (BAR_MAX_H - BAR_MIN_H) * (levelsRef.current[i] ?? 0))
+        if (to !== bar.to) Object.assign(bar, { from: height, to, elapsed: 0 })
+      })
     }
-    draw()
-    return preview ? subscribeWhileVisible(slot, draw) : subscribeLive(draw)
+    return preview ? subscribeWhileVisible(slot, draw, subscribeLive) : subscribeLive(draw)
   }, [levelsRef, preview])
 
   return (

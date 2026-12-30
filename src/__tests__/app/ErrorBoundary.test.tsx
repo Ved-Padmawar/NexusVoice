@@ -58,19 +58,6 @@ describe('ErrorBoundary', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('calls onReset before clearing the error, so a refetch can be queued', async () => {
-    const onReset = vi.fn()
-    render(<ErrorBoundary onReset={onReset}><Boom throws /></ErrorBoundary>)
-    fireEvent.click(screen.getByRole('button', { name: /try again/i }))
-    expect(onReset).toHaveBeenCalledOnce()
-  })
-
-  it('renders a custom element fallback in place of the default', () => {
-    render(<ErrorBoundary fallback={<p>custom failure</p>}><Boom throws /></ErrorBoundary>)
-    expect(screen.getByText('custom failure')).toBeInTheDocument()
-    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument()
-  })
-
   it('hands a render-prop fallback a working reset', () => {
     let shouldThrow = true
     const Flaky = () => <Boom throws={shouldThrow} />

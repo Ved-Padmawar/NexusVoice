@@ -16,10 +16,7 @@ pub struct InjectionTool {
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct InjectionStatus {
-    /// `true` where injection needs external tools the user must install.
-    pub configurable: bool,
-    /// Human-readable session, e.g. "Wayland (GNOME)". Empty off Linux.
-    pub session: String,
+    /// `None` when nothing can type; always off Linux, which needs no tool.
     pub selected: Option<String>,
     /// Best first.
     pub tools: Vec<InjectionTool>,
@@ -31,8 +28,6 @@ impl InjectionStatus {
     #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn detect() -> Self {
         Self {
-            configurable: false,
-            session: String::new(),
             selected: None,
             tools: Vec::new(),
         }
@@ -82,8 +77,6 @@ impl InjectionStatus {
         };
 
         Self {
-            configurable: true,
-            session: session.describe(),
             selected: active,
             tools,
         }

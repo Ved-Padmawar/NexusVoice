@@ -24,18 +24,13 @@ export const useAppStore = create<AppState>()(
       name: STORE_PERSIST_KEY,
       // Main-window prefs only. The backend owns the model selection and the
       // pill's preferences, which the pill window reads too.
-      partialize: (state) => ({ theme: state.theme, activeRoute: state.activeRoute, activeSettingsTab: state.activeSettingsTab, modelChosen: state.modelChosen, cudaOfferSeen: state.cudaOfferSeen }),
+      partialize: (state) => ({ theme: state.theme, activeRoute: state.activeRoute, modelChosen: state.modelChosen, cudaOfferSeen: state.cudaOfferSeen }),
       version: 4,
-      migrate: (persisted, from) => {
+      migrate: (persisted) => {
         const state = { ...(persisted as Record<string, unknown> | undefined) }
         // A retired theme has no stylesheet and would render unthemed.
         if (state.theme !== undefined && !(THEME_NAMES as readonly unknown[]).includes(state.theme)) {
           state.theme = DEFAULT_THEME
-        }
-        if (from < 3) {
-          // The pill's themes moved into Appearance; hotkeys into General.
-          if (state.activeSettingsTab === 'pill') state.activeSettingsTab = 'appearance'
-          if (state.activeSettingsTab === 'shortcuts') state.activeSettingsTab = 'general'
         }
         return state as unknown as AppState
       },

@@ -10,6 +10,14 @@ export function detectPlatform(ua = typeof navigator === 'undefined' ? '' : navi
 
 const isMac = detectPlatform() === 'macos'
 export const isWindows = detectPlatform() === 'windows'
+export const isLinux = detectPlatform() === 'linux'
 
-/** The label of the "Super" modifier: the Windows logo key, or Command on macOS. */
-export const SUPER_KEY_LABEL = isMac ? 'Cmd' : 'Win'
+const KEY_LABEL: Record<string, string> = {
+  // Super is the Windows logo key on Win/Linux and Command on macOS — the
+  // accelerator token stays "Super" everywhere; only the label differs.
+  Super: isMac ? 'Cmd' : 'Win', Return: 'Enter', Delete: 'Del',
+  ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+}
+
+/** What a key's accelerator token is called here: `Super` is `Win`. */
+export const keyLabel = (key: string) => KEY_LABEL[key] ?? key

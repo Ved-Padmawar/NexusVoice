@@ -8,7 +8,7 @@ import type { AppState } from './useAppStore'
 export type UpdateStatus =
   | 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'up-to-date'
 
-/** The pending update, shared so the sidebar card and the About tab drive one
+/** The pending update, shared so the sidebar card and the About page drive one
  *  install rather than each holding a private updater handle. */
 export type UpdateSlice = {
   updateStatus: UpdateStatus
@@ -66,6 +66,8 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
       set({ updateStatus: 'ready' })
     } catch (e) {
       set({ updateStatus: 'error', updateError: extractErrorMessage(e, 'Download failed') })
+      // The sidebar's card goes away on an error.
+      toastError(e, 'Could not download the update')
     }
   },
 
@@ -81,12 +83,11 @@ export const createUpdateSlice: StateCreator<AppState, [], [], UpdateSlice> = (s
       await installation
       await commands.relaunchApp()
     } catch (e) {
-      if (hasErrorCode(e, 'recording_in_progress')) {
-        // Still ready: Restart works once the dictation ends.
-        toastError(e, 'Finish the current dictation first')
-      } else {
+      // After a dictation in progress, Restart still works.
+      if (!hasErrorCode(e, 'recording_in_progress')) {
         set({ updateStatus: 'error', updateError: extractErrorMessage(e, 'Restart failed') })
       }
+      toastError(e, 'Could not restart into the update')
     }
   },
 })

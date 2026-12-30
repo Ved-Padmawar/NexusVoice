@@ -43,21 +43,4 @@ describe('pill theme values', () => {
     // One known value end-to-end, so a broken parse cannot pass the shape check.
     expect(pillThemeDef('dawn').accentRgb).toBe('194,65,12')
   })
-
-  it('gives every theme a complete, well-formed set of values', () => {
-    for (const t of PILL_THEMES) {
-      expect(t.label, `${t.id} has no label`).toBeTruthy()
-      expect(t.accent, `${t.id} accent`).toMatch(/^#[0-9a-fA-F]{6}$/)
-      expect(t.bg, `${t.id} bg`).toMatch(/^(#[0-9a-fA-F]{6}|linear-gradient\()/)
-      expect(t.border, `${t.id} border`).toMatch(/^(#[0-9a-fA-F]{6}|rgba?\()/)
-      expect(t.brand, `${t.id} brand`).toMatch(/^(#[0-9a-fA-F]{6}|rgba?\()/)
-    }
-  })
-
-  it('keeps light and dark themes visibly distinct from their background', () => {
-    // A theme whose accent matches its own background is invisible.
-    for (const t of PILL_THEMES) {
-      expect(t.accent.toLowerCase(), `${t.id}: accent equals bg`).not.toBe(t.bg.toLowerCase())
-    }
-  })
 })

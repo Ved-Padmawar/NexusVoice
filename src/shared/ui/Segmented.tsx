@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { cn } from '../utils'
 
-export type SegmentedOption<T extends string> = { value: T; label: ReactNode }
+type SegmentedOption<T extends string> = { value: T; label: ReactNode }
 
 type Props<T extends string> = {
   /** `null` selects nothing. */
@@ -10,8 +10,6 @@ type Props<T extends string> = {
   onChange: (value: T) => void
   /** Equal-width columns across the full width, instead of hugging the labels. */
   fill?: boolean
-  /** `tabs` for the Settings tabs; `radio` for everything else. */
-  kind?: 'tabs' | 'radio'
   /** Shown for context but not choosable here. */
   disabled?: boolean
   'aria-label'?: string
@@ -22,11 +20,10 @@ type Props<T extends string> = {
  *  track, so it moves only when the selection does, never with the track (a
  *  popover sliding into place). Ease out, never overshoot. */
 export function Segmented<T extends string>({
-  value, options, onChange, fill = false, kind = 'radio', disabled = false, 'aria-label': label, className,
+  value, options, onChange, fill = false, disabled = false, 'aria-label': label, className,
 }: Props<T>) {
   const trackRef = useRef<HTMLDivElement>(null)
   const thumbRef = useRef<HTMLSpanElement>(null)
-  const tabs = kind === 'tabs'
 
   useLayoutEffect(() => {
     const track = trackRef.current
@@ -57,12 +54,12 @@ export function Segmented<T extends string>({
   return (
     <div
       ref={trackRef}
-      role={tabs ? 'tablist' : 'radiogroup'}
+      role="radiogroup"
       aria-label={label}
       aria-disabled={disabled || undefined}
       className={cn(
         'relative gap-0.5 rounded-[10px] bg-field p-0.75 ring-1 ring-inset ring-line-soft',
-        disabled && 'opacity-50',
+        disabled && 'dimmed',
         fill ? 'grid auto-cols-fr grid-flow-col' : 'inline-flex',
         className,
       )}
@@ -78,17 +75,14 @@ export function Segmented<T extends string>({
           <button
             key={o.value}
             type="button"
-            role={tabs ? 'tab' : 'radio'}
-            aria-selected={tabs ? on : undefined}
-            aria-checked={tabs ? undefined : on}
+            role="radio"
+            aria-checked={on}
             data-on={on || undefined}
             disabled={disabled}
             onClick={() => onChange(o.value)}
             className={cn(
               'relative inline-flex h-6.5 cursor-pointer items-center disabled:cursor-default justify-center gap-1.5 rounded-md px-3 text-xs font-semibold whitespace-nowrap transition-colors select-none',
-              tabs
-                ? on ? 'text-fg [&_svg]:text-accent-ink' : 'text-fg-2 hover:text-fg'
-                : on ? 'text-accent-ink' : 'text-muted enabled:hover:text-fg',
+              on ? 'text-accent-ink' : 'text-muted enabled:hover:text-fg',
             )}
           >
             {o.label}

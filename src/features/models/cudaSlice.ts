@@ -2,7 +2,7 @@ import type { StateCreator } from 'zustand'
 import { latest } from '../../shared/mirror'
 import type { AppState } from '../../app/store/useAppStore'
 
-/** The CUDA dialog, and the last CUDA failure shown by it and the About tab. */
+/** The CUDA dialog, and the last CUDA failure shown by it and the About page. */
 export type CudaSlice = {
   cudaError: string | null
   cudaOfferOpen: boolean

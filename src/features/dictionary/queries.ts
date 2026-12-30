@@ -5,7 +5,7 @@ import { createPendingDeletes, deleteWithUndo } from '../../shared/deleteWithUnd
 import { toastError } from '../../shared/toastError'
 import { mirrored, useSlice } from '../../shared/mirror'
 
-export type UpdateDictionaryArgs = {
+type UpdateDictionaryArgs = {
   term: string
   replacement: string
   /** The entry being edited; absent for a new one. */

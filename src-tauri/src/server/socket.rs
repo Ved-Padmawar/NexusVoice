@@ -53,7 +53,7 @@ fn endpoint(address: &str) -> Result<Url, String> {
 /// Through `reqwest`, which brings the app's TLS setup and proxy settings.
 async fn upgrade(url: Url, api_key: Option<&str>) -> Result<Socket, String> {
     let unreachable = |e: reqwest::Error| {
-        log::info!("could not reach the server: {e}");
+        log::info!("could not reach the server: {}", e.without_url());
         UNREACHABLE.to_string()
     };
     // HTTP/2 has no upgrade.

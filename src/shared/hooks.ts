@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EventCallback, UnlistenFn } from '@tauri-apps/api/event'
 import { events } from './bindings'
+import { logger } from './logger'
 
 /** True once `active` has held for `delayMs`, false as soon as it drops, so a
  *  quick load never flashes a loader. */
@@ -54,8 +55,7 @@ export function useEventListener<K extends BackendEventName>(event: K, handler: 
     const unlisten = source.listen((e) => {
       if (!cancelled) handlerRef.current(e.payload)
     })
-    // Attach a rejection handler immediately, even when the component remains mounted.
-    void unlisten.catch(() => {})
+    unlisten.catch((e: unknown) => logger.error(`could not listen for ${event}`, e))
     return () => {
       cancelled = true
       void unlisten.then(fn => fn()).catch(() => {})

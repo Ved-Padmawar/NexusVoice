@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import {
   ArrowCircleUpIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, CheckCircleIcon, CpuIcon, DownloadSimpleIcon,
-  FileTextIcon, FolderOpenIcon, GraphicsCardIcon, LightningIcon, MemoryIcon, TrashIcon, WarningCircleIcon,
+  FolderOpenIcon, GraphicsCardIcon, LightningIcon, MemoryIcon, TrashIcon, WarningCircleIcon,
   WaveformIcon, XIcon,
 } from '@phosphor-icons/react'
 import { useSlice } from '../../shared/mirror'
@@ -18,7 +18,7 @@ import { cancelCudaDownload, downloadCuda, removeCuda, useCuda } from '../models
 import { formatModelSize } from '../models/models'
 import { NO_MODELS, useCatalog, useHardwareProfile, useModelsOnDisk } from '../models/queries'
 import { useComputerName, useOnServer } from '../server/queries'
-import { Progress, SettingRow, SettingsCard, SettingsGroup } from './SettingRow'
+import { Progress, Section, SettingRow, SettingsCard } from './SettingRow'
 
 const BACKEND: Record<string, string> = { cuda: 'CUDA', vulkan: 'Vulkan', metal: 'Metal', cpu: 'CPU' }
 
@@ -57,7 +57,7 @@ function UpdateRow() {
   })()
 
   return (
-    <SettingRow icon={icon} title={`Version ${__APP_VERSION__}`} description={<Detail danger={status === 'error'}>{detail}</Detail>}>
+    <SettingRow icon={icon} name="Updates" title={`Version ${__APP_VERSION__}`} description={<Detail danger={status === 'error'}>{detail}</Detail>}>
       {action}
     </SettingRow>
   )
@@ -75,7 +75,7 @@ function CudaRow({ backend }: { backend: string | null }) {
     if (cuda.downloadProgress !== null) {
       return [
         cuda.verifying ? 'Verifying' : <Progress key="d" value={cuda.downloadProgress} />,
-        <IconButton key="a" tone="danger" size="lg" aria-label="Cancel download" onClick={cancelCudaDownload}><XIcon size={12} weight="bold" /></IconButton>,
+        <IconButton key="a" tone="danger" size="sm" aria-label="Cancel download" onClick={cancelCudaDownload}><XIcon size={12} weight="bold" /></IconButton>,
       ]
     }
     switch (cuda.pack) {
@@ -128,11 +128,14 @@ function Storage() {
   ].filter(p => p.bytes > 0).sort((a, b) => b.bytes - a.bytes)
 
   if (parts.length === 0) {
-    return <p className="flex-1 p-4 text-sm text-muted">Nothing yet. Models and saved audio show here.</p>
+    return <p className="text-sm text-muted">Nothing yet. Models and saved audio show here.</p>
   }
   return (
-    <div className="flex-1 p-4">
-      <p className="text-xl font-bold tracking-tight text-fg tabular-nums">{formatModelSize(parts.reduce((sum, p) => sum + p.bytes, 0))}</p>
+    <>
+      <p className="text-xl font-bold tracking-tight text-fg tabular-nums">
+        {formatModelSize(parts.reduce((sum, p) => sum + p.bytes, 0))}
+        <span className="ml-1.5 text-sm font-normal tracking-normal text-muted">on your disk</span>
+      </p>
       <div aria-hidden="true" className="mt-2.5 flex h-2 gap-0.5">
         {parts.map((p, i) => (
           <span key={p.id} className="min-w-1 rounded-[3px] bg-accent" style={{ flexGrow: p.bytes, opacity: Math.max(0.25, 1 - i * 0.25) }} />
@@ -147,11 +150,11 @@ function Storage() {
           </li>
         ))}
       </ul>
-    </div>
+    </>
   )
 }
 
-export function AboutTab() {
+export function AboutPage() {
   const { data: profile, isPlaceholderData } = useHardwareProfile()
   const onServer = useOnServer()
   const computer = useComputerName()
@@ -161,24 +164,24 @@ export function AboutTab() {
   }
 
   return (
-    <div className="@container flex flex-col gap-5">
-      <SettingsCard className="relative isolate overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_140%_at_100%_0%,var(--accent-soft),transparent_70%)]" />
-        <div className="flex items-center gap-4 p-4">
-          <img src={logoUrl} alt="" className="size-12 rounded-xl" />
-          <div className="min-w-0">
-            <p className="text-lg font-bold tracking-tight text-fg">NexusVoice</p>
-            <p className="text-sm text-fg-2">{onServer
-              ? 'Speech to text that runs on your own server.'
-              : 'Speech to text that runs on this computer. Your audio never leaves it.'}</p>
-          </div>
+    <>
+      <div className="relative isolate flex items-center gap-5 overflow-hidden rounded-2xl bg-panel p-6 ring-1 ring-line-soft ring-inset">
+        <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_140%_at_100%_50%,var(--accent-soft),transparent_70%)]" />
+        <img src={logoUrl} alt="" className="size-14 rounded-2xl" />
+        <div className="min-w-0 flex-1">
+          <p className="text-xl font-bold tracking-tight text-fg">NexusVoice</p>
+          <p className="mt-0.5 text-sm text-pretty text-fg-2">{onServer
+            ? 'Speech to text that runs on your own server.'
+            : 'Speech to text that runs on this computer. Your audio never leaves it.'}</p>
         </div>
-        <UpdateRow />
-      </SettingsCard>
+        <div data-setting="Logs" className="shrink-0 rounded-lg">
+          <Button variant="outline" onClick={openLogs} className="ring-muted/70 hover:ring-muted"><FolderOpenIcon size={12} weight="bold" />Open logs</Button>
+        </div>
+      </div>
 
-      {/* The last rows keep their own height, so CUDA and Logs line up. */}
+      {/* The last rows keep their own height, so CUDA and Updates line up. */}
       <div className="grid gap-5 @2xl:grid-cols-2">
-        <SettingsGroup title="This PC">
+        <Section title="This PC">
           <SettingsCard className="flex-1 *:last:flex-none">
             <Fact
               icon={<GraphicsCardIcon size={16} weight="bold" />}
@@ -194,21 +197,15 @@ export function AboutTab() {
             />
             <CudaRow backend={isPlaceholderData ? null : profile?.executionProvider ?? null} />
           </SettingsCard>
-        </SettingsGroup>
+        </Section>
 
-        <SettingsGroup title="On your disk">
+        <Section title="App">
           <SettingsCard className="flex-1 *:last:flex-none">
-            <Storage />
-            <SettingRow
-              icon={<FileTextIcon size={16} weight="bold" />}
-              title="Logs"
-              description={<Detail>Attach them when you report a problem</Detail>}
-            >
-              <Button variant="outline" onClick={openLogs}><FolderOpenIcon size={12} weight="bold" />Open folder</Button>
-            </SettingRow>
+            <div data-setting="Storage" className="flex-1 p-4"><Storage /></div>
+            <UpdateRow />
           </SettingsCard>
-        </SettingsGroup>
+        </Section>
       </div>
-    </div>
+    </>
   )
 }

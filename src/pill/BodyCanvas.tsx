@@ -5,6 +5,8 @@ import type { BodyVoice, Mode } from './looks'
 import { BODIES } from './voices'
 
 const SILENT: number[] = []
+/** An idle body still easing to rest takes about a second. */
+const SETTLE_SECONDS = 2
 
 type Props = {
   voice: BodyVoice
@@ -19,11 +21,13 @@ type Props = {
 }
 
 /** WaveformCanvas for a shape's body: the same clocks and backing-store
- *  handling, plus the pill's mode. Levels count only while speaking. */
+ *  handling, plus the pill's mode. Levels count only while speaking. An idle
+ *  pill draws until it has settled, then not at all. */
 export function BodyCanvas({ voice, width, height, mode, levelsRef, accent, preview = false, className = 'pill__body' }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const stateRef = useRef<RenderState>({})
   const modeRef = useRef(mode)
+  const resting = !preview && mode === 'idle'
 
   useLayoutEffect(() => { modeRef.current = mode }, [mode])
   useLayoutEffect(() => { stateRef.current = {} }, [voice])
@@ -47,8 +51,14 @@ export function BodyCanvas({ voice, width, height, mode, levelsRef, accent, prev
     }
     // Resizing clears the backing store; repaint before it can show blank.
     draw(0)
-    return preview ? subscribeWhileVisible(canvas, draw) : subscribeLive(draw)
-  }, [voice, width, height, accent, preview, levelsRef])
+    if (preview) return subscribeWhileVisible(canvas, draw)
+    let settling = SETTLE_SECONDS
+    const stop = subscribeLive((dt) => {
+      draw(dt)
+      if (resting && (settling -= dt) <= 0) stop()
+    })
+    return stop
+  }, [voice, width, height, accent, preview, resting, levelsRef])
 
   return <canvas ref={canvasRef} className={className} style={{ width, height }} />
 }

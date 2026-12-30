@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { commands } from '../shared/bindings'
+import { logger } from '../shared/logger'
 import { SHAPE_BOX } from './looks'
 
 const CAPSULE_H = SHAPE_BOX.capsule.h
@@ -48,13 +49,13 @@ export function usePillGeometry(wantsCard: boolean, wantsHeadroom: boolean, caps
       let cancelled = false
       void resize(true).then(() => {
         if (!cancelled) setHeadroom(true)
-      }).catch(error => console.error('Unable to make room for pill message', error))
+      }).catch(error => logger.error('could not make room for a pill message', error))
       return () => { cancelled = true }
     }
     // A card still open or closing owns the shrink.
     if (!headroom || wantsCard || roomy) return
     void resize(false).then(() => setHeadroom(false))
-      .catch(error => console.error('Unable to release pill message room', error))
+      .catch(error => logger.error('could not release the pill message room', error))
   }, [wantsHeadroom, headroom, wantsCard, roomy, resize])
 
   useEffect(() => {
@@ -62,7 +63,7 @@ export function usePillGeometry(wantsCard: boolean, wantsHeadroom: boolean, caps
     let cancelled = false
     void resize(true).then(painted).then(() => {
       if (!cancelled) setRoomy(true)
-    }).catch(error => console.error('Unable to expand recording pill', error))
+    }).catch(error => logger.error('could not expand the pill', error))
     return () => { cancelled = true }
   }, [wantsCard, resize])
 
@@ -106,11 +107,11 @@ export function usePillGeometry(wantsCard: boolean, wantsHeadroom: boolean, caps
       // this completion; the serialized resize queue handles IPC in flight.
       setRoomy(false)
       if (!wantsHeadroomRef.current) await resize(false)
-    }).catch(error => console.error('Unable to collapse recording pill', error))
+    }).catch(error => logger.error('could not collapse the pill', error))
     return () => { cancelled = true }
   }, [wantsCard, capsuleWidth, pillRef, resize])
 
-  useEffect(() => () => { void resize(false).catch(error => console.error('Unable to release pill window', error)) }, [resize])
+  useEffect(() => () => { void resize(false).catch(error => logger.error('could not release the pill window', error)) }, [resize])
 
   return {
     roomy, expanded, headroom,

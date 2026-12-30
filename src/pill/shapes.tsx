@@ -6,8 +6,6 @@ import { CAPSULE_WIDTH, SHAPE_BOX, isDictation, modeOf, type PillState } from '.
 import { Bubble, CommitControl, LiveText, MicIcon, PauseControl, Spinner } from './parts'
 import { pillThemeDef } from './pillThemes'
 
-/** Props every shape but the capsule takes. The capsule, which grows into
- *  the transcript card, is PillApp's own. */
 type ShapeProps = {
   pill: PillSettings
   state: PillState

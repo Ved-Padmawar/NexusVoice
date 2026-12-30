@@ -283,6 +283,39 @@ fn a_failed_formatter_save_preserves_a_replaced_or_removed_key() {
 }
 
 #[test]
+fn a_formatter_key_never_goes_to_another_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = load(dir.path());
+    let draft = |base_url: &str, api_key: Option<&str>| FormatterDraft {
+        provider: "openai".into(),
+        profile: formatter::ProfileUpdate {
+            base_url: base_url.into(),
+            model: "model".into(),
+            api_key: api_key.map(Into::into),
+        },
+    };
+    let key_for = |base_url| settings.format_config_for(&draft(base_url, None)).api_key;
+    settings
+        .save_formatter_endpoint(&draft("https://example.com/v1", Some("key")))
+        .unwrap();
+
+    assert_eq!(key_for("https://example.com/v2/"), "key");
+    for elsewhere in [
+        "https://example.org/v1",
+        "https://example.com:8443/v1",
+        "http://example.com/v1",
+    ] {
+        assert_eq!(key_for(elsewhere), "", "{elsewhere}");
+    }
+
+    settings
+        .save_formatter_endpoint(&draft("https://example.org/v1", None))
+        .unwrap();
+    assert_eq!(settings.format_config().api_key, "");
+    assert_eq!(settings.secrets.api_key(ApiKey::Formatter("openai")), None);
+}
+
+#[test]
 fn only_an_explicit_model_change_resets_an_incompatible_language() {
     let dir = tempfile::tempdir().unwrap();
     let settings = load(dir.path());

@@ -29,7 +29,7 @@ const feedRows = () =>
 beforeEach(() => {
   mockInvoke.mockReset()
   queryClient.clear()
-  useAppStore.setState({ starting: false, startupError: null })
+  useAppStore.setState({ starting: false })
 })
 
 describe('useAppStore — startup', () => {
@@ -52,25 +52,16 @@ describe('useAppStore — startup', () => {
     expect(useAppStore.getState().starting).toBe(false)
   })
 
-  it('records the error when the database is unavailable', async () => {
-    mockInvoke.mockRejectedValue({ code: 'database_unavailable', message: 'disk is full' })
-    await useAppStore.getState().startup()
-    const state = useAppStore.getState()
-    expect(state.starting).toBe(false)
-    expect(state.startupError).toBe('disk is full')
-  })
-
-  it('can retry startup after a database failure and clear the previous error', async () => {
+  it('shows the pages when the database is unavailable, and loads them on a retry', async () => {
     mockInvoke.mockResolvedValue([]).mockRejectedValueOnce({ code: 'database_unavailable', message: 'database locked' })
     await useAppStore.getState().startup()
-    expect(useAppStore.getState().startupError).toBe('database locked')
+    expect(useAppStore.getState().starting).toBe(false)
 
     const transcripts = page(0, 2)
     mockInvoke.mockImplementation(cmd => Promise.resolve(cmd === 'get_transcripts' ? transcripts : []))
     await useAppStore.getState().startup()
 
     expect(mockInvoke.mock.calls.filter(([cmd]) => cmd === 'wait_for_app_ready')).toHaveLength(2)
-    expect(useAppStore.getState()).toMatchObject({ starting: false, startupError: null })
     expect(feedRows()).toEqual(transcripts)
   })
 })

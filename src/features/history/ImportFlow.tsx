@@ -7,9 +7,10 @@ import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 import { fmtClock, formatBytes } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
+import { Field } from '../../shared/ui/Field'
 import { IconButton } from '../../shared/ui/IconButton'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
-import { Select } from '../../shared/ui/Select'
+import { LanguageSelect } from '../models/LanguageSelect'
 import { useModelInUseName } from '../models/queries'
 
 const EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
@@ -51,8 +52,12 @@ function useImportFile() {
   }
 
   const pick = async () => {
-    const path = await open({ multiple: false, filters: [{ name: 'Audio', extensions: EXTENSIONS }] })
-    if (path) await offer(path)
+    try {
+      const path = await open({ multiple: false, filters: [{ name: 'Audio', extensions: EXTENSIONS }] })
+      if (path) await offer(path)
+    } catch (e) {
+      toastError(e, 'Could not open the file picker')
+    }
   }
 
   useEffect(() => {
@@ -90,11 +95,9 @@ export function ImportControls() {
 
 function ImportButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   return (
-    <span data-tip={disabled ? 'Reading the file…' : 'Transcribe an audio file into History'} data-tip-align="end">
-      <IconButton tone="outlined" size="lg" aria-label="Import audio" disabled={disabled} onClick={onClick}>
-        <UploadSimpleIcon size={14} weight="bold" />
-      </IconButton>
-    </span>
+    <IconButton tone="outlined" size="lg" aria-label="Import audio" data-tip="Import audio" data-tip-pos="bottom" data-tip-align="end" disabled={disabled} onClick={onClick}>
+      <UploadSimpleIcon size={14} weight="bold" />
+    </IconButton>
   )
 }
 
@@ -111,8 +114,6 @@ function DropOverlay({ show }: { show: boolean }) {
     </div>
   )
 }
-
-const label = 'text-xs font-semibold text-fg-2'
 
 type ImportModalProps = {
   file: PickedFile | null
@@ -161,10 +162,9 @@ function ImportModal({ file, reading, onReading, onClose }: ImportModalProps) {
           </div>
         </div>
         {codes.length > 0 && (
-          <div className="flex flex-col gap-1.5">
-            <span className={label}>Language</span>
-            <Select value={chosen} aria-label="Language" options={codes.map(o => ({ value: o.code, label: o.name, dividerAfter: o.code === 'auto' }))} onChange={setPicked} disabled={reading} />
-          </div>
+          <Field as="div" label="Language">
+            <LanguageSelect value={chosen ?? ''} languages={codes} onChange={setPicked} disabled={reading} />
+          </Field>
         )}
         <p className="text-xs text-pretty text-muted">
           Transcribed with {modelName ?? 'the active model'} in the background, so you can keep dictating; dictation always goes first. The transcript lands in History. Nothing is pasted.

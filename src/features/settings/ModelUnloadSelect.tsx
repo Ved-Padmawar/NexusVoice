@@ -1,8 +1,6 @@
-import { TimerIcon } from '@phosphor-icons/react'
 import { commands } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
 import { Select } from '../../shared/ui/Select'
-import { SettingRow } from './SettingRow'
 import { useSetting } from './queries'
 import type { ModelUnload } from '../../shared/types'
 
@@ -18,24 +16,18 @@ const OPTIONS: { value: ModelUnload; label: string }[] = [
 const saveUnload = (policy: ModelUnload) => commands.setModelUnload(policy)
 const saveFailed = (e: unknown) => toastError(e, 'Could not save the unload setting')
 
-/** When an idle model is unloaded to free memory. */
-export function ModelUnloadSection() {
+/** When an idle model is unloaded to free memory; the next recording reloads it. */
+export function ModelUnloadSelect() {
   const [policy, choose] = useSetting('modelUnload', saveUnload, saveFailed)
-
   return (
-    <SettingRow
-      icon={<TimerIcon size={16} weight="bold" />}
-      title="Unload the model when idle"
-      description={<p className="text-xs text-pretty text-muted">Frees memory; the next recording reloads it.</p>}
-    >
-      <div className="w-28 shrink-0">
-        <Select
-          value={policy}
-          options={OPTIONS}
-          onChange={(v) => { if (v !== policy) choose(v) }}
-          aria-label="Unload idle model"
-        />
-      </div>
-    </SettingRow>
+    <span className="block w-28 shrink-0">
+      <Select
+        value={policy}
+        options={OPTIONS}
+        onChange={(v) => { if (v !== policy) choose(v) }}
+        aria-label="Unload when idle"
+        className="h-8 text-xs font-semibold ring-line-soft"
+      />
+    </span>
   )
 }

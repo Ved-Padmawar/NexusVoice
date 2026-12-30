@@ -4,10 +4,10 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../utils'
-import { insideNewerLayer, registerLayer, type Layer } from './dismissLayers'
+import { insideNewerLayer, layerCount, registerLayer, type Layer } from './dismissLayers'
 
 /** `side` opens beside the anchor (left, or right without room), top-aligned. */
-type Placement = 'bottom-start' | 'bottom-end' | 'bottom' | 'side'
+type Placement = 'bottom-start' | 'bottom-end' | 'side'
 
 type Props = {
   open: boolean
@@ -20,7 +20,6 @@ type Props = {
   anchorMinWidth?: boolean
   /** Gap between anchor and panel. */
   offset?: number
-  role?: string
   'aria-label'?: string
   className?: string
   children: ReactNode
@@ -35,7 +34,7 @@ const MARGIN = 8
  *  or a click outside it and any popover opened from it. */
 export function Popover({
   open, onOpenChange, anchorRef, focusRef = anchorRef, placement = 'bottom-start', anchorMinWidth = false, offset = 6,
-  role, 'aria-label': label, className, children,
+  'aria-label': label, className, children,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null)
   const layerRef = useRef<Layer | null>(null)
@@ -69,7 +68,7 @@ export function Popover({
     const room = window.innerHeight - a.bottom - offset - MARGIN
     const above = aboveRef.current ??= h > room && a.top - offset - MARGIN > room
     const top = Math.max(MARGIN, Math.min(above ? a.top - offset - h : a.bottom + offset, window.innerHeight - h - MARGIN))
-    let left = placement === 'bottom-end' ? a.right - w : placement === 'bottom' ? a.left + (a.width - w) / 2 : a.left
+    let left = placement === 'bottom-end' ? a.right - w : a.left
     left = Math.min(Math.max(MARGIN, left), window.innerWidth - w - MARGIN)
     setPos({ top, left, minWidth: anchorMinWidth ? a.width : undefined, above })
   }, [anchorRef, anchorMinWidth, offset, placement])
@@ -85,6 +84,8 @@ export function Popover({
     const layer: Layer = { escape: () => dismiss(), contains: node => !!panelRef.current?.contains(node) }
     layerRef.current = layer
     const unregister = registerLayer(layer)
+    // A list opened from this panel is mounted before it, so DOM order would put it underneath.
+    panelRef.current!.style.zIndex = String(50 + layerCount())
     return () => {
       layerRef.current = null
       unregister()
@@ -111,14 +112,13 @@ export function Popover({
   return createPortal(
     <div
       ref={panelRef}
-      role={role}
       aria-label={label}
       data-open={open || undefined}
       aria-hidden={!open}
       inert={!open}
       className={cn(
         // Never wider than the window (MARGIN each side).
-        'fixed z-50 hidden max-w-[calc(100vw-16px)] translate-y-(--dy) overflow-hidden rounded-xl bg-panel text-fg opacity-0 shadow-(--shadow-md) outline outline-line -outline-offset-1',
+        'fixed hidden max-w-[calc(100vw-16px)] translate-y-(--dy) overflow-hidden rounded-xl bg-panel text-fg opacity-0 shadow-(--shadow-md) outline outline-line -outline-offset-1',
         'transition-[opacity,translate,display] transition-discrete duration-200 ease-out-quint',
         'data-open:block data-open:translate-y-0 data-open:opacity-100',
         'starting:data-open:translate-y-(--dy) starting:data-open:opacity-0',
@@ -142,7 +142,7 @@ export function MenuItem({ className, type = 'button', ...props }: ComponentProp
     <button
       type={type}
       className={cn(
-        'flex h-9 w-full cursor-pointer items-center gap-2.5 px-3.5 text-left text-sm text-fg-2 outline-none hover:bg-surface-hover hover:text-fg focus-visible:bg-surface-hover focus-visible:text-fg disabled:pointer-events-none disabled:opacity-50',
+        'flex h-9 w-full cursor-pointer items-center gap-2.5 px-3.5 text-left text-sm text-fg-2 outline-none hover:bg-surface-hover hover:text-fg focus-visible:bg-surface-hover focus-visible:text-fg disabled:pointer-events-none disabled:dimmed',
         className,
       )}
       {...props}

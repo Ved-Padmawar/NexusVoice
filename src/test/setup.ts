@@ -26,10 +26,13 @@ vi.mock("@tauri-apps/api/event", () => ({
   emit: vi.fn(),
 }));
 
-// jsdom doesn't implement these; Select scrolls its options into view and
-// Popover re-places itself when its panel resizes.
+// jsdom doesn't implement these; Select scrolls its options into view, Settings
+// lights up a searched-for row and Popover re-places itself when its panel resizes.
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
+}
+if (!Element.prototype.animate) {
+  Element.prototype.animate = () => ({ cancel() {} }) as Animation;
 }
 if (!globalThis.ResizeObserver) {
   globalThis.ResizeObserver = class {
@@ -39,5 +42,6 @@ if (!globalThis.ResizeObserver) {
   };
 }
 
-// jsdom declares scrollTo but throws when called, so assign unconditionally.
+// jsdom declares these but complains when they are called, so assign unconditionally.
 window.scrollTo = () => {};
+HTMLCanvasElement.prototype.getContext = () => null;

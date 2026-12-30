@@ -13,7 +13,6 @@
    text-accent-ink… The themes below set the raw values; nothing else does. */
 @theme inline {
   --color-bg: var(--bg);
-  --color-bg-alt: var(--bg-alt);
   --color-field: var(--field);
   --color-panel: var(--panel);
   --color-sidebar: var(--sidebar);
@@ -41,8 +40,7 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
-  --color-danger-soft-hover: var(--danger-soft-hover);
-  /* Window close button: Windows 11 red, intentionally not theme-tinted */
+  /* Windows 11's close-button red, the same in every theme (hover-danger) */
   --color-close: #c42b1c;
 
   /* Inter only, "code" text included: tabular figures and a slashed zero
@@ -142,9 +140,9 @@
   /* Soft fills. Text of the same colour must keep 4.5:1 on both (WCAG AA). */
   --tint: 14%; --tint-hover: 20%;
   --field: color-mix(in oklab, var(--fg) 5%, var(--surface));
-  --surface-hover: color-mix(in oklab, var(--fg) 6%, var(--surface));
+  --surface-hover: color-mix(in srgb, var(--fg) 10%, transparent); /* see-through, so it shows on any surface */
   --border-soft: color-mix(in oklab, var(--border) 55%, var(--panel));
-  --accent-hover: color-mix(in oklab, var(--accent) 86%, var(--fg));
+  --accent-hover: color-mix(in oklab, var(--accent) 60%, light-dark(var(--fg), #fff));
   --accent-soft: color-mix(in oklab, var(--accent) var(--tint), transparent);
   --accent-soft-hover: color-mix(in oklab, var(--accent) var(--tint-hover), transparent);
   --accent-line: color-mix(in oklab, var(--accent) 45%, transparent);
@@ -154,7 +152,6 @@
   --success-soft-hover: color-mix(in oklab, var(--success) var(--tint-hover), transparent);
   --warning-soft: color-mix(in oklab, var(--warning) var(--tint), transparent);
   --danger-soft: color-mix(in oklab, var(--danger) var(--tint), transparent);
-  --danger-soft-hover: color-mix(in oklab, var(--danger) var(--tint-hover), transparent);
   --shadow-sm: 0 1px 2px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 0.6));
   --shadow-md: 0 6px 16px -4px rgb(var(--shadow-rgb) / var(--shadow-a)), 0 2px 4px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 0.5));
   --shadow-lg: 0 24px 48px -12px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 1.4)), 0 6px 14px rgb(var(--shadow-rgb) / var(--shadow-a));
@@ -166,6 +163,20 @@
 /* ================================================================
    Base
    ================================================================ */
+/* One red for everything that closes, removes or deletes. */
+@utility hover-danger {
+  &:hover:enabled {
+    background-color: --theme(--color-close);
+    color: #fff;
+    --tw-ring-color: --theme(--color-close);
+  }
+}
+
+/* Off, but still readable: 3:1 in every theme. */
+@utility dimmed {
+  opacity: 0.75;
+}
+
 @layer base {
   html {
     text-rendering: optimizeLegibility;
@@ -211,7 +222,7 @@
 
   /* Tooltips: themed, with a short delay. Not rendered until shown, so a
      hidden one never widens its scroller. data-tip-pos="bottom" near the top
-     edge; data-tip-align="start"/"end" near the left/right edge. In the base layer, so a
+     edge; data-tip-align="end" near the right edge. In the base layer, so a
      utility like `absolute` on the same element wins. */
   [data-tip] { position: relative; }
 }
@@ -231,7 +242,6 @@
 /* A trigger's own menu covers where its tooltip would show. */
 [data-tip][aria-expanded="true"]::after { display: none; }
 [data-tip-pos="bottom"]::after { bottom: auto; top: calc(100% + 6px); }
-[data-tip-align="start"]::after { left: 0; --tip-x: 0%; }
 [data-tip-align="end"]::after { left: auto; right: 0; --tip-x: 0%; }
 @keyframes tip-in { from { opacity: 0; translate: var(--tip-x) 3px; } }
 
@@ -244,7 +254,7 @@
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 14px;
   background: color-mix(in oklab, var(--panel) 90%, transparent); backdrop-filter: blur(14px) saturate(1.4);
   box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--border);
-  color: var(--fg); font-size: 12px; font-weight: 500;
+  color: var(--fg); font-family: var(--font-sans); font-size: 12px; font-weight: 500;
 }
 [data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-icon] { display: grid; place-items: center; width: 20px; height: 20px; margin: 0; flex-shrink: 0; color: var(--accent-ink); }
 [data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-icon] svg { margin: 0; }
@@ -314,8 +324,6 @@
 [data-settled] .count { animation: none; --n: var(--to); }
 [data-settled] :is(.daywave > span > i, .ring-fill) { animation: none; }
 
-/* Copy to tick, no script: a click focuses the button and focus runs one
-   cross-fade. `:not(:active)` drops it while held, so every click restarts it. */
 /* The audio line: a thin track; its thumb shows on hover and while it plays. */
 .track { position: relative; height: 16px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
 .track::before { content: ''; position: absolute; inset: 7px 0; border-radius: 999px; background: var(--border-soft); }
@@ -331,7 +339,8 @@
   transition: color 150ms var(--ease-out-quint), background-color 150ms var(--ease-out-quint); }
 .text-skeleton[aria-busy="true"] { color: transparent; background-color: var(--surface); user-select: none; }
 
-
+/* Copy to tick, no script: a click focuses the button and focus runs one
+   cross-fade. `:not(:active)` drops it while held, so every click restarts it. */
 .copy-btn > svg { grid-area: 1 / 1; }
 .copy-btn .c-done { opacity: 0; color: var(--success); }
 .copy-btn:focus:not(:focus-visible):not(:active) .c-idle { animation: copy-out 1.8s var(--ease-out-quint) both; }
@@ -351,20 +360,27 @@
    Settings
    ================================================================ */
 
-/* Voice grid: once scrolled, cards fade under the filter row instead of being
-   cut by a hard edge. The fade grows with the grid's own scroll position. */
-@property --fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
-@keyframes fade-in-edge { to { --fade: 12px; } }
-.tab-scroll {
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade));
-  animation: fade-in-edge linear both;
-  animation-timeline: scroll(self);
-  animation-range: 0 24px;
-}
-
 /* Queued download: the hourglass turns over every few seconds. */
 @keyframes glass-turn { 0%, 38% { rotate: 0deg; } 50%, 88% { rotate: 180deg; } 100% { rotate: 360deg; } }
 .queue-glass { animation: glass-turn 5s ease-in-out infinite; }
+
+/* A light that runs round a button's edge: dots following one another along the
+   border, each a step further from cyan to orange. A path keeps its speed even; a turning
+   gradient crawls along the middle of a wide button and races at its ends. */
+.lit-edge > i {
+  position: absolute; z-index: -10; width: 44px; aspect-ratio: 1; border-radius: 50%;
+  --hue: calc(200 + var(--i) * 16);
+  background: radial-gradient(closest-side, light-dark(oklch(0.58 0.21 var(--hue)), oklch(0.78 0.16 var(--hue))), transparent);
+  --lit: min(1, (14 - var(--i)) * 0.2); opacity: var(--lit);
+  offset-path: inset(1px round 11px); offset-rotate: 0deg;
+  animation: lit-edge 10s linear infinite backwards; animation-delay: calc(var(--i) * 0.1s);
+}
+/* One lap in 4s, then a 6s rest. */
+@keyframes lit-edge {
+  0% { offset-distance: 0%; opacity: 0; }
+  4%, 36% { opacity: var(--lit); }
+  40%, 100% { offset-distance: 100%; opacity: 0; }
+}
 
 /* ================================================================
    Animations turned off in the system. Movement goes; spinners, the copy
@@ -374,6 +390,7 @@
   *, *::before, *::after { transition: none !important; }
   ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
   .count { animation: none; --n: var(--to); }
+  .lit-edge > i { display: none; }
   .daywave > span > i, .ring-fill, .queue-glass { animation: none; }
   @keyframes tip-in { from { opacity: 0; } }
 }

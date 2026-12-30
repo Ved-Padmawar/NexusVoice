@@ -1,6 +1,6 @@
 [package]
 name = "nexusvoice"
-version = "1.26.2"
+version = "1.27.0"
 edition = "2021"
 
 [features]
@@ -80,6 +80,8 @@ keyring-core = "1"
 enigo = "0.6"
 
 [target.'cfg(windows)'.dependencies]
+# Copies keys without leaving them in clipboard history, which the plugin can't.
+arboard = { version = "3", default-features = false }
 windows = { version = "0.62", features = ["Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Graphics_Dxgi", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Security", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # GPU backends are dlopen'd at runtime, so one binary serves every accelerator.
 # The Vulkan module is built only under the `gpu` feature (release builds), which

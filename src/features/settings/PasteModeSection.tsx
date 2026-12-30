@@ -32,9 +32,9 @@ export function PasteModeSection() {
       icon={<ClipboardTextIcon size={16} weight="bold" />}
       title="Paste with"
       tip={TIP}
-      description={<p className="text-xs text-pretty text-muted">How the transcript gets into your app.</p>}
+      description={<p className="text-xs text-pretty text-muted">How it gets into your app.</p>}
     >
-      <div className="w-40 shrink-0">
+      <div className="w-36 shrink-0">
         <Select
           value={mode}
           options={MODES}

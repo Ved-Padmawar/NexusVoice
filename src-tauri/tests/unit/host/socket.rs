@@ -157,3 +157,13 @@ async fn a_device_is_greeted_answered_and_let_go_when_sharing_stops() {
     stop.cancel();
     while let Some(Ok(_)) = client.next().await {}
 }
+
+#[tokio::test]
+async fn starting_an_id_again_gives_up_on_its_first_dictation() {
+    let (outbox, _answers) = mpsc::unbounded_channel();
+    let mut connection = Connection::new(Stub(Arc::default()), outbox);
+    connection.start(8, Hints::default(), true);
+    let first = Arc::clone(&connection.dictations[&8].audio);
+    connection.start(8, Hints::default(), true);
+    assert!(first.cancelled(), "it would hold the engine for good");
+}
