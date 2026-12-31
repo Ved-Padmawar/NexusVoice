@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 import {
-  ArrowCircleUpIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, CheckCircleIcon, CpuIcon, DownloadSimpleIcon,
+  ArrowCircleUpIcon, ArrowClockwiseIcon, ArrowsClockwiseIcon, CheckCircleIcon, CircuitryIcon, CpuIcon, DownloadSimpleIcon,
   FolderOpenIcon, GraphicsCardIcon, LightningIcon, MemoryIcon, TrashIcon, WarningCircleIcon,
   WaveformIcon, XIcon,
 } from '@phosphor-icons/react'
 import { useSlice } from '../../shared/mirror'
 import { useAppStore } from '../../app/store/useAppStore'
 import logoUrl from '../../assets/logo.png'
-import { commands } from '../../shared/bindings'
+import { commands, type HardwareProfileResponse } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
 import { Button } from '../../shared/ui/Button'
 import { IconButton } from '../../shared/ui/IconButton'
@@ -99,11 +99,57 @@ function CudaRow({ backend }: { backend: string | null }) {
   )
 }
 
-function Fact({ icon, label, value, detail }: { icon: ReactNode; label: string; value?: string; detail?: string }) {
+/** Without the trademarks, and the memory some names end with: it has its own box. */
+const shortGpuName = (name: string) => name.replace(/\((R|TM)\)|\(\d+ ?GB\)$/gi, '').trim()
+
+function Stat({ icon, label, value, unit, className }: {
+  icon: ReactNode
+  label: string
+  value?: ReactNode
+  unit?: string
+  className?: string
+}) {
   return (
-    <SettingRow icon={icon} title={label} description={detail && <Detail>{detail}</Detail>}>
-      <span className="truncate text-sm text-fg-2 tabular-nums">{value ?? 'Detecting…'}</span>
-    </SettingRow>
+    <div className={cn('min-w-0 flex-1 px-4 py-2.5', className)}>
+      <dt className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted">
+        <span className="text-accent-ink">{icon}</span>{label}
+      </dt>
+      <dd className="mt-0.5 truncate text-lg font-bold tracking-tight text-fg tabular-nums">
+        {value ?? '…'}
+        {unit && value != null && <span className="ml-1 text-sm font-normal tracking-normal text-muted">{unit}</span>}
+      </dd>
+    </div>
+  )
+}
+
+/** The graphics card, over what it and the PC have to work with. */
+function Specs({ profile }: { profile?: HardwareProfileResponse }) {
+  const onServer = useOnServer()
+  const computer = useComputerName()
+  const backend = profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())
+  // Rust reports no memory when it finds no graphics card.
+  const noGpu = profile?.vramGb === 0
+
+  let gpu = 'Detecting…'
+  if (profile) gpu = noGpu ? 'No graphics card' : shortGpuName(profile.gpuName)
+
+  return (
+    <>
+      <div className="flex flex-1 items-center gap-3.5 rounded-t-2xl bg-[radial-gradient(75%_150%_at_0_50%,var(--accent-soft),transparent_75%)] p-4">
+        <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-field text-accent-ink ring-1 ring-line-soft ring-inset">
+          <GraphicsCardIcon size={24} weight="bold" />
+        </span>
+        <div className="min-w-0">
+          <Detail>Graphics</Detail>
+          <p className="text-lg font-bold tracking-tight text-balance text-fg">{gpu}</p>
+        </div>
+      </div>
+      <dl className="flex divide-x divide-line-soft">
+        {!noGpu && <Stat icon={<CircuitryIcon size={14} weight="bold" />} label="VRAM" value={profile?.vramGb} unit="GB" />}
+        <Stat icon={<MemoryIcon size={14} weight="bold" />} label="Memory" value={profile?.ramGb} unit="GB" />
+        <Stat icon={<CpuIcon size={14} weight="bold" />} label="Transcribes with" value={onServer ? computer : backend} className="flex-[1.35]" />
+      </dl>
+    </>
   )
 }
 
@@ -157,7 +203,6 @@ function Storage() {
 export function AboutPage() {
   const { data: profile, isPlaceholderData } = useHardwareProfile()
   const onServer = useOnServer()
-  const computer = useComputerName()
 
   const openLogs = () => {
     commands.openLogsFolder().catch(e => toastError(e, 'Could not open the logs folder'))
@@ -183,18 +228,7 @@ export function AboutPage() {
       <div className="grid gap-5 @2xl:grid-cols-2">
         <Section title="This PC">
           <SettingsCard className="flex-1 *:last:flex-none">
-            <Fact
-              icon={<GraphicsCardIcon size={16} weight="bold" />}
-              label="Graphics"
-              value={profile?.gpuName}
-              detail={profile?.vramGb ? `${profile.vramGb} GB VRAM` : undefined}
-            />
-            <Fact icon={<MemoryIcon size={16} weight="bold" />} label="Memory" value={profile && `${profile.ramGb} GB`} />
-            <Fact
-              icon={<CpuIcon size={16} weight="bold" />}
-              label="Transcribes with"
-              value={onServer ? computer : profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())}
-            />
+            <Specs profile={profile} />
             <CudaRow backend={isPlaceholderData ? null : profile?.executionProvider ?? null} />
           </SettingsCard>
         </Section>

@@ -27,7 +27,7 @@ export const LanguageSection = memo(function LanguageSection() {
   else if (kept) tip = 'Saved. This recording keeps the previous one.'
 
   return (
-    <span data-tip={tip} data-tip-pos="bottom" data-tip-align="end" className="block w-40 shrink-0">
+    <span data-tip={tip} data-tip-pos="bottom" data-tip-align="end" className="block w-44 shrink-0">
       <LanguageSelect value={selected} languages={languages} onChange={choose} disabled={!supported} />
     </span>
   )

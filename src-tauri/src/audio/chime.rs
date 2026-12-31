@@ -76,7 +76,7 @@ pub struct Chime {
     commands: mpsc::Sender<Command>,
     /// Cleared by [`Self::cancel`], so a chime still waiting on the output never sounds late.
     wanted: Arc<AtomicBool>,
-    /// Mirrors the keep-ready microphone: the output is never released as idle.
+    /// Mirrors a microphone that is always on: the output is never released as idle.
     keep_open: Arc<AtomicBool>,
 }
 

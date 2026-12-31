@@ -1,13 +1,13 @@
-import { EyeSlashIcon } from '@phosphor-icons/react'
-import { Select } from '../../shared/ui/Select'
+import { EyeIcon, EyeSlashIcon, TimerIcon } from '@phosphor-icons/react'
+import { Select, type SelectOption } from '../../shared/ui/Select'
 import { SettingRow } from './SettingRow'
 import { usePillSetting } from './queries'
 import type { PillWhenIdle } from '../../shared/types'
 
-const OPTIONS: { value: PillWhenIdle; label: string }[] = [
-  { value: 'show', label: 'Keep showing' },
-  { value: 'hide', label: 'Hide' },
-  { value: 'linger', label: 'Hide after 3 s' },
+const OPTIONS: SelectOption<PillWhenIdle>[] = [
+  { value: 'show', label: 'Keep showing', icon: <EyeIcon size={14} weight="fill" /> },
+  { value: 'hide', label: 'Hide', icon: <EyeSlashIcon size={14} weight="fill" /> },
+  { value: 'linger', label: 'Hide after 3 s', icon: <TimerIcon size={14} weight="fill" /> },
 ]
 
 export function PillWhenIdleSection() {

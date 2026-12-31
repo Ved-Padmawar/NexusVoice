@@ -1,8 +1,8 @@
 import { CleanSpeechToggle } from './CleanSpeechToggle'
 import { FormattingToggle } from './FormattingToggle'
 import { HotkeySection } from './HotkeySection'
-import { KeepMicOpenToggle } from './KeepMicOpenToggle'
 import { MicrophoneSection } from './MicrophoneSection'
+import { MicWhenIdleSection } from './MicWhenIdleSection'
 import { PasteModeSection } from './PasteModeSection'
 import { SavedAudioSection } from './SavedAudioSection'
 import { Section, SettingsCard } from './SettingRow'
@@ -26,7 +26,7 @@ export function RecordingPage() {
       <Section title="Microphone">
         <SettingsCard>
           <MicrophoneSection />
-          <KeepMicOpenToggle />
+          <MicWhenIdleSection />
           <StartSoundToggle />
         </SettingsCard>
       </Section>

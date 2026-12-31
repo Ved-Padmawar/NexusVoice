@@ -17,7 +17,7 @@ import { SERVER_ICONS } from './serverIcons'
 
 const ICON_OPTIONS = (Object.keys(SERVER_ICONS) as ServerIcon[]).map(value => {
   const { label, Icon } = SERVER_ICONS[value]
-  return { value, label, icon: <Icon size={14} weight="bold" /> }
+  return { value, label, icon: <Icon size={14} weight="fill" /> }
 })
 
 /** The saved servers, or the form that adds or changes one. */

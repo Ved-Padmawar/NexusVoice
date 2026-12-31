@@ -20,6 +20,8 @@ const listFailed = (e: unknown) => toastError(e, 'Could not list microphones')
 const saveDevice = (value: string) => commands.setInputDevice(value === DEFAULT_VALUE ? null : value)
 const saveFailed = (e: unknown) => toastError(e, 'Could not set microphone')
 
+const MIC = <MicrophoneIcon size={14} weight="fill" />
+
 /** Numbers identical mics so each can be told apart. */
 function labelled(devices: InputDevice[]) {
   const shared = new Set(devices.filter((d, i) => devices.findIndex(o => o.name === d.name) !== i).map(d => d.name))
@@ -66,10 +68,10 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
   // The default device is represented by the "Default - <name>" sentinel, so
   // it gets no row of its own.
   const options = [
-    { value: DEFAULT_VALUE, label: defaultLabel ? `Default - ${defaultLabel}` : 'Default', dividerAfter: true },
+    { value: DEFAULT_VALUE, label: defaultLabel ? `Default - ${defaultLabel}` : 'Default', icon: MIC, dividerAfter: true },
     ...listed
       .filter(d => !d.isDefault && !d.name.startsWith('Default'))
-      .map(d => ({ value: d.id, label: d.label })),
+      .map(d => ({ value: d.id, label: d.label, icon: MIC })),
   ]
 
   return (

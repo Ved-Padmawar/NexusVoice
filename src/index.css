@@ -172,6 +172,20 @@
   }
 }
 
+/* A smoother corner, larger to look as round as the `rounded-*` beside it,
+   which stays where the webview has no `corner-shape` (macOS and Linux). */
+@utility squircle-* {
+  @supports (corner-shape: squircle) {
+    corner-shape: squircle;
+    border-radius: --value([length]) !important;
+  }
+}
+
+/* Scrolls without a bar: the list's rows keep their full width. */
+@utility scrollbar-none {
+  &::-webkit-scrollbar { display: none; }
+}
+
 /* Off, but still readable: 3:1 in every theme. */
 @utility dimmed {
   opacity: 0.75;

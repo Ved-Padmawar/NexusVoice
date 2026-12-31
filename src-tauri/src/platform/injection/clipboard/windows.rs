@@ -66,9 +66,7 @@ use crate::sync::lock_recovering;
 
 const CLASS_NAME: PCWSTR = w!("NexusVoicePaste");
 const TIMER_ID: usize = 1;
-/// The first tick sends the chord at the earliest, which also gives clipboard
-/// watchers time to read first and be told apart from the target.
-const TICK_MS: u32 = 25;
+const TICK_MS: u32 = 10;
 /// Formats larger than this are not snapshotted.
 const MAX_FORMAT_BYTES: usize = 64 * 1024 * 1024;
 /// Markers that keep the transcript out of clipboard history and sync.
@@ -77,8 +75,8 @@ const PRIVACY_FORMATS: [(PCWSTR, u32); 3] = [
     (w!("CanIncludeInClipboardHistory"), 0),
     (w!("CanUploadToCloudClipboard"), 0),
 ];
-/// Another app can hold the clipboard open for a moment; retry this long.
-const OPEN_ATTEMPTS: u32 = 5;
+/// Another app can hold the clipboard open for a while; retry for a second.
+const OPEN_ATTEMPTS: u32 = 100;
 const OPEN_RETRY: Duration = Duration::from_millis(10);
 
 /// Where our previous paste went and the last character it ended with.
@@ -660,7 +658,6 @@ fn text_format() -> u32 {
 struct ClipboardGuard;
 
 impl ClipboardGuard {
-    /// Retries briefly: another app may hold the clipboard for a moment.
     fn open(hwnd: HWND) -> Option<Self> {
         for attempt in 0..OPEN_ATTEMPTS {
             if attempt > 0 {

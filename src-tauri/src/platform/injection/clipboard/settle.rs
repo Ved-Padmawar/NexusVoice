@@ -3,6 +3,10 @@
 
 use std::time::{Duration, Instant};
 
+/// Shortest wait before the chord. Clipboard watchers read as soon as the
+/// clipboard changes; one still reading when the target pastes blocks it.
+const WATCHER_HEAD_START: Duration = Duration::from_millis(30);
+
 /// Longest the chord waits for held modifiers, which would turn Ctrl+V into
 /// another shortcut, and for other apps to close the clipboard.
 const CHORD_PATIENCE: Duration = Duration::from_secs(1);
@@ -130,9 +134,10 @@ impl Timeline {
             return Step::Settle;
         }
         let Some(sent) = self.chord_sent_at else {
-            return if !blocked {
+            let waited = now.duration_since(self.published_at);
+            return if !blocked && waited >= WATCHER_HEAD_START {
                 Step::SendChord
-            } else if now.duration_since(self.published_at) >= CHORD_PATIENCE {
+            } else if blocked && waited >= CHORD_PATIENCE {
                 Step::GiveUp
             } else {
                 Step::Wait

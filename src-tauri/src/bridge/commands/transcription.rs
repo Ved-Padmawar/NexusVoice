@@ -4,7 +4,7 @@ use tauri::{AppHandle, State};
 
 use crate::mirror::Committed;
 use crate::session::{recorder::Action, Recorder};
-use crate::settings::Settings;
+use crate::settings::{MicWhenIdle, Settings};
 
 use super::error::ApiError;
 
@@ -75,12 +75,12 @@ pub fn set_input_device(
 }
 
 #[tauri::command]
-pub fn set_keep_mic_open(
+pub fn set_mic_when_idle(
     settings: State<'_, Settings>,
     recorder: State<'_, Recorder>,
-    keep: bool,
+    choice: MicWhenIdle,
 ) -> Result<Committed, ApiError> {
-    let committed = settings.set_keep_mic_open(keep)?;
-    recorder.set_keep_mic_open(keep);
+    let committed = settings.set_mic_when_idle(choice)?;
+    recorder.set_mic_when_idle(choice);
     Ok(committed)
 }

@@ -14,7 +14,7 @@ export const SETTINGS_INDEX: Entry[] = [
   { title: 'Dictation', page: 'recording', also: 'shortcut hotkey hands-free toggle key' },
   { title: 'Finish dictation', page: 'recording', also: 'shortcut hotkey commit save key' },
   { title: 'Microphone', page: 'recording', also: 'input device audio' },
-  { title: 'Keep the microphone ready', page: 'recording', also: 'clipped first word open fast' },
+  { title: 'Microphone when not recording', page: 'recording', also: 'keep ready open pause close clipped first word fast icon' },
   { title: 'Sound when recording starts', page: 'recording', also: 'chime beep' },
   { title: 'Saved audio', page: 'recording', also: 'history recordings wav delete keep' },
   { title: 'Runs on', page: 'models', also: 'server this pc share remote' },

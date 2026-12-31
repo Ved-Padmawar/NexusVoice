@@ -16,8 +16,8 @@ type Props = {
   /** The trigger, when the panel uses a different element for positioning. */
   focusRef?: RefObject<HTMLElement | null>
   placement?: Placement
-  /** At least as wide as the anchor, wider when the content needs it. */
-  anchorMinWidth?: boolean
+  /** Exactly as wide as the anchor. */
+  anchorWidth?: boolean
   /** Gap between anchor and panel. */
   offset?: number
   'aria-label'?: string
@@ -25,7 +25,7 @@ type Props = {
   children: ReactNode
 }
 
-type Position = { top: number; left: number; minWidth?: number; above: boolean }
+type Position = { top: number; left: number; width?: number; above: boolean }
 
 const MARGIN = 8
 
@@ -33,7 +33,7 @@ const MARGIN = 8
  *  flips above the trigger when there is no room below, and closes on Escape
  *  or a click outside it and any popover opened from it. */
 export function Popover({
-  open, onOpenChange, anchorRef, focusRef = anchorRef, placement = 'bottom-start', anchorMinWidth = false, offset = 6,
+  open, onOpenChange, anchorRef, focusRef = anchorRef, placement = 'bottom-start', anchorWidth = false, offset = 6,
   'aria-label': label, className, children,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null)
@@ -57,7 +57,7 @@ export function Popover({
     const panel = panelRef.current
     if (!anchor || !panel) return
     const a = anchor.getBoundingClientRect()
-    const w = anchorMinWidth ? Math.max(a.width, panel.offsetWidth) : panel.offsetWidth
+    const w = anchorWidth ? a.width : panel.offsetWidth
     const h = panel.offsetHeight
     if (placement === 'side') {
       const left = a.left - offset - w >= MARGIN ? a.left - offset - w : a.right + offset
@@ -70,8 +70,8 @@ export function Popover({
     const top = Math.max(MARGIN, Math.min(above ? a.top - offset - h : a.bottom + offset, window.innerHeight - h - MARGIN))
     let left = placement === 'bottom-end' ? a.right - w : a.left
     left = Math.min(Math.max(MARGIN, left), window.innerWidth - w - MARGIN)
-    setPos({ top, left, minWidth: anchorMinWidth ? a.width : undefined, above })
-  }, [anchorRef, anchorMinWidth, offset, placement])
+    setPos({ top, left, width: anchorWidth ? a.width : undefined, above })
+  }, [anchorRef, anchorWidth, offset, placement])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -126,7 +126,7 @@ export function Popover({
       )}
       // Hidden until first placed (before paint), so it never shows in the wrong place.
       style={{
-        ...(pos ? { top: pos.top, left: pos.left, minWidth: pos.minWidth } : { top: 0, left: 0, visibility: 'hidden' }),
+        ...(pos ? { top: pos.top, left: pos.left, width: pos.width } : { top: 0, left: 0, visibility: 'hidden' }),
         ['--dy' as string]: pos?.above ? '4px' : '-4px',
       } satisfies CSSProperties}
     >

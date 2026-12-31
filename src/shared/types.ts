@@ -3,6 +3,7 @@ export type {
   TranscriptResponse_Serialize as Transcript,
   DictionaryResponse as DictionaryEntry,
   UsageStatsResponse as UsageStats,
+  MicWhenIdle,
   ModelUnload,
   PasteMode,
   CudaStatus_Serialize as CudaStatus,

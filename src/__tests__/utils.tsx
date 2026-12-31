@@ -31,7 +31,7 @@ const DEFAULT_SETTINGS: SettingsView = {
   language: { supported: false, options: [] },
   modelUnload: 'never',
   inputDevice: null,
-  keepMicOpen: false,
+  micWhenIdle: 'pause',
   savedAudio: { enabled: true, keep: 10 },
   pasteMode: 'auto',
   cleanSpeech: false,

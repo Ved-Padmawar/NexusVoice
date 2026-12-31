@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use super::{
     Landing, Step, Timeline, CHORD_PATIENCE, FAILED_CHORD_TIMEOUT, QUIET_PERIOD, READ_TIMEOUT,
-    UNSURE_QUIET_PERIOD,
+    UNSURE_QUIET_PERIOD, WATCHER_HEAD_START,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -21,10 +21,12 @@ fn sent(t0: Instant, ok: bool) -> (Timeline, Instant) {
 }
 
 #[test]
-fn the_chord_waits_while_blocked_and_is_given_up_in_the_end() {
+fn the_chord_waits_for_watchers_and_while_blocked_and_is_given_up_in_the_end() {
     let t0 = Instant::now();
     let timeline = Timeline::new(t0);
-    assert_eq!(timeline.next_step(t0, false), Step::SendChord);
+    let ready = t0 + WATCHER_HEAD_START;
+    assert_eq!(timeline.next_step(before(ready), false), Step::Wait);
+    assert_eq!(timeline.next_step(ready, false), Step::SendChord);
     assert_eq!(
         timeline.next_step(before(t0 + CHORD_PATIENCE), true),
         Step::Wait

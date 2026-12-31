@@ -111,7 +111,6 @@ pub fn run(context: tauri::Context) {
         }))
         .plugin(log_plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(specta_builder.invoke_handler())
@@ -166,9 +165,14 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Host::new());
     app.manage(Recorder::new());
     app.state::<Recorder>()
-        .set_keep_mic_open(app.state::<Settings>().keep_mic_open());
+        .set_mic_when_idle(app.state::<Settings>().mic_when_idle());
+    // macOS would ask for the microphone before it is needed.
+    if cfg!(windows) {
+        app.state::<Recorder>().ready_mic(&app.state::<Settings>());
+    }
     Recorder::follow_engine(app.handle());
     app.manage(Hotkeys::new());
+    Hotkeys::listen(app.handle());
     app.manage(Recordings::open(app_data_dir.join("recordings")));
     app.manage(Jobs::new());
 

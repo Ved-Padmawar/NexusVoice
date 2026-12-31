@@ -18,7 +18,7 @@ export const commands = {
 	listInputDevices: (options?: InvokeOptions) => __TAURI_INVOKE<InputDeviceInfo[]>("list_input_devices", undefined, options),
 	/** Choose an input device by id; `None` follows the OS default. */
 	setInputDevice: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_input_device", { id }, options),
-	setKeepMicOpen: (keep: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_keep_mic_open", { keep }, options),
+	setMicWhenIdle: (choice: MicWhenIdle, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_mic_when_idle", { choice }, options),
 	pauseDictation: (options?: InvokeOptions) => __TAURI_INVOKE<null>("pause_dictation", undefined, options),
 	resumeDictation: (options?: InvokeOptions) => __TAURI_INVOKE<null>("resume_dictation", undefined, options),
 	commitDictation: (options?: InvokeOptions) => __TAURI_INVOKE<null>("commit_dictation", undefined, options),
@@ -669,6 +669,13 @@ export type Link =
 /**  Tried again and again. */
 { kind: "offline"; message: string };
 
+/**  What happens to the microphone a minute after a recording. */
+export type MicWhenIdle =
+/**  Let go of it; the next recording opens it again, which takes a moment. */
+"close" |
+/**  Stop listening but stay set up, so the next recording starts at once. */
+"pause" | "keepOpen";
+
 /**  A model download was cancelled, from any window. */
 export type ModelDownloadCancelled = {
 	id: string,
@@ -1119,7 +1126,7 @@ export type SettingsView_Deserialize = {
 	modelUnload: ModelUnload,
 	/**  Input device id; `None` follows the OS default. */
 	inputDevice?: string | null,
-	keepMicOpen: boolean,
+	micWhenIdle: MicWhenIdle,
 	savedAudio: SavedAudio_Deserialize,
 	pasteMode: PasteMode,
 	/**  Take out fillers and false starts with the cleanup model. */
@@ -1146,7 +1153,7 @@ export type SettingsView_Serialize = {
 	modelUnload: ModelUnload,
 	/**  Input device id; `None` follows the OS default. */
 	inputDevice: string | null,
-	keepMicOpen: boolean,
+	micWhenIdle: MicWhenIdle,
 	savedAudio: SavedAudio_Serialize,
 	pasteMode: PasteMode,
 	/**  Take out fillers and false starts with the cleanup model. */

@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.27.0-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.27.1-violet?style=flat-square)
 
 </div>
 
@@ -39,7 +39,7 @@ NexusVoice is a push-to-talk voice transcription tool that lives in your system 
 - **Push-to-talk** — hold any custom hotkey to record, release to transcribe and paste
 - **Live streaming transcription** — your speech is transcribed as you talk, so there's barely anything left to process when you release the hotkey
 - **Dictation Mode** — a hands-free alternative: press a hotkey to start, then pause/resume and save from the pill or by hotkey — ideal for longer, uninterrupted dictation
-- **Microphone selection** — pick which input device records your voice (Settings → Recording); defaults to the system default and falls back to it automatically if your chosen mic is unplugged. An optional **Keep ready** switch holds the mic open between recordings instead of releasing it after 60 seconds idle
+- **Microphone selection** — pick which input device records your voice (Settings → Recording); defaults to the system default and falls back to it automatically if your chosen mic is unplugged. After 60 seconds idle the mic pauses, so your next recording still starts at once; you can have it stay on or close instead
 - **100% local** — transcription runs entirely on your machine, nothing is sent to the cloud
 - **Your own server (optional)** — transcribe on another computer of yours, such as one with a better GPU, by [connecting to NexusVoice there](#use-another-pc-as-a-server-optional). Off by default
 - **GPU-accelerated** — Vulkan on NVIDIA, AMD and Intel GPUs, with optional CUDA on NVIDIA; falls back to CPU

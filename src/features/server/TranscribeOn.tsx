@@ -20,27 +20,28 @@ export function TranscribeOn({ onSettings }: { onSettings: () => void }) {
     <span className="block w-44 shrink-0">
       <Select
         aria-label="Transcribe on"
-        icon={offline ? <WarningCircleIcon size={14} weight="bold" className="text-danger" /> : undefined}
+        icon={offline ? <WarningCircleIcon size={14} weight="fill" className="text-danger" /> : undefined}
         value={server ? String(server.id) : HERE}
         options={[
-          { value: HERE, label: 'This PC', icon: <DesktopIcon size={14} weight="bold" />, dividerAfter: saved.length === 0 },
+          { value: HERE, label: 'This PC', icon: <DesktopIcon size={14} weight="fill" />, dividerAfter: true },
           ...saved.map((s, i) => {
             const { Icon } = SERVER_ICONS[s.icon]
             return {
               value: String(s.id),
               label: s.name,
-              icon: <Icon size={14} weight="bold" />,
+              icon: <Icon size={14} weight="fill" />,
+              heading: i === 0 ? 'Other PCs' : undefined,
               dividerAfter: i === saved.length - 1,
             }
           }),
-          { value: SETTINGS, label: 'Server settings', icon: <GearIcon size={14} weight="bold" /> },
+          { value: SETTINGS, label: 'Server settings', icon: <GearIcon size={14} weight="fill" /> },
         ]}
         onChange={value => {
           if (value === SETTINGS) onSettings()
           else choose(value === HERE ? null : Number(value))
         }}
         className={cn(
-          'h-8 rounded-lg text-xs font-semibold',
+          'h-8',
           server && !offline && 'bg-accent-soft text-accent-ink ring-accent-line',
           offline && 'ring-danger/40',
         )}

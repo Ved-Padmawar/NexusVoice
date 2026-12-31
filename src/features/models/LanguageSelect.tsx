@@ -1,8 +1,18 @@
+import { useMemo } from 'react'
 import { TranslateIcon } from '@phosphor-icons/react'
-import { Select } from '../../shared/ui/Select'
+import { Select, type SelectOption } from '../../shared/ui/Select'
 
 /** Matches `models::language::AUTO`. */
 export const AUTO = 'auto'
+
+const TRANSLATE = <TranslateIcon size={14} weight="fill" />
+
+function toOption({ code, name }: { code: string; name: string }): SelectOption<string> {
+  if (code === AUTO) return { value: code, label: name, icon: <span className="min-w-5.5">{TRANSLATE}</span>, dividerAfter: true }
+  // Without the region: `de` for `de-DE`.
+  const language = code.split(/[-_]/)[0]
+  return { value: code, label: name, icon: <span className="min-w-5.5 text-xs uppercase">{language}</span> }
+}
 
 /** The dictation language dropdown: auto-detect, a divider, then the languages. */
 export function LanguageSelect({ value, languages, onChange, disabled }: {
@@ -11,7 +21,7 @@ export function LanguageSelect({ value, languages, onChange, disabled }: {
   onChange: (code: string) => void
   disabled?: boolean
 }) {
-  const options = languages.map(l => ({ value: l.code, label: l.name, dividerAfter: l.code === AUTO }))
+  const options = useMemo(() => languages.map(toOption), [languages])
   return (
     <Select
       value={value}
@@ -19,10 +29,10 @@ export function LanguageSelect({ value, languages, onChange, disabled }: {
       onChange={(code) => { if (code !== value) onChange(code) }}
       aria-label="Language"
       placeholder="Language"
-      icon={<TranslateIcon size={14} weight="bold" />}
-      searchPlaceholder={`Search ${options.filter(o => o.value !== AUTO).length} languages`}
+      icon={TRANSLATE}
+      searchPlaceholder="Search languages"
       disabled={disabled}
-      className="h-8 rounded-lg text-xs font-semibold"
+      className="h-8"
     />
   )
 }

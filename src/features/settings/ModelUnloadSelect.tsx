@@ -1,16 +1,19 @@
+import { InfinityIcon, TimerIcon } from '@phosphor-icons/react'
 import { commands } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
-import { Select } from '../../shared/ui/Select'
+import { Select, type SelectOption } from '../../shared/ui/Select'
 import { useSetting } from './queries'
 import type { ModelUnload } from '../../shared/types'
 
-const OPTIONS: { value: ModelUnload; label: string }[] = [
-  { value: 'never', label: 'Never' },
-  { value: 'after2Minutes', label: '2 min' },
-  { value: 'after5Minutes', label: '5 min' },
-  { value: 'after10Minutes', label: '10 min' },
-  { value: 'after15Minutes', label: '15 min' },
-  { value: 'after1Hour', label: '1 hour' },
+const TIMER = <TimerIcon size={14} weight="fill" />
+
+const OPTIONS: SelectOption<ModelUnload>[] = [
+  { value: 'never', label: 'Never', icon: <InfinityIcon size={14} weight="bold" /> },
+  { value: 'after2Minutes', label: '2 min', icon: TIMER },
+  { value: 'after5Minutes', label: '5 min', icon: TIMER },
+  { value: 'after10Minutes', label: '10 min', icon: TIMER },
+  { value: 'after15Minutes', label: '15 min', icon: TIMER },
+  { value: 'after1Hour', label: '1 hour', icon: TIMER },
 ]
 
 const saveUnload = (policy: ModelUnload) => commands.setModelUnload(policy)
@@ -26,7 +29,7 @@ export function ModelUnloadSelect() {
         options={OPTIONS}
         onChange={(v) => { if (v !== policy) choose(v) }}
         aria-label="Unload when idle"
-        className="h-8 text-xs font-semibold ring-line-soft"
+        className="h-8"
       />
     </span>
   )

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import {
-  BookOpenTextIcon, PencilSimpleIcon, PlusIcon, TrashIcon,
+  BookOpenTextIcon, ChartBarIcon, ClockIcon, PencilSimpleIcon, PlusIcon, SortAscendingIcon, TrashIcon,
 } from '@phosphor-icons/react'
 import { PageTitle } from '../../app/PageTitle'
 import { useDictionary, useUpdateDictionary, useDeleteDictionaryEntry } from './queries'
@@ -15,9 +15,9 @@ import { TextInput } from '../../shared/ui/TextInput'
 
 type SortKey = 'hits' | 'az' | 'recent'
 const SORTS: SelectOption<SortKey>[] = [
-  { value: 'hits', label: 'Most used' },
-  { value: 'az', label: 'A to Z' },
-  { value: 'recent', label: 'Newest first' },
+  { value: 'hits', label: 'Most used', icon: <ChartBarIcon size={14} weight="fill" /> },
+  { value: 'az', label: 'A to Z', icon: <SortAscendingIcon size={14} weight="bold" /> },
+  { value: 'recent', label: 'Newest first', icon: <ClockIcon size={14} weight="fill" /> },
 ]
 
 const NEW = 'new'
@@ -171,7 +171,9 @@ export function Dictionary() {
           className="h-8.5"
         />
         {/* Fixed width, so a pick doesn't move the button beside it. */}
-        <Select aria-label="Sort words" prefix="Sort:" value={sort} options={SORTS} onChange={setSort} className="h-8.5 w-44 shrink-0" />
+        <div className="w-44 shrink-0">
+          <Select aria-label="Sort words" prefix="Sort:" value={sort} options={SORTS} onChange={setSort} className="h-8.5" />
+        </div>
         <Button variant="tinted" size="lg" className="h-8.5 px-3.5 text-sm" onClick={() => startEdit(NEW)}>
           <PlusIcon size={14} weight="bold" />Add word
         </Button>

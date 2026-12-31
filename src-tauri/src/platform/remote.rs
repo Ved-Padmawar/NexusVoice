@@ -1,7 +1,7 @@
 //! The app's own command-line flags: dictation triggers for sessions where a
 //! global hotkey cannot work, and [`BACKGROUND_FLAG`]. Commands are `crate::cli`.
 //!
-//! Wayland compositors own key grabs, so `tauri-plugin-global-shortcut` cannot
+//! Wayland compositors own key grabs, so `global-hotkey` cannot
 //! register a system-wide shortcut there. Instead the user binds a command in
 //! their desktop's keyboard settings, and that command reaches the running
 //! instance either as CLI arguments (via `tauri-plugin-single-instance`) or as

@@ -1,6 +1,6 @@
 [package]
 name = "nexusvoice"
-version = "1.27.0"
+version = "1.27.1"
 edition = "2021"
 
 [features]
@@ -17,7 +17,8 @@ tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"]
 specta = "=2.0.0-rc.29"
 specta-typescript = "0.0.16"
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
-tauri-plugin-global-shortcut = "2"
+# Used directly: the version Tauri's plugin pins notices a released key late.
+global-hotkey = "0.11"
 tauri-plugin-clipboard-manager = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"

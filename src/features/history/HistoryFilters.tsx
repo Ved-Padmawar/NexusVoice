@@ -1,5 +1,6 @@
 import { useRef, useState, type MouseEvent } from 'react'
-import { ArrowCounterClockwiseIcon, CalendarBlankIcon, CaretLeftIcon, CaretRightIcon, FunnelSimpleIcon, XIcon } from '@phosphor-icons/react'
+import { ArrowCounterClockwiseIcon, CalendarBlankIcon, CaretLeftIcon, CaretRightIcon, FunnelSimpleIcon, SquaresFourIcon, XIcon } from '@phosphor-icons/react'
+import { appIcon } from './appIcon'
 import { Button } from '../../shared/ui/Button'
 import { Field } from '../../shared/ui/Field'
 import { Chip } from '../../shared/ui/Chip'
@@ -253,9 +254,12 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
                 aria-label="App"
                 value={app ?? ''}
                 onChange={value => setApp(value || null)}
-                options={[{ value: '', label: 'All apps', dividerAfter: true }, ...apps.map(name => ({ value: name, label: name }))]}
+                options={[
+                  { value: '', label: 'All apps', icon: <SquaresFourIcon size={14} weight="fill" />, dividerAfter: true },
+                  ...apps.map(name => ({ value: name, label: name, icon: appIcon(name) })),
+                ]}
                 searchPlaceholder="Search apps"
-                className="h-8 px-2.5 text-xs"
+                className="h-8"
               />
             </Field>
           )}

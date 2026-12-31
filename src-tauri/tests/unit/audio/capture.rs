@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use super::{collapse_devices, grant_arm, InputDevice, MicStream};
 
 fn entry(id: &str, name: &str) -> (String, String) {
@@ -110,4 +112,22 @@ fn a_disarm_while_the_device_opens_stays_disarmed() {
     grant_arm(&mic.shared);
     assert!(!mic.is_armed());
     assert!(!mic.shared.captures());
+}
+
+#[test]
+fn a_paused_stream_that_fails_to_resume_does_not_fail_the_recording() {
+    let mic = MicStream::new();
+    mic.arm();
+    mic.shared.resuming.store(true, Ordering::SeqCst);
+    mic.shared
+        .stream_died("device unplugged while paused".into());
+    // A fresh stream takes over, so the start keeps waiting for its sound.
+    assert!(mic.is_dead());
+    assert!(!*mic.ready_signal().0.lock().unwrap());
+    assert!(mic.take_error().is_none());
+
+    mic.shared.resuming.store(false, Ordering::SeqCst);
+    mic.shared.stream_died("device unplugged".into());
+    assert!(*mic.ready_signal().0.lock().unwrap());
+    assert!(mic.take_error().is_some());
 }

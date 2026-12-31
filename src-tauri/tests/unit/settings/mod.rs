@@ -23,7 +23,7 @@ fn a_file_from_before_newer_settings_keeps_its_choices() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join(FILE_NAME),
-        r#"{ "version": 1, "model": "whisper-small", "keepMicOpen": true, "server": { "saved": [
+        r#"{ "version": 1, "model": "whisper-small", "cleanSpeech": true, "server": { "saved": [
             { "id": 1, "name": "GPU", "address": "http://gpu:7870", "hasKey": false, "model": null }
         ] } }"#,
     )
@@ -31,7 +31,8 @@ fn a_file_from_before_newer_settings_keeps_its_choices() {
     let settings = load(dir.path());
 
     assert_eq!(settings.model().as_deref(), Some("whisper-small"));
-    assert!(settings.keep_mic_open());
+    assert!(settings.clean_speech());
+    assert_eq!(settings.mic_when_idle(), MicWhenIdle::Pause);
     assert_eq!(settings.saved_audio(), SavedAudio::default());
     assert_eq!(settings.read(|f| f.paste_mode), PasteMode::Auto);
     assert_eq!(settings.saved_server(1).unwrap().icon, ServerIcon::Server);
@@ -57,25 +58,14 @@ fn changes_survive_a_restart() {
 }
 
 #[test]
-fn the_microphone_is_released_when_idle_until_asked_otherwise() {
+fn the_microphone_pauses_when_idle_until_asked_otherwise() {
     let dir = tempfile::tempdir().unwrap();
     {
         let settings = load(dir.path());
-        assert!(!settings.keep_mic_open());
-        settings.set_keep_mic_open(true).unwrap();
+        assert_eq!(settings.mic_when_idle(), MicWhenIdle::Pause);
+        settings.set_mic_when_idle(MicWhenIdle::Close).unwrap();
     }
-    assert!(load(dir.path()).keep_mic_open());
-}
-
-#[test]
-fn turning_the_microphone_hold_back_off_survives_a_restart() {
-    let dir = tempfile::tempdir().unwrap();
-    {
-        let settings = load(dir.path());
-        settings.set_keep_mic_open(true).unwrap();
-        settings.set_keep_mic_open(false).unwrap();
-    }
-    assert!(!load(dir.path()).keep_mic_open());
+    assert_eq!(load(dir.path()).mic_when_idle(), MicWhenIdle::Close);
 }
 
 #[test]

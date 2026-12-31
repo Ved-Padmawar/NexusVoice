@@ -1,11 +1,13 @@
 //! Global shortcuts: bound with the OS while the app runs, saved in settings.
 
+use std::cell::OnceCell;
 use std::time::Duration;
 
+use global_hotkey::hotkey::HotKey;
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use serde::Deserialize;
 use specta::Type;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::Mutex;
 
 use crate::mirror::{Committed, Patch, Slice, Store};
@@ -15,6 +17,11 @@ use crate::sync::lock_recovering;
 
 /// How long the key editor may hold the shortcuts released before they return.
 const CAPTURE_LEASE: Duration = Duration::from_secs(60);
+
+thread_local! {
+    /// The OS requires the main thread for it, so only `on_main_thread` uses it.
+    static MANAGER: OnceCell<GlobalHotKeyManager> = const { OnceCell::new() };
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +110,8 @@ pub struct Hotkeys {
     /// other.
     changing: Mutex<()>,
     bound: Store<Bound>,
+    /// What the OS holds for us, and the role each one plays.
+    registered: std::sync::Mutex<Vec<(HotKey, HotkeyKind)>>,
     /// Ends the current capture lease on its own if it is never released.
     lease_expiry: std::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
 }
@@ -112,18 +121,35 @@ impl Hotkeys {
         Self {
             changing: Mutex::new(()),
             bound: Store::new(Bound(HotkeyBindings::default())),
+            registered: std::sync::Mutex::default(),
             lease_expiry: std::sync::Mutex::new(None),
         }
+    }
+
+    /// Send presses and releases to the recorder. Called once, at startup.
+    pub fn listen(app: &AppHandle) {
+        let app = app.clone();
+        GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
+            let role = lock_recovering(&app.state::<Self>().registered)
+                .iter()
+                .find(|(hotkey, _)| hotkey.id() == event.id)
+                .map(|&(_, kind)| kind);
+            if let Some(action) = role.and_then(|kind| action_for(kind, event.state)) {
+                app.state::<Recorder>().dispatch(&app, action);
+            }
+        }));
     }
 
     /// Bind the saved shortcuts at startup, each on its own.
     pub async fn restore(&self, app: &AppHandle, settings: &Settings) {
         let _changing = self.changing.lock().await;
-        if let Err(e) = app.global_shortcut().unregister_all() {
-            log::error!("failed to clear hotkeys: {e}");
+        if let Err(e) = self.unbind_all(app) {
+            log::error!("failed to clear hotkeys: {e:?}");
             return;
         }
-        let bound = bind_available(&settings.hotkeys(), |kind, hotkey| bind(app, hotkey, kind));
+        let bound = bind_available(&settings.hotkeys(), |kind, hotkey| {
+            self.bind(app, hotkey, kind)
+        });
         self.bound.set(|b| b.0 = bound);
     }
 
@@ -151,14 +177,14 @@ impl Hotkeys {
 
         let mut next = bound.clone();
         kind.slot(&mut next).clone_from(&hotkey);
-        if let Err(e) = bind_all(app, &next) {
-            let _ = bind_all(app, &bound);
+        if let Err(e) = self.bind_all(app, &next) {
+            let _ = self.bind_all(app, &bound);
             return Err(e);
         }
         *kind.slot(&mut saved) = hotkey;
         // A shortcut that wasn't saved must not stay live for the session.
         let committed = settings.set_hotkeys(saved).map_err(|e| {
-            let _ = bind_all(app, &bound);
+            let _ = self.bind_all(app, &bound);
             HotkeyError::Save(e.to_string())
         })?;
         self.bound.set(|b| b.0 = next);
@@ -169,9 +195,7 @@ impl Hotkeys {
     /// Release every shortcut with the OS until `resume`, a `set`, or the lease expires.
     pub async fn suspend(&self, app: &AppHandle) -> Result<(), HotkeyError> {
         let _changing = self.changing.lock().await;
-        app.global_shortcut()
-            .unregister_all()
-            .map_err(|e| HotkeyError::Unregister(e.to_string()))?;
+        self.unbind_all(app)?;
 
         let handle = app.clone();
         let expiry = tauri::async_runtime::spawn(async move {
@@ -198,6 +222,40 @@ impl Hotkeys {
             expiry.abort();
         }
     }
+
+    /// Clear all shortcuts, then bind each requested one. If any fails, none
+    /// stays bound, so a partial set is never left live.
+    fn bind_all(&self, app: &AppHandle, bindings: &HotkeyBindings) -> Result<(), HotkeyError> {
+        self.unbind_all(app)?;
+        for kind in HotkeyKind::ALL {
+            let Some(hotkey) = kind.of(bindings) else {
+                continue;
+            };
+            if let Err(e) = self.bind(app, hotkey, kind) {
+                let _ = self.unbind_all(app);
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    fn bind(&self, app: &AppHandle, hotkey: &str, kind: HotkeyKind) -> Result<(), HotkeyError> {
+        let hotkey: HotKey = hotkey
+            .parse()
+            .map_err(|e| HotkeyError::Register(format!("{e}")))?;
+        on_main_thread(app, move |manager| manager.register(hotkey)).map_err(register_error)?;
+        lock_recovering(&self.registered).push((hotkey, kind));
+        Ok(())
+    }
+
+    fn unbind_all(&self, app: &AppHandle) -> Result<(), HotkeyError> {
+        let hotkeys: Vec<HotKey> = lock_recovering(&self.registered)
+            .drain(..)
+            .map(|(hotkey, _)| hotkey)
+            .collect();
+        on_main_thread(app, move |manager| manager.unregister_all(&hotkeys))
+            .map_err(|e| HotkeyError::Unregister(e.to_string()))
+    }
 }
 
 /// Bind each saved shortcut on its own and return the ones that took; a
@@ -219,57 +277,49 @@ fn bind_available(
     bound
 }
 
-/// Clear all shortcuts, then bind each requested one. If any binding fails,
-/// every shortcut bound in this call is unregistered, so a partial set is
-/// never left live.
-fn bind_all(app: &AppHandle, bindings: &HotkeyBindings) -> Result<(), HotkeyError> {
-    let shortcuts = app.global_shortcut();
-    shortcuts
-        .unregister_all()
-        .map_err(|e| HotkeyError::Unregister(e.to_string()))?;
-
-    let mut done = Vec::new();
-    for kind in HotkeyKind::ALL {
-        let Some(hotkey) = kind.of(bindings) else {
-            continue;
-        };
-        if let Err(e) = bind(app, hotkey, kind) {
-            for hotkey in done {
-                let _ = shortcuts.unregister(hotkey);
-            }
-            return Err(e);
-        }
-        done.push(hotkey);
+/// Push-to-talk acts on press and release; the dictation keys only on press.
+const fn action_for(kind: HotkeyKind, state: HotKeyState) -> Option<Action> {
+    match (kind, state) {
+        (HotkeyKind::PushToTalk, HotKeyState::Pressed) => Some(Action::Press),
+        (HotkeyKind::PushToTalk, HotKeyState::Released) => Some(Action::Release),
+        (HotkeyKind::Dictation, HotKeyState::Pressed) => Some(Action::ToggleDictation),
+        (HotkeyKind::DictationCommit, HotKeyState::Pressed) => Some(Action::Commit),
+        (HotkeyKind::Dictation | HotkeyKind::DictationCommit, HotKeyState::Released) => None,
     }
-    Ok(())
 }
 
-/// Push-to-talk reports press and release; the dictation keys only press.
-fn bind(app: &AppHandle, hotkey: &str, kind: HotkeyKind) -> Result<(), HotkeyError> {
-    let handle = app.clone();
-    app.global_shortcut()
-        .on_shortcut(hotkey, move |_app, _shortcut, event| {
-            let pressed = event.state == ShortcutState::Pressed;
-            let action = match kind {
-                HotkeyKind::PushToTalk if pressed => Action::Press,
-                HotkeyKind::PushToTalk => Action::Release,
-                HotkeyKind::Dictation if pressed => Action::ToggleDictation,
-                HotkeyKind::DictationCommit if pressed => Action::Commit,
-                HotkeyKind::Dictation | HotkeyKind::DictationCommit => return,
-            };
-            handle.state::<Recorder>().dispatch(&handle, action);
-        })
-        .map_err(|e| register_error(&e))
+/// Run `task` with the manager on the main thread and wait for its result.
+fn on_main_thread(
+    app: &AppHandle,
+    task: impl FnOnce(&GlobalHotKeyManager) -> global_hotkey::Result<()> + Send + 'static,
+) -> global_hotkey::Result<()> {
+    let (done, result) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = done.send(with_manager(task));
+    })
+    .map_err(std::io::Error::other)?;
+    result.recv().map_err(std::io::Error::other)?
 }
 
-fn register_error(error: &tauri_plugin_global_shortcut::Error) -> HotkeyError {
-    let msg = error.to_string();
-    if msg.contains("already registered") || msg.contains("already in use") {
-        HotkeyError::InUse
-    } else if msg.contains("permission") || msg.contains("access") {
-        HotkeyError::PermissionDenied
-    } else {
-        HotkeyError::Register(msg)
+fn with_manager(
+    task: impl FnOnce(&GlobalHotKeyManager) -> global_hotkey::Result<()>,
+) -> global_hotkey::Result<()> {
+    MANAGER.with(|cell| {
+        if let Some(manager) = cell.get() {
+            return task(manager);
+        }
+        let manager = GlobalHotKeyManager::new()?;
+        task(cell.get_or_init(|| manager))
+    })
+}
+
+fn register_error(error: global_hotkey::Error) -> HotkeyError {
+    match error {
+        global_hotkey::Error::AlreadyRegistered(_) => HotkeyError::InUse,
+        global_hotkey::Error::OsError(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            HotkeyError::PermissionDenied
+        }
+        e => HotkeyError::Register(e.to_string()),
     }
 }
 

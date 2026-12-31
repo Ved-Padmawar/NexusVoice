@@ -133,6 +133,18 @@ pub enum PillWhenIdle {
     Linger,
 }
 
+/// What happens to the microphone a minute after a recording.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum MicWhenIdle {
+    /// Let go of it; the next recording opens it again, which takes a moment.
+    Close,
+    /// Stop listening but stay set up, so the next recording starts at once.
+    #[default]
+    Pause,
+    KeepOpen,
+}
+
 /// How a finished transcript is pasted where the clipboard route applies.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -264,7 +276,7 @@ struct SettingsFile {
     language: Option<String>,
     /// Input device id (`host:device`); `None` follows the OS default.
     input_device: Option<String>,
-    keep_mic_open: bool,
+    mic_when_idle: MicWhenIdle,
     saved_audio: SavedAudio,
     paste_mode: PasteMode,
     clean_speech: bool,
@@ -352,7 +364,7 @@ pub struct SettingsView {
     pub model_unload: ModelUnload,
     /// Input device id; `None` follows the OS default.
     pub input_device: Option<String>,
-    pub keep_mic_open: bool,
+    pub mic_when_idle: MicWhenIdle,
     pub saved_audio: SavedAudio,
     pub paste_mode: PasteMode,
     /// Take out fillers and false starts with the cleanup model.
@@ -374,7 +386,7 @@ impl Slice for Saved {
             language: language::options(model, file.language.as_deref()),
             model_unload: file.model_unload,
             input_device: file.input_device.clone(),
-            keep_mic_open: file.keep_mic_open,
+            mic_when_idle: file.mic_when_idle,
             saved_audio: file.saved_audio,
             paste_mode: file.paste_mode,
             clean_speech: file.clean_speech,
@@ -705,12 +717,12 @@ impl Settings {
         self.update(|s| s.file.input_device = id)
     }
 
-    pub fn keep_mic_open(&self) -> bool {
-        self.read(|f| f.keep_mic_open)
+    pub fn mic_when_idle(&self) -> MicWhenIdle {
+        self.read(|f| f.mic_when_idle)
     }
 
-    pub fn set_keep_mic_open(&self, keep: bool) -> std::io::Result<Committed> {
-        self.update(|s| s.file.keep_mic_open = keep)
+    pub fn set_mic_when_idle(&self, choice: MicWhenIdle) -> std::io::Result<Committed> {
+        self.update(|s| s.file.mic_when_idle = choice)
     }
 
     pub fn saved_audio(&self) -> SavedAudio {

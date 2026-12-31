@@ -2,8 +2,9 @@
 //!
 //! Opening a capture device is slow — WASAPI takes a beat, Bluetooth headsets
 //! far longer — so opening one per recording clipped the first words. The device
-//! is opened once and kept open; a recording only *arms* it, which is a single
-//! atomic store, so capture begins on the very next callback.
+//! is opened once and kept, paused after a while unless the user chose otherwise;
+//! a recording only *arms* it, a single atomic store, so capture begins on the
+//! very next callback.
 //! The supervisor grants the arm only once the requested device is open, so a
 //! stale "Default" stream can't feed the new recording.
 //!
@@ -19,9 +20,10 @@ use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{ErrorKind, SampleFormat};
 
 use crate::audio::{waveform::BANDS, RecordingBuffer, WaveformMeter};
+use crate::settings::MicWhenIdle;
 use crate::sync::lock_recovering;
 
-/// How long a warm stream is kept with nothing recording. Long enough to cover
+/// How long a stream keeps listening with nothing recording. Long enough to cover
 /// back-to-back dictation, short enough that the OS mic indicator doesn't stay
 /// lit after the user has moved on.
 const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -29,6 +31,9 @@ const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Post-roll after the hotkey is released: cpal has samples in flight, and
 /// trailing speech lands a beat late.
 const POST_ROLL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// How long a paused stream has to deliver again before it is opened afresh.
+const RESUME_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Supervisor tick — bounds how long the idle check waits.
 const TICK: std::time::Duration = std::time::Duration::from_millis(100);
@@ -205,6 +210,8 @@ pub fn is_device_id(saved: &str) -> bool {
 }
 
 enum Command {
+    /// Open the device and leave it paused.
+    Prepare(Option<String>),
     Open(Option<String>),
     Close,
     Shutdown,
@@ -233,8 +240,11 @@ struct Shared {
     last_error: Mutex<Option<String>>,
     /// The open stream hit a fatal error and delivers nothing more.
     dead: AtomicBool,
-    /// Skips the idle release.
-    keep_open: AtomicBool,
+    /// Callbacks so far, whether or not they were recorded.
+    delivered: AtomicU32,
+    /// A paused stream is being tried; if it fails, a fresh one takes over.
+    resuming: AtomicBool,
+    when_idle: Mutex<MicWhenIdle>,
 }
 
 impl Shared {
@@ -247,6 +257,15 @@ impl Shared {
         let _ = self
             .armed
             .compare_exchange(from, to, Ordering::SeqCst, Ordering::SeqCst);
+    }
+
+    /// The stream delivers nothing more: fail any start waiting on its sound.
+    fn stream_died(&self, error: String) {
+        self.dead.store(true, Ordering::SeqCst);
+        if !self.resuming.load(Ordering::SeqCst) {
+            *lock_recovering(&self.last_error) = Some(error);
+            release_ready(self);
+        }
     }
 }
 
@@ -268,20 +287,32 @@ impl MicStream {
                 disarmed: (Mutex::new(()), Condvar::new()),
                 last_error: Mutex::new(None),
                 dead: AtomicBool::new(false),
-                keep_open: AtomicBool::new(false),
+                delivered: AtomicU32::new(0),
+                resuming: AtomicBool::new(false),
+                when_idle: Mutex::default(),
             }),
             tx: Mutex::new(None),
         }
     }
 
-    /// Hold the device open past [`IDLE_TIMEOUT`].
-    pub fn set_keep_open(&self, keep: bool) {
-        self.shared.keep_open.store(keep, Ordering::SeqCst);
+    /// What to do with the device after [`IDLE_TIMEOUT`].
+    pub fn set_when_idle(&self, choice: MicWhenIdle) {
+        *lock_recovering(&self.shared.when_idle) = choice;
     }
 
-    /// Open the device, starting the supervisor thread on first use. A no-op
-    /// when the same device is already open, so it is safe to call per recording.
+    /// Set the device up without listening, so the first recording starts at once.
+    pub fn prepare(&self, preferred: Option<String>) {
+        self.send(Command::Prepare(preferred));
+    }
+
+    /// Open the device. A no-op when the same device is already open, so it is
+    /// safe to call per recording.
     pub fn warm_up(&self, preferred: Option<String>) {
+        self.send(Command::Open(preferred));
+    }
+
+    /// Starts the supervisor thread on first use.
+    fn send(&self, command: Command) {
         let mut slot = lock_recovering(&self.tx);
         if slot.is_none() {
             let (tx, rx) = mpsc::channel();
@@ -290,7 +321,7 @@ impl MicStream {
             *slot = Some(tx);
         }
         if let Some(tx) = slot.as_ref() {
-            let _ = tx.send(Command::Open(preferred));
+            let _ = tx.send(command);
         }
     }
 
@@ -389,76 +420,143 @@ impl MicStream {
     }
 }
 
-/// Owns the `!Send` `cpal::Stream` and services commands, releasing an idle
-/// device after [`IDLE_TIMEOUT`].
+struct OpenMic {
+    stream: cpal::Stream,
+    /// What was asked for; `None` follows the OS default.
+    preferred: Option<String>,
+    /// The device it captures from, which for "Default" is whatever the OS
+    /// default was when it opened.
+    id: Option<String>,
+    paused: bool,
+}
+
+impl OpenMic {
+    fn open(shared: &Arc<Shared>, preferred: Option<String>) -> Result<Self, String> {
+        let (stream, id) = open_stream(shared, preferred.as_deref())?;
+        Ok(Self {
+            stream,
+            preferred,
+            id,
+            paused: true,
+        })
+    }
+
+    fn listen(&mut self) -> Result<(), String> {
+        self.stream
+            .play()
+            .map_err(|e| format!("failed to start stream: {e}"))?;
+        self.paused = false;
+        Ok(())
+    }
+
+    fn captures_from(&self, preferred: Option<&str>) -> bool {
+        self.preferred.as_deref() == preferred
+            && (preferred.is_some() || self.id == default_input_id())
+    }
+
+    /// Whether it is delivering sound, resuming it if it was paused.
+    fn delivers(&mut self, shared: &Shared) -> bool {
+        if self.paused {
+            self.paused = !resume(&self.stream, shared);
+        }
+        !self.paused && !shared.dead.load(Ordering::SeqCst)
+    }
+}
+
+/// Owns the `!Send` `cpal::Stream` and services commands, pausing or releasing
+/// an idle device after [`IDLE_TIMEOUT`].
 fn supervise(rx: &mpsc::Receiver<Command>, shared: &Arc<Shared>) {
-    let mut stream = None;
-    let mut open_device = None;
-    // The device the stream actually captures from, which for "Default" is
-    // whatever the OS default was when it opened.
-    let mut opened_id: Option<String> = None;
+    let mut mic: Option<OpenMic> = None;
     let mut idle_since = std::time::Instant::now();
 
     loop {
         match rx.recv_timeout(TICK) {
+            Ok(Command::Prepare(preferred)) => {
+                drop(mic.take());
+                shared.dead.store(false, Ordering::SeqCst);
+                mic = OpenMic::open(shared, preferred)
+                    .inspect_err(|e| log::warn!("microphone not ready ahead of time: {e}"))
+                    .ok();
+            }
             Ok(Command::Open(preferred)) => {
+                shared.resuming.store(true, Ordering::SeqCst);
                 // Reopening the same device would throw away a warm stream,
                 // unless "Default" now names a different OS device.
-                if stream.is_some()
-                    && open_device == preferred
-                    && !shared.dead.load(Ordering::SeqCst)
-                    && (preferred.is_some() || opened_id == default_input_id())
-                {
-                    idle_since = std::time::Instant::now();
-                    grant_arm(shared);
-                    continue;
-                }
-                // Dropped before the flag clears, so only the new stream can set it.
-                drop(stream.take());
-                shared.dead.store(false, Ordering::SeqCst);
-                match open_stream(shared, preferred.as_deref()) {
-                    Ok((s, id)) => {
-                        stream = Some(s);
-                        opened_id = id;
-                        open_device = preferred;
-                        *lock_recovering(&shared.last_error) = None;
+                let warm = mic
+                    .take()
+                    .filter(|mic| mic.captures_from(preferred.as_deref()))
+                    .and_then(|mut mic| mic.delivers(shared).then_some(mic));
+                shared.resuming.store(false, Ordering::SeqCst);
+                let opened = if let Some(mic) = warm {
+                    Ok(mic)
+                } else {
+                    // The old stream is gone, so only the new one can set it.
+                    shared.dead.store(false, Ordering::SeqCst);
+                    OpenMic::open(shared, preferred).and_then(|mut mic| mic.listen().map(|()| mic))
+                };
+                match opened {
+                    Ok(open) => {
+                        mic = Some(open);
                         idle_since = std::time::Instant::now();
                         grant_arm(shared);
                     }
                     Err(e) => {
                         log::error!("microphone open failed: {e}");
                         *lock_recovering(&shared.last_error) = Some(e);
-                        open_device = None;
                         release_ready(shared);
                     }
                 }
             }
-            Ok(Command::Close) => {
-                drop(stream.take());
-                open_device = None;
-            }
+            Ok(Command::Close) => drop(mic.take()),
             Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                if stream.is_some() && shared.dead.load(Ordering::SeqCst) {
+                let when_idle = *lock_recovering(&shared.when_idle);
+                if mic.is_some() && shared.dead.load(Ordering::SeqCst) {
                     log::warn!("releasing dead microphone stream");
-                    drop(stream.take());
-                    open_device = None;
-                } else if shared.armed.load(Ordering::SeqCst) != DISARMED
-                    || shared.keep_open.load(Ordering::SeqCst)
-                {
+                    drop(mic.take());
+                } else if shared.armed.load(Ordering::SeqCst) != DISARMED {
                     idle_since = std::time::Instant::now();
-                } else if stream.is_some()
-                    && idle_since.elapsed() >= IDLE_TIMEOUT
-                    // A recording that armed just now must not lose its device.
-                    && shared.armed.load(Ordering::SeqCst) == DISARMED
-                {
-                    log::debug!("releasing idle microphone stream");
-                    drop(stream.take());
-                    open_device = None;
+                } else if idle_since.elapsed() >= IDLE_TIMEOUT {
+                    mic = mic.and_then(|mic| rest(mic, when_idle));
                 }
             }
         }
     }
+}
+
+fn rest(mut mic: OpenMic, when_idle: MicWhenIdle) -> Option<OpenMic> {
+    match when_idle {
+        MicWhenIdle::KeepOpen => Some(mic),
+        MicWhenIdle::Pause => {
+            if !mic.paused {
+                log::debug!("pausing idle microphone stream");
+                mic.paused = mic.stream.pause().is_ok();
+            }
+            // One that cannot pause is released, so it never stays listening.
+            mic.paused.then_some(mic)
+        }
+        MicWhenIdle::Close => {
+            log::debug!("releasing idle microphone stream");
+            None
+        }
+    }
+}
+
+/// True once the paused `stream` delivers again. The second callback cannot be
+/// sound left over from before the pause.
+fn resume(stream: &cpal::Stream, shared: &Shared) -> bool {
+    let before = shared.delivered.load(Ordering::SeqCst);
+    if stream.play().is_err() {
+        return false;
+    }
+    let deadline = std::time::Instant::now() + RESUME_TIMEOUT;
+    while std::time::Instant::now() < deadline && !shared.dead.load(Ordering::SeqCst) {
+        if shared.delivered.load(Ordering::SeqCst).wrapping_sub(before) >= 2 {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    false
 }
 
 /// A disarm since the request wins.
@@ -467,13 +565,13 @@ fn grant_arm(shared: &Shared) {
 }
 
 /// Unblock a start that is waiting on the first sample which will never come.
-fn release_ready(shared: &Arc<Shared>) {
+fn release_ready(shared: &Shared) {
     let (lock, cvar) = &*shared.ready;
     *lock_recovering(lock) = true;
     cvar.notify_all();
 }
 
-/// Open the preferred device, returning the stream and the id of the device it captures from.
+/// Open the preferred device, paused, returning the stream and the id of the device it captures from.
 fn open_stream(
     shared: &Arc<Shared>,
     preferred: Option<&str>,
@@ -500,10 +598,6 @@ fn open_stream(
         fmt => return Err(format!("unsupported sample format: {fmt:?}")),
     };
 
-    stream
-        .play()
-        .map_err(|e| format!("failed to start stream: {e}"))?;
-
     Ok((stream, device_id(&device)))
 }
 
@@ -522,6 +616,7 @@ where
         .build_input_stream(
             *config,
             move |data: &[T], _| {
+                cb.delivered.fetch_add(1, Ordering::SeqCst);
                 let mut buf = lock_recovering(&cb.buffer);
                 // Checked under the buffer lock: a reader that sees `armed`
                 // off and then takes the lock has every sample this recording got.
@@ -561,11 +656,8 @@ where
                     log::warn!("cpal stream glitch (continuing): {err}");
                     return;
                 }
-                // Fatal: fail any start waiting on a sample that won't come.
                 log::error!("cpal stream error: {err}");
-                *lock_recovering(&on_err.last_error) = Some(err.to_string());
-                on_err.dead.store(true, Ordering::SeqCst);
-                release_ready(&on_err);
+                on_err.stream_died(err.to_string());
             },
             None,
         )

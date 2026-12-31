@@ -18,7 +18,7 @@ use crate::models::library::ModelLibrary;
 use crate::models::Hints;
 use crate::platform::focus::FocusTarget;
 use crate::server::{dictation::Answer, Server};
-use crate::settings::Settings;
+use crate::settings::{MicWhenIdle, Settings};
 use crate::sync::lock_recovering;
 use crate::text::cleanup::Cleanup;
 use crate::text::dictionary::Dictionary;
@@ -594,9 +594,17 @@ impl Recorder {
         self.reset();
     }
 
-    pub fn set_keep_mic_open(&self, keep: bool) {
-        self.mic.set_keep_open(keep);
-        self.chime.set_keep_open(keep);
+    pub fn set_mic_when_idle(&self, choice: MicWhenIdle) {
+        self.mic.set_when_idle(choice);
+        self.chime.set_keep_open(choice == MicWhenIdle::KeepOpen);
+    }
+
+    /// Set the microphone up before the first recording, unless it is to stay
+    /// closed between recordings.
+    pub fn ready_mic(&self, settings: &Settings) {
+        if settings.mic_when_idle() != MicWhenIdle::Close {
+            self.mic.prepare(settings.input_device());
+        }
     }
 
     /// The saved device changed: the next recording opens it.

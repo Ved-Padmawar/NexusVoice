@@ -44,15 +44,21 @@ fn cursor() -> Option<(f64, f64)> {
 /// Until the webview reports a box, the whole window lets clicks through.
 #[cfg(windows)]
 pub fn spawn(app: tauri::AppHandle) {
+    use std::time::{Duration, Instant};
     use tauri::Manager;
 
+    /// How often the mouse is checked while it moves, and once it has rested.
+    const TRACKING: Duration = Duration::from_millis(16);
+    const RESTING: Duration = Duration::from_millis(100);
+    const REST_AFTER: Duration = Duration::from_secs(1);
+
     tauri::async_runtime::spawn(async move {
-        let mut iv = tokio::time::interval(std::time::Duration::from_millis(16));
-        iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut ignoring = None;
         let mut checked = None;
+        let mut moved_at = Instant::now();
         loop {
-            iv.tick().await;
+            let resting = moved_at.elapsed() >= REST_AFTER;
+            tokio::time::sleep(if resting { RESTING } else { TRACKING }).await;
             let hitbox = *lock_recovering(&HITBOX);
             let (Some(hitbox), Some(cursor)) = (hitbox, cursor()) else {
                 continue;
@@ -62,6 +68,7 @@ pub fn spawn(app: tauri::AppHandle) {
             if checked == Some((hitbox, cursor)) {
                 continue;
             }
+            moved_at = Instant::now();
             let Some(pill) = app.get_webview_window("pill") else {
                 continue;
             };

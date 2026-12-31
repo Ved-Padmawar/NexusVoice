@@ -20,7 +20,7 @@ pub fn command_bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::subscribe,
             commands::list_input_devices,
             commands::set_input_device,
-            commands::set_keep_mic_open,
+            commands::set_mic_when_idle,
             commands::pause_dictation,
             commands::resume_dictation,
             commands::commit_dictation,
