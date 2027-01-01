@@ -42,7 +42,7 @@ export function BodyCanvas({ voice, width, height, mode, levelsRef, accent, prev
     canvas.height = Math.round(height * dpr)
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.scale(dpr, dpr)
+    ctx.scale(canvas.width / width, canvas.height / height)
 
     const draw = (dt: number) => {
       const m = modeRef.current

@@ -24,7 +24,7 @@ const DEVICES = [
 /** Render with `saved` as Rust's saved device, and `deferred` what the
  *  recording in progress keeps. */
 async function renderSaved(saved: string | null = null, deferred: RecordingInput[] = []) {
-  await mirror([settingsAt(0, { inputDevice: saved }), { slice: 'recording', rev: 0, value: { status: 'dictation', deferred } }])
+  await mirror([settingsAt(0, { inputDevice: saved }), { slice: 'recording', rev: 0, value: { status: 'dictation', step: null, deferred } }])
   renderWithQuery(<MicrophoneSection />)
   await waitFor(() => expect(trigger()).toBeEnabled())
 }
@@ -56,6 +56,21 @@ describe('MicrophoneSection', () => {
     fireEvent.click(trigger())
     fireEvent.click(await screen.findByRole('option', { name: 'USB Mic (2)' }))
     await waitFor(() => expect(saves).toEqual(['usb-b']))
+  })
+
+  it.each([['lists them', true], ['fails', false]])('ticks the refresh button only when refreshing %s', async (_, works) => {
+    await renderSaved()
+    const refresh = screen.getByRole('button', { name: 'Refresh the device list' })
+    const listed = works ? Promise.resolve(DEVICES) : Promise.reject(new Error('no audio service'))
+    mockInvoke.mockImplementation(() => listed)
+    fireEvent.click(refresh)
+    // jsdom runs no animations: end a turn until the listing is over. React
+    // listens for the prefixed event there.
+    await waitFor(() => {
+      fireEvent(refresh.querySelector('svg')!, new Event('webkitAnimationIteration', { bubbles: true }))
+      expect(refresh.querySelector('.animate-spin')).toBeNull()
+    })
+    expect(refresh.querySelector('.text-success')!.classList.contains('opacity-0')).toBe(!works)
   })
 
   it('says a saved device waits while the recording in progress keeps the previous one', async () => {

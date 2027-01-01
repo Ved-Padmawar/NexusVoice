@@ -176,7 +176,7 @@ export function ModelPickerModal() {
         {profile && (
           <span className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg bg-field px-2.5 text-xs text-fg-2 ring-1 ring-line-soft ring-inset">
             <GraphicsCardIcon size={12} weight="bold" className="shrink-0 text-muted" />
-            <span className="truncate">{profile.gpuName} · {profile.executionProvider.toUpperCase()}</span>
+            <span className="truncate">{profile.gpuName ? `${profile.gpuName} · ${profile.executionProvider.toUpperCase()}` : 'No graphics card'}</span>
           </span>
         )}
         <span className="block w-52.5 shrink-0">

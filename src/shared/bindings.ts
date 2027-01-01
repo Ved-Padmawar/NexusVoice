@@ -57,6 +57,7 @@ export const commands = {
 	 * it off stops that.
 	 */
 	setCleanSpeech: (clean: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_clean_speech", { clean }, options),
+	setLearnWords: (learn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_learn_words", { learn }, options),
 	deleteCleanupModel: (options?: InvokeOptions) => __TAURI_INVOKE<Committed>("delete_cleanup_model", undefined, options),
 	/** With `activate`, the model becomes the active one once it is on disk. */
 	startModelDownload: (id: string, activate: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("start_model_download", { id, activate }, options),
@@ -77,7 +78,7 @@ export const commands = {
 	getLanguages: (options?: InvokeOptions) => __TAURI_INVOKE<Language[]>("get_languages", undefined, options),
 	/** Takes effect at the idle watcher's next check. */
 	setModelUnload: (policy: ModelUnload, options?: InvokeOptions) => __TAURI_INVOKE<Committed>("set_model_unload", { policy }, options),
-	getHardwareProfile: (options?: InvokeOptions) => __TAURI_INVOKE<HardwareProfileResponse>("get_hardware_profile", undefined, options),
+	getHardwareProfile: (options?: InvokeOptions) => __TAURI_INVOKE<HardwareProfileResponse_Serialize>("get_hardware_profile", undefined, options),
 	/** Every model the app offers. Fixed for the life of the app. */
 	getModelCatalog: (options?: InvokeOptions) => __TAURI_INVOKE<CatalogModel[]>("get_model_catalog", undefined, options),
 	/** Look at the model files again, for a view that lists them as it opens. */
@@ -114,11 +115,6 @@ export const commands = {
 	 */
 	testFormatConnection: (draft: FormatterDraft_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("test_format_connection", { draft }, options),
 	openLogsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_logs_folder", undefined, options),
-	/**
-	 * Resize the pill window to one of its two shapes, keeping its bottom-centre
-	 * fixed so the capsule stays put while the card grows above it.
-	 */
-	resizePill: (expanded: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("resize_pill", { expanded }, options),
 	/** The pill's box in its window; clicks elsewhere pass through. */
 	setPillHitbox: (hitbox: PillHitbox, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_pill_hitbox", { hitbox }, options),
 	/**
@@ -170,6 +166,12 @@ export const commands = {
 	 * later change happened and this undo no longer applies.
 	 */
 	restoreTranscript: (id: number, previous: Previous_Deserialize, revision: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_transcript", { id, previous, revision }, options),
+	/**
+	 * The audio file to import, picked in the system's dialog; `None` if it was
+	 * closed. The dialog plugin's own command names no owner window on Linux, where
+	 * the keyboard then stays with the app.
+	 */
+	pickAudioFile: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_audio_file", undefined, options),
 	/** What the import dialog shows about a picked or dropped file. */
 	inspectAudioFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<AudioFileInfo_Serialize>("inspect_audio_file", { path }, options),
 	cancelJob: (transcriptId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_job", { transcriptId }, options),
@@ -195,6 +197,7 @@ export const events = {
 	transcriptionPartial: makeEvent<TranscriptionPartial, TranscriptionPartial>("transcription-partial"),
 	transcriptionPartialEnd: makeEvent<TranscriptionPartialEnd, TranscriptionPartialEnd>("transcription-partial-end"),
 	transcriptionWarning: makeEvent<TranscriptionWarning, TranscriptionWarning>("transcription-warning"),
+	wordsLearned: makeEvent<WordsLearned, WordsLearned>("words-learned"),
 };
 
 /** Built-in Tauri events */
@@ -369,6 +372,7 @@ export type DictionaryResponse = {
 	replacement: string,
 	hits: number,
 	createdAt: string,
+	learned: boolean,
 };
 
 /**  How the display draws your voice. */
@@ -400,6 +404,20 @@ export type DownloadedModel = {
 	variant: string,
 	displayName: string,
 	sizeBytes: number,
+};
+
+/**  Whether an engine can decode now. */
+export type EngineState =
+/**  Nothing is loaded; the next recording loads it. */
+"off" | "loading" |
+/**  Replacing a worker that crashed or hung. */
+"restarting" | "ready";
+
+/**  Dictation's engine, as the windows see it. */
+export type EngineStatus = {
+	state: EngineState,
+	/**  It runs on the processor because the graphics card failed. */
+	onCpu: boolean,
 };
 
 export type ExportFormat = "txt" | "json";
@@ -443,6 +461,11 @@ export type Exported = {
 	count: number,
 };
 
+/**  What a recording being finished waits on. */
+export type FinishStep = "transcribing" | "formatting" | "reconnecting" |
+/**  The desktop asks the user whether the app may type. */
+"permission" | "pasting";
+
 /**
  *  One provider's endpoint from the provider modal. Saving it touches only that
  *  endpoint, so a toggle landing mid-save can't bring back an older one.
@@ -474,8 +497,18 @@ export type FormatterView = {
 	profiles: { [key in string]: ProfileView },
 };
 
-export type HardwareProfileResponse = {
-	gpuName: string,
+export type HardwareProfileResponse = HardwareProfileResponse_Serialize | HardwareProfileResponse_Deserialize;
+
+export type HardwareProfileResponse_Deserialize = {
+	gpuName?: string | null,
+	/**  Backend in use: the loaded model's, else the one it is expected to get. */
+	executionProvider: string,
+	vramGb: number | null,
+	ramGb: number | null,
+};
+
+export type HardwareProfileResponse_Serialize = {
+	gpuName: string | null,
 	/**  Backend in use: the loaded model's, else the one it is expected to get. */
 	executionProvider: string,
 	vramGb: number | null,
@@ -778,7 +811,7 @@ export type Patch_Deserialize = { slice: "settings"; value: SettingsView_Deseria
 /**  This PC as a server for other devices. */
 { slice: "host"; value: HostStatus_Deserialize } |
 /**  The recording, and the saved changes it does not use. */
-{ slice: "recording"; value: RecordingSnapshot } |
+{ slice: "recording"; value: RecordingSnapshot_Deserialize } | { slice: "engine"; value: EngineStatus } |
 /**  The running transcription job, then the queued ones. */
 { slice: "jobs"; value: JobSnapshot[] } |
 /**  Dictionary entries and their use counts, sorted by term. */
@@ -805,7 +838,7 @@ export type Patch_Serialize = { slice: "settings"; value: SettingsView_Serialize
 /**  This PC as a server for other devices. */
 { slice: "host"; value: HostStatus_Serialize } |
 /**  The recording, and the saved changes it does not use. */
-{ slice: "recording"; value: RecordingSnapshot } |
+{ slice: "recording"; value: RecordingSnapshot_Serialize } | { slice: "engine"; value: EngineStatus } |
 /**  The running transcription job, then the queued ones. */
 { slice: "jobs"; value: JobSnapshot[] } |
 /**  Dictionary entries and their use counts, sorted by term. */
@@ -962,8 +995,20 @@ export type RankedModel_Serialize = {
  */
 export type RecordingInput = "model" | "microphone" | "language";
 
-export type RecordingSnapshot = {
+export type RecordingSnapshot = RecordingSnapshot_Serialize | RecordingSnapshot_Deserialize;
+
+export type RecordingSnapshot_Deserialize = {
 	status: RecordingStatus,
+	/**  Set while `status` is processing. */
+	step?: FinishStep | null,
+	/**  Saved changes the recording in progress does not use. */
+	deferred: RecordingInput[],
+};
+
+export type RecordingSnapshot_Serialize = {
+	status: RecordingStatus,
+	/**  Set while `status` is processing. */
+	step: FinishStep | null,
 	/**  Saved changes the recording in progress does not use. */
 	deferred: RecordingInput[],
 };
@@ -1131,6 +1176,8 @@ export type SettingsView_Deserialize = {
 	pasteMode: PasteMode,
 	/**  Take out fillers and false starts with the cleanup model. */
 	cleanSpeech: boolean,
+	/**  Add names the user corrects after a paste to the dictionary. */
+	learnWords: boolean,
 	formatter: FormatterView,
 	pill: PillSettings_Deserialize,
 };
@@ -1158,12 +1205,14 @@ export type SettingsView_Serialize = {
 	pasteMode: PasteMode,
 	/**  Take out fillers and false starts with the cleanup model. */
 	cleanSpeech: boolean,
+	/**  Add names the user corrects after a paste to the dictionary. */
+	learnWords: boolean,
 	formatter: FormatterView,
 	pill: PillSettings_Serialize,
 };
 
 /**  The name of a slice, for a window to say which ones it mirrors. */
-export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "cleanup" | "server" | "host" | "recording" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals";
+export type SliceName = "settings" | "hotkeys" | "models" | "downloads" | "cuda" | "cleanup" | "server" | "host" | "recording" | "engine" | "jobs" | "dictionary" | "savedAudio" | "history" | "historyTotals";
 
 /**  Where the capsule shows the live transcript. Other shapes have one place. */
 export type TranscriptPlacement =
@@ -1286,6 +1335,9 @@ export type UsageStatsResponse = {
 
 /**  How the capsule draws the capture levels. All of them read the same frame. */
 export type WaveformStyle = "bars" | "memo" | "eq" | "spectrum" | "ribbon" | "scope" | "dots" | "radial" | "blob" | "bounce";
+
+/**  Spellings the dictionary took from the user's edits to a pasted transcript. */
+export type WordsLearned = string[];
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

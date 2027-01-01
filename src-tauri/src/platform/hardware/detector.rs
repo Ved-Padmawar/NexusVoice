@@ -21,7 +21,7 @@ pub fn detect_profile<P: HardwareInfoProvider>(provider: &P) -> HardwareProfile 
 
     if gpus.is_empty() {
         return HardwareProfile {
-            gpu_type: "cpu".to_string(),
+            gpu_name: None,
             vram_gb: 0.0,
             ram_gb,
             execution_provider: "cpu".to_string(),
@@ -36,7 +36,7 @@ pub fn detect_profile<P: HardwareInfoProvider>(provider: &P) -> HardwareProfile 
     let execution_provider = map_execution_provider(&best_gpu);
 
     HardwareProfile {
-        gpu_type: best_gpu.name,
+        gpu_name: Some(best_gpu.name),
         vram_gb,
         ram_gb,
         execution_provider,

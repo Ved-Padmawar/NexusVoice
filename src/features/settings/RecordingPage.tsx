@@ -1,6 +1,7 @@
 import { CleanSpeechToggle } from './CleanSpeechToggle'
 import { FormattingToggle } from './FormattingToggle'
 import { HotkeySection } from './HotkeySection'
+import { LearnWordsToggle } from './LearnWordsToggle'
 import { MicrophoneSection } from './MicrophoneSection'
 import { MicWhenIdleSection } from './MicWhenIdleSection'
 import { PasteModeSection } from './PasteModeSection'
@@ -18,6 +19,7 @@ export function RecordingPage() {
           <SettingsCard className="flex-1">
             <CleanSpeechToggle />
             <FormattingToggle />
+            <LearnWordsToggle />
             <PasteModeSection />
             <TextInjectionSection />
           </SettingsCard>

@@ -30,6 +30,11 @@ pub fn set_clean_speech(
 }
 
 #[tauri::command]
+pub fn set_learn_words(settings: State<'_, Settings>, learn: bool) -> Result<Committed, ApiError> {
+    Ok(settings.set_learn_words(learn)?)
+}
+
+#[tauri::command]
 pub fn delete_cleanup_model(
     settings: State<'_, Settings>,
     cleanup: State<'_, Cleanup>,

@@ -5,11 +5,9 @@ import { Dashboard } from '../../../features/history/Dashboard'
 import { invoke } from '@tauri-apps/api/core'
 import { mirror, renderWithQuery, settingsAt, type Send } from '../../utils'
 import { listen } from '@tauri-apps/api/event'
-import { open } from '@tauri-apps/plugin-dialog'
 import type { Transcript, UsageStats } from '../../../shared/types'
 
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }) }))
-vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
 const mockInvoke = vi.mocked(invoke)
@@ -84,11 +82,10 @@ beforeEach(async () => {
 })
 
 it('imports with the active model, in the language picked over the saved one', async () => {
-  vi.mocked(open).mockResolvedValueOnce('sample.wav')
   const backend = mockInvoke.getMockImplementation()!
-  mockInvoke.mockImplementation((cmd, args) => cmd === 'inspect_audio_file'
-    ? Promise.resolve({ name: 'sample.wav', sizeBytes: 1024, durationSeconds: 2 })
-    : backend(cmd, args))
+  mockInvoke.mockImplementation((cmd, args) => cmd === 'pick_audio_file' ? Promise.resolve('sample.wav')
+    : cmd === 'inspect_audio_file' ? Promise.resolve({ name: 'sample.wav', sizeBytes: 1024, durationSeconds: 2 })
+      : backend(cmd, args))
   await send(settingsAt(1, { language: { supported: true, options: [
     { code: 'en', name: 'English', isSelected: true },
     { code: 'fr', name: 'French', isSelected: false },
@@ -111,7 +108,7 @@ describe('Dashboard — empty state', () => {
 
   it('shows hotkey warning when no hotkey set', async () => {
     renderDashboard()
-    expect(await screen.findByText(/until a hotkey is set/i)).toBeInTheDocument()
+    expect(await screen.findByText('No hotkey set')).toBeInTheDocument()
   })
 })
 

@@ -21,7 +21,7 @@ fn no_gpu_defaults_to_cpu() {
         ram_gb: 16.0,
     };
     let profile = detect_profile(&provider);
-    assert_eq!(profile.gpu_type, "cpu");
+    assert_eq!(profile.gpu_name, None);
     assert_eq!(profile.execution_provider, "cpu");
     assert_eq!(profile.vram_gb, 0.0);
     assert_eq!(profile.ram_gb, 16.0);
@@ -65,7 +65,7 @@ fn selects_highest_vram_gpu() {
         ram_gb: 32.0,
     };
     let profile = detect_profile(&provider);
-    assert_eq!(profile.gpu_type, "High");
+    assert_eq!(profile.gpu_name.as_deref(), Some("High"));
     assert_eq!(profile.execution_provider, "cuda");
     assert_eq!(profile.vram_gb, 8.0);
 }
@@ -204,7 +204,10 @@ fn a_discrete_gpu_outranks_an_integrated_one_reporting_more_shared_memory() {
         ram_gb: 16.0,
     };
     let profile = detect_profile(&provider);
-    assert_eq!(profile.gpu_type, "NVIDIA GeForce RTX 3050 Laptop GPU");
+    assert_eq!(
+        profile.gpu_name.as_deref(),
+        Some("NVIDIA GeForce RTX 3050 Laptop GPU")
+    );
     assert_eq!(profile.execution_provider, "cuda");
     assert_eq!(profile.vram_gb, 4.0);
 }
@@ -223,7 +226,10 @@ fn an_integrated_gpu_on_its_own_is_still_used() {
         ram_gb: 16.0,
     };
     let profile = detect_profile(&provider);
-    assert_eq!(profile.gpu_type, "Intel(R) Iris(R) Xe Graphics");
+    assert_eq!(
+        profile.gpu_name.as_deref(),
+        Some("Intel(R) Iris(R) Xe Graphics")
+    );
     assert_eq!(profile.execution_provider, "vulkan");
     assert_eq!(profile.vram_gb, 8.0);
 }

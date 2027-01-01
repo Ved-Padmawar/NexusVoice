@@ -176,7 +176,7 @@ pub fn set_model_unload(
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HardwareProfileResponse {
-    pub gpu_name: String,
+    pub gpu_name: Option<String>,
     /// Backend in use: the loaded model's, else the one it is expected to get.
     pub execution_provider: String,
     pub vram_gb: f32,
@@ -213,7 +213,7 @@ fn hardware_profile(
     });
 
     HardwareProfileResponse {
-        gpu_name: hw.gpu_type.clone(),
+        gpu_name: hw.gpu_name.clone(),
         execution_provider,
         vram_gb: hw.vram_gb,
         ram_gb: hw.ram_gb,

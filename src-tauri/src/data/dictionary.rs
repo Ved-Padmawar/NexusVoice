@@ -8,12 +8,15 @@ pub struct DictionaryEntry {
     pub replacement: String,
     pub hits: i64,
     pub created_at: NaiveDateTime,
+    /// Taken from the user's edits, not added by hand.
+    pub learned: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct CreateDictionaryEntry {
     pub term: String,
     pub replacement: String,
+    pub learned: bool,
 }
 
 #[derive(Clone)]
@@ -31,11 +34,12 @@ impl DictionaryRepository {
         input: CreateDictionaryEntry,
     ) -> Result<DictionaryEntry, sqlx::Error> {
         sqlx::query_as::<_, DictionaryEntry>(
-            "INSERT INTO dictionary (term, replacement) VALUES (?, ?)
-             RETURNING id, term, replacement, hits, created_at",
+            "INSERT INTO dictionary (term, replacement, learned) VALUES (?, ?, ?)
+             RETURNING id, term, replacement, hits, created_at, learned",
         )
         .bind(input.term)
         .bind(input.replacement)
+        .bind(input.learned)
         .fetch_one(&self.pool)
         .await
     }
@@ -43,7 +47,7 @@ impl DictionaryRepository {
     #[cfg(test)]
     pub async fn get_by_term(&self, term: &str) -> Result<Option<DictionaryEntry>, sqlx::Error> {
         sqlx::query_as::<_, DictionaryEntry>(
-            "SELECT id, term, replacement, hits, created_at FROM dictionary WHERE term = ?",
+            "SELECT id, term, replacement, hits, created_at, learned FROM dictionary WHERE term = ?",
         )
         .bind(term)
         .fetch_optional(&self.pool)
@@ -52,7 +56,7 @@ impl DictionaryRepository {
 
     pub async fn list_all(&self) -> Result<Vec<DictionaryEntry>, sqlx::Error> {
         sqlx::query_as::<_, DictionaryEntry>(
-            "SELECT id, term, replacement, hits, created_at FROM dictionary",
+            "SELECT id, term, replacement, hits, created_at, learned FROM dictionary",
         )
         .fetch_all(&self.pool)
         .await
@@ -66,6 +70,27 @@ impl DictionaryRepository {
         Ok(result.rows_affected() > 0)
     }
 
+    /// Delete a learned row and remember its match `key`, so it stays forgotten.
+    pub async fn forget(&self, id: i64, key: &str) -> Result<(), sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM dictionary WHERE id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT OR IGNORE INTO dictionary_forgotten (key) VALUES (?)")
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
+    pub async fn is_forgotten(&self, key: &str) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM dictionary_forgotten WHERE key = ?)")
+            .bind(key)
+            .fetch_one(&self.pool)
+            .await
+    }
+
     /// Edit a row in place, so a rename keeps its id and hit count.
     /// `RowNotFound` when no row has `id`.
     pub async fn update(
@@ -74,11 +99,12 @@ impl DictionaryRepository {
         input: CreateDictionaryEntry,
     ) -> Result<DictionaryEntry, sqlx::Error> {
         sqlx::query_as::<_, DictionaryEntry>(
-            "UPDATE dictionary SET term = ?, replacement = ? WHERE id = ?
-             RETURNING id, term, replacement, hits, created_at",
+            "UPDATE dictionary SET term = ?, replacement = ?, learned = ? WHERE id = ?
+             RETURNING id, term, replacement, hits, created_at, learned",
         )
         .bind(input.term)
         .bind(input.replacement)
+        .bind(input.learned)
         .bind(id)
         .fetch_one(&self.pool)
         .await

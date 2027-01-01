@@ -43,6 +43,7 @@ async fn database_roundtrip() {
         .create(CreateDictionaryEntry {
             term: "teh".to_string(),
             replacement: "the".to_string(),
+            learned: false,
         })
         .await
         .expect("create entry");

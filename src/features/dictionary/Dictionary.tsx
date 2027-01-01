@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { toast } from 'sonner'
 import {
-  BookOpenTextIcon, ChartBarIcon, ClockIcon, PencilSimpleIcon, PlusIcon, SortAscendingIcon, TrashIcon,
+  BookOpenTextIcon, ChartBarIcon, ClockIcon, GraduationCapIcon, PencilSimpleIcon, PlusIcon, SortAscendingIcon, TrashIcon,
 } from '@phosphor-icons/react'
 import { PageTitle } from '../../app/PageTitle'
+import { useSlice } from '../../shared/mirror'
 import { useDictionary, useUpdateDictionary, useDeleteDictionaryEntry } from './queries'
 import { cn } from '../../shared/utils'
 import { Button } from '../../shared/ui/Button'
@@ -50,6 +51,7 @@ function Word({ className, children }: { className: string; children: string }) 
 }
 
 export function Dictionary() {
+  const learns = useSlice('settings', settings => settings.learnWords)
   const dictionary = useDictionary()
   const updateDictionary = useUpdateDictionary()
   const deleteEntry = useDeleteDictionaryEntry()
@@ -140,7 +142,7 @@ export function Dictionary() {
       <td className={cn(cell, 'text-right text-xs text-fg-2 tabular-nums')}>{hits}</td>
       <td className={cell}>
         <div className="flex justify-end gap-2">
-          <Button size="sm" variant="secondary" onClick={cancelEdit}>Cancel</Button>
+          <Button size="sm" variant="chip" onClick={cancelEdit}>Cancel</Button>
           <Button size="sm" variant="tinted" disabled={!canSave} onClick={() => void commitEdit()}>{id === NEW ? 'Add' : 'Save'}</Button>
         </div>
       </td>
@@ -187,7 +189,7 @@ export function Dictionary() {
               <BookOpenTextIcon size={28} weight="duotone" />
             </span>
             <p className="text-md font-semibold text-fg">No corrections yet</p>
-            <p className="max-w-72 text-sm text-muted text-balance">Add the names and acronyms NexusVoice gets wrong.</p>
+            <p className="max-w-72 text-sm text-muted text-balance">Add the names and acronyms NexusVoice gets wrong{learns ? ', or fix one after a paste and it is learned' : ''}.</p>
           </div>
         ) : (
           <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
@@ -202,7 +204,7 @@ export function Dictionary() {
               </tr>
             </thead>
             <tbody>
-              {editId === NEW && editing(NEW, '—', NEW)}
+              {editId === NEW && editing(NEW, '', NEW)}
               {shown.map(entry => entry.id === editId ? editing(entry.id, String(entry.hits), String(entry.id)) : (
                 <tr
                   key={entry.id}
@@ -213,7 +215,16 @@ export function Dictionary() {
                     <Word className="text-fg-2">{entry.term}</Word>
                   </td>
                   <ArrowCell />
-                  <td className={cell}><Word className="font-semibold text-fg">{entry.replacement}</Word></td>
+                  <td className={cell}>
+                    <div className="flex items-center gap-1.5">
+                      <Word className="font-semibold text-fg">{entry.replacement}</Word>
+                      {entry.learned && (
+                        <span className="shrink-0 text-muted" title="Learned from your correction">
+                          <GraduationCapIcon size={14} weight="bold" aria-label="Learned from your correction" />
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className={cn(cell, 'text-right text-xs text-muted tabular-nums')}>{entry.hits}</td>
                   <td className={cell}>
                     <div className="flex justify-end gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">

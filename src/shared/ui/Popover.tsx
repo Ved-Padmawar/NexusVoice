@@ -25,13 +25,15 @@ type Props = {
   children: ReactNode
 }
 
-type Position = { top: number; left: number; width?: number; above: boolean }
+type Position = { top: number; left: number; width?: number; maxHeight?: number; above: boolean }
 
 const MARGIN = 8
+/** Clear of the title bar (32px), whose buttons must stay in reach. */
+const TOP = 32 + MARGIN
 
 /** A panel anchored to its trigger, in a portal so no scroller clips it. It
- *  flips above the trigger when there is no room below, and closes on Escape
- *  or a click outside it and any popover opened from it. */
+ *  opens where it fits, below first, and scrolls when it fits nowhere. Closes
+ *  on Escape or a click outside it and any popover opened from it. */
 export function Popover({
   open, onOpenChange, anchorRef, focusRef = anchorRef, placement = 'bottom-start', anchorWidth = false, offset = 6,
   'aria-label': label, className, children,
@@ -58,19 +60,21 @@ export function Popover({
     if (!anchor || !panel) return
     const a = anchor.getBoundingClientRect()
     const w = anchorWidth ? a.width : panel.offsetWidth
-    const h = panel.offsetHeight
+    const h = panel.scrollHeight
     if (placement === 'side') {
       const left = a.left - offset - w >= MARGIN ? a.left - offset - w : a.right + offset
-      const top = Math.min(Math.max(MARGIN, a.top), window.innerHeight - h - MARGIN)
+      const top = Math.max(TOP, Math.min(a.top, window.innerHeight - h - MARGIN))
       setPos({ top, left, above: false })
       return
     }
-    const room = window.innerHeight - a.bottom - offset - MARGIN
-    const above = aboveRef.current ??= h > room && a.top - offset - MARGIN > room
-    const top = Math.max(MARGIN, Math.min(above ? a.top - offset - h : a.bottom + offset, window.innerHeight - h - MARGIN))
+    const below = window.innerHeight - a.bottom - offset - MARGIN
+    const over = a.top - offset - TOP
+    const above = aboveRef.current ??= h > below && over > below
+    const maxHeight = Math.max(0, above ? over : below)
+    const top = above ? a.top - offset - Math.min(h, maxHeight) : a.bottom + offset
     let left = placement === 'bottom-end' ? a.right - w : a.left
     left = Math.min(Math.max(MARGIN, left), window.innerWidth - w - MARGIN)
-    setPos({ top, left, width: anchorWidth ? a.width : undefined, above })
+    setPos({ top, left, width: anchorWidth ? a.width : undefined, maxHeight, above })
   }, [anchorRef, anchorWidth, offset, placement])
 
   useLayoutEffect(() => {
@@ -118,7 +122,7 @@ export function Popover({
       inert={!open}
       className={cn(
         // Never wider than the window (MARGIN each side).
-        'fixed hidden max-w-[calc(100vw-16px)] translate-y-(--dy) overflow-hidden rounded-xl bg-panel text-fg opacity-0 shadow-(--shadow-md) outline outline-line -outline-offset-1',
+        'fixed hidden max-w-[calc(100vw-16px)] translate-y-(--dy) overflow-x-hidden overflow-y-auto rounded-xl bg-panel text-fg opacity-0 shadow-(--shadow-md) outline outline-line -outline-offset-1',
         'transition-[opacity,translate,display] transition-discrete duration-200 ease-out-quint',
         'data-open:block data-open:translate-y-0 data-open:opacity-100',
         'starting:data-open:translate-y-(--dy) starting:data-open:opacity-0',
@@ -126,7 +130,7 @@ export function Popover({
       )}
       // Hidden until first placed (before paint), so it never shows in the wrong place.
       style={{
-        ...(pos ? { top: pos.top, left: pos.left, width: pos.width } : { top: 0, left: 0, visibility: 'hidden' }),
+        ...(pos ? { top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight } : { top: 0, left: 0, visibility: 'hidden' }),
         ['--dy' as string]: pos?.above ? '4px' : '-4px',
       } satisfies CSSProperties}
     >

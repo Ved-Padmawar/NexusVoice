@@ -213,7 +213,7 @@ describe('deleting behind Undo', () => {
   })
 
   it('keeps a pending dictionary delete hidden when Rust sends the list again', async () => {
-    const entry = (id: number): DictionaryResponse => ({ id, term: `term ${id}`, replacement: `fix ${id}`, hits: 0, createdAt: '2026-09-02T12:00:00Z' })
+    const entry = (id: number): DictionaryResponse => ({ id, term: `term ${id}`, replacement: `fix ${id}`, hits: 0, createdAt: '2026-09-02T12:00:00Z', learned: false })
     const send = await mirror([{ slice: 'dictionary', rev: 0, value: [entry(1), entry(2)] }])
     const { result } = renderHook(() => ({ list: useDictionary(), del: useDeleteDictionaryEntry() }), { wrapper })
     act(() => result.current.del(entry(2)))
@@ -231,7 +231,7 @@ describe('saves', () => {
     let settled = false
     await act(async () => { void result.current.update.mutateAsync({ term: 'teh', replacement: 'the' }).then(() => { settled = true }) })
     expect(settled).toBe(false)
-    await send({ slice: 'dictionary', rev: 1, value: [{ id: 1, term: 'teh', replacement: 'the', hits: 0, createdAt: '2026-09-02T12:00:00Z' }] })
+    await send({ slice: 'dictionary', rev: 1, value: [{ id: 1, term: 'teh', replacement: 'the', hits: 0, createdAt: '2026-09-02T12:00:00Z', learned: false }] })
     await waitFor(() => expect(settled).toBe(true))
     expect(result.current.list).toHaveLength(1)
   })

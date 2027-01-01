@@ -408,22 +408,30 @@ impl Server {
         Ok(Dictation::new(self, id, heard, opus))
     }
 
-    /// Transcribe 16 kHz audio already recorded, waiting out a short loss of
-    /// the connection. Blocks until the answer, or until `cancelled`.
+    /// Wait out a short loss of the connection, unless `cancelled`. Whether
+    /// there is one now.
+    pub fn reconnected(&self, cancelled: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + RECONNECT_WAIT;
+        self.wanted.notify_one();
+        loop {
+            if lock_recovering(&self.connection).is_some() {
+                return true;
+            }
+            if Instant::now() >= deadline || cancelled() {
+                return false;
+            }
+            std::thread::sleep(RECONNECT_POLL);
+        }
+    }
+
+    /// Transcribe 16 kHz audio already recorded. Blocks until the answer, or
+    /// until `cancelled`.
     pub fn transcribe(
         &self,
         samples_16k: &[f32],
         hints: &Hints,
         cancelled: impl Fn() -> bool,
     ) -> Answer {
-        let deadline = Instant::now() + RECONNECT_WAIT;
-        self.wanted.notify_one();
-        while lock_recovering(&self.connection).is_none()
-            && Instant::now() < deadline
-            && !cancelled()
-        {
-            std::thread::sleep(RECONNECT_POLL);
-        }
         let mut dictation = self.start(hints, false)?;
         dictation.push(samples_16k)?;
         dictation.finish(cancelled)

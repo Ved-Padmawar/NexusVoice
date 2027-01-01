@@ -3,7 +3,7 @@ import type { PillLook, PillSettings } from '../shared/types'
 import { fmtClock } from '../shared/utils'
 import { BodyCanvas } from './BodyCanvas'
 import { CAPSULE_WIDTH, SHAPE_BOX, isDictation, modeOf, type PillState } from './looks'
-import { Bubble, CommitControl, LiveText, MicIcon, PauseControl, Spinner } from './parts'
+import { Brand, CommitControl, LiveText, MicIcon, PauseControl, Spinner } from './parts'
 import { pillThemeDef } from './pillThemes'
 
 type ShapeProps = {
@@ -39,9 +39,9 @@ const DISPLAY = { ...SHAPE_BOX.display, radius: 8 }
 /** A working display folds into a square, as the round shapes stay round. */
 const DISPLAY_WORKING = { w: 36, h: 36, radius: 8 }
 
-/** Orb and Display: the whole surface is the voice. Each floats its words in
- *  a bubble and puts dictation controls on satellites either side. */
-function Body({ look, pill, state, live, levelsRef, preview = false, onTogglePause, onCommit }: ShapeProps & { look: 'orb' | 'display' }) {
+/** Orb and Display: the whole surface is the voice. Each puts its dictation
+ *  controls on satellites either side. */
+function Body({ look, pill, state, levelsRef, preview = false, onTogglePause, onCommit }: ShapeProps & { look: 'orb' | 'display' }) {
   const theme = pillThemeDef(pill.theme)
   const mode = modeOf(state)
   const dictating = isDictation(state)
@@ -54,7 +54,6 @@ function Body({ look, pill, state, live, levelsRef, preview = false, onTogglePau
 
   return (
     <>
-      {live && <Bubble theme={pill.theme} size={pill.transcriptSize} paused={paused} />}
       {dictating && <Satellite theme={pill.theme}><PauseControl paused={paused} onClick={onTogglePause} /></Satellite>}
       <div
         className={pillClass(state)}
@@ -122,7 +121,7 @@ function Island({ pill, state, live, levelsRef, preview = false, onTogglePause, 
       {(state === 'idle' || state === 'error') && (
         <>
           <MicIcon />
-          {state === 'idle' ? <span className="pill__brand">NexusVoice</span> : <span className="pill__error-label">Error</span>}
+          {state === 'idle' ? <Brand /> : <span className="pill__error-label">Error</span>}
         </>
       )}
       {listening && (

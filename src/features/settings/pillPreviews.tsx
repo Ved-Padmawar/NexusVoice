@@ -67,14 +67,15 @@ function CapsuleCard({ pill, levelsRef }: { pill: PillSettings; levelsRef: Level
 
 /** The pill listening with the live transcript on, wherever its words show. */
 export function LivePreview({ pill, levelsRef }: { pill: PillSettings; levelsRef: Levels }) {
-  if (pill.look !== 'capsule') {
-    return <Shape look={pill.look} pill={pill} state="recording" live levelsRef={levelsRef} preview />
-  }
-  if (pill.transcriptPlacement === 'card') return <CapsuleCard pill={pill} levelsRef={levelsRef} />
+  if (pill.look === 'capsule' && pill.transcriptPlacement === 'card') return <CapsuleCard pill={pill} levelsRef={levelsRef} />
+  const shape = pill.look === 'capsule'
+    ? <Capsule pill={pill} state="recording" levelsRef={levelsRef} preview />
+    : <Shape look={pill.look} pill={pill} state="recording" live levelsRef={levelsRef} preview />
+  if (pill.look === 'island') return shape
   return (
     <div className="pill-row">
-      <Bubble theme={pill.theme} size={pill.transcriptSize} paused={false} />
-      <Capsule pill={pill} state="recording" levelsRef={levelsRef} preview />
+      <div className="pill-above"><Bubble theme={pill.theme} size={pill.transcriptSize} paused={false} /></div>
+      {shape}
     </div>
   )
 }

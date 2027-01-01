@@ -317,6 +317,7 @@
 }
 
 /* ===== Error label ===== */
+.pill--error { justify-content: center; }
 .pill__error-label {
   font-size: 10px;
   font-weight: 600;
@@ -326,34 +327,60 @@
   z-index: 1;
 }
 
-/* ===== Tooltip ===== */
-.pill-tooltip {
+/* ===== Above the pill =====
+   A message over the live words' bubble, which shrinks to make room. */
+.pill-above {
   position: absolute;
   bottom: calc(100% + 8px);
   left: 50%;
-  transform: translateX(-50%);
-  background: rgba(15, 14, 28, 0.97);
-  border: 1px solid rgba(245, 158, 11, 0.4);
-  border-radius: 8px;
-  padding: 5px 10px;
-  font-size: 9px;
-  font-weight: 500;
-  color: #fbbf24;
+  translate: -50% 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  /* The pill, its gap, and the window's 6px slack. */
+  max-height: calc(100vh - 100% - 14px);
+}
+/* An open card fills the window, so the message sits inside its top edge. */
+.pill-above--inset { bottom: auto; top: 8px; }
+
+/* One surface for every theme, readable over any app. */
+.pill-notice {
+  --tone: #a5b4cf;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
   /* The pill is its containing block, so size to the text, not the capsule;
      the cap keeps a long message inside the card-width window. */
   width: max-content;
-  max-width: 300px;
-  text-align: center;
+  max-width: 320px;
+  padding: 8px 13px 8px 11px;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tone) 38%, transparent);
+  border-radius: 10px;
+  background: #15171f;
+  color: #eceff5;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
   pointer-events: none;
-  z-index: 9999;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  transition: box-shadow 220ms ease, opacity 200ms ease-in, translate 200ms ease-in;
+  animation: pill-notice-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+.pill-notice[data-leaving] { opacity: 0; translate: 0 3px; }
+.pill-notice span { animation: pill-notice-text 180ms ease-out; }
+.pill-notice--good svg { animation: pill-notice-pop 260ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.pill-notice svg { flex: none; margin-top: 2px; color: var(--tone); }
+.pill-notice--good { --tone: #86efac; }
+.pill-notice--warn { --tone: #fcd34d; }
+.pill-notice--error { --tone: #fca5a5; }
+.pill-notice--wait svg { animation: pill-notice-spin 900ms linear infinite; }
 
-/* An open card fills the window, so the message sits inside its top edge. */
-.pill-tooltip--inset {
-  bottom: auto;
-  top: 8px;
-}
+@keyframes pill-notice-in { from { opacity: 0; translate: 0 4px; } }
+@keyframes pill-notice-text { from { opacity: 0; } }
+@keyframes pill-notice-pop { from { opacity: 0; scale: 0.4; } }
+@keyframes pill-notice-spin { to { rotate: 360deg; } }
 
 /* ================================================================
    PILL THEMES — every colour comes from the theme
@@ -577,35 +604,32 @@
 
 /* ----- Bubble: the text floats above the shape on its own surface ----- */
 .pill.pill-bubble {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  translate: -50% 0;
   --card-w: 300px;
   width: var(--card-w);
   height: auto;
+  min-height: 0;
   max-height: 118px;
-  display: block;
+  align-items: stretch;
   padding: 0;
   border-radius: 16px;
   cursor: default;
   animation: pill-bubble-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pill-bubble .pill__transcript {
-  max-height: 118px;
   padding: 10px 14px;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
           mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
 }
 @keyframes pill-bubble-in {
-  from { opacity: 0; translate: -50% 6px; scale: 0.97; }
+  from { opacity: 0; translate: 0 6px; scale: 0.97; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .pill-host, .pill, .pill__control, .pill__waveform--dictation,
-  .pill__tide, .pill__transcript, .pill__strip {
+  .pill__tide, .pill__transcript, .pill__strip, .pill-notice {
     transition: none;
   }
+  .pill-notice, .pill-notice span, .pill-notice--good svg,
   .pill__strip--returning, .pill.pill-bubble, .pill.pill-sat, .pill__ticker,
   .pill-host[data-visibility="opening"] :is(.pill__strip > *, .pill__dictation) { animation: none; }
 }

@@ -17,6 +17,7 @@ use crate::models::decode::{contains_speech, finish, Live, Outcome, AUDIO_FAILED
 use crate::models::preprocess::to_16k;
 use crate::models::Hints;
 use crate::platform::focus::{foreground_app, FocusTarget};
+use crate::platform::injection;
 use crate::server::dictation::Answer;
 use crate::server::Server;
 use crate::settings::Settings;
@@ -24,6 +25,8 @@ use crate::text::cleanup::{plain, Cleanup, Spoken};
 use crate::text::dictionary::Dictionary;
 
 use super::events::{TranscriptionComplete, TranscriptionError, TranscriptionWarning};
+use super::learner::Learner;
+use super::recorder::{FinishStep, Recorder};
 
 /// How long the user's text waits for the cleanup model.
 const CLEANUP_PATIENCE: Duration = Duration::from_secs(2);
@@ -112,6 +115,7 @@ pub async fn run(app: &AppHandle, recording: Recording) {
             let _ = TranscriptionWarning(message.to_string()).emit(app);
         } else {
             log::info!("no speech detected; nothing to paste");
+            let _ = TranscriptionWarning("Didn't hear anything.".to_string()).emit(app);
         }
         let _ = TranscriptionComplete {
             paste_error: None,
@@ -140,11 +144,16 @@ pub async fn run(app: &AppHandle, recording: Recording) {
     )
     .await;
     let saved = saved_id.is_some();
-    let paste_error = crate::platform::injection::type_text(app, &text)
-        .await
-        .err();
-    if let Some(e) = &paste_error {
-        log::warn!("paste failed: {e}");
+    let paste_step = if injection::asks_permission(app) {
+        FinishStep::Permission
+    } else {
+        FinishStep::Pasting
+    };
+    app.state::<Recorder>().waits_on(app, paste_step);
+    let paste_error = injection::type_text(app, &text).await.err();
+    match &paste_error {
+        Some(e) => log::warn!("paste failed: {e}"),
+        None => Learner::follow(app, &text),
     }
     let _ = TranscriptionComplete { paste_error, saved }.emit(app);
     if let (Some(id), Some(audio)) = (saved_id, kept_audio) {
@@ -265,12 +274,16 @@ async fn decode_on_server(
             log::error!("could not convert the recording: {e}");
             AUDIO_FAILED
         })?;
-        app.state::<Server>()
-            .transcribe(&pcm, &hints, || false)
-            .map_err(|e| {
-                log::error!("the server failed again: {e}");
-                SERVER_FAILED
-            })
+        let server = app.state::<Server>();
+        let recorder = app.state::<Recorder>();
+        recorder.waits_on(&app, FinishStep::Reconnecting);
+        if server.reconnected(|| false) {
+            recorder.waits_on(&app, FinishStep::Transcribing);
+        }
+        server.transcribe(&pcm, &hints, || false).map_err(|e| {
+            log::error!("the server failed again: {e}");
+            SERVER_FAILED
+        })
     })
     .await
     .unwrap_or_else(|e| {
@@ -319,6 +332,8 @@ async fn format(app: &AppHandle, text: String, focus: Option<&FocusTarget>) -> S
     if !config.is_usable() {
         return text;
     }
+    app.state::<Recorder>()
+        .waits_on(app, FinishStep::Formatting);
     let category = focus.map(|f| f.category);
     match crate::text::llm::client::format_transcript(&config, &text, category).await {
         Ok(formatted) => formatted,

@@ -12,7 +12,6 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-start-dragging",
-    "dialog:allow-open",
     "updater:allow-check",
     "updater:allow-download",
     "updater:allow-install"

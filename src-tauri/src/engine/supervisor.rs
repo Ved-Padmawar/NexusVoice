@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use log::{debug, error, info, warn};
+use serde::Serialize;
+use specta::Type;
 use transcribe_cpp::{Backend, RunOptions, StreamOptions, StreamText, StreamUpdate, Transcript};
 
 use super::process::{encode_request, Control, Failure, Worker};
@@ -112,6 +114,22 @@ impl fmt::Display for EngineError {
         }
     }
 }
+
+/// Whether an engine can decode now.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum EngineState {
+    /// Nothing is loaded; the next recording loads it.
+    #[default]
+    Off,
+    Loading,
+    /// Replacing a worker that crashed or hung.
+    Restarting,
+    Ready,
+}
+
+/// Told each time a supervisor replaces its worker, and how that ended.
+pub type OnState = Box<dyn Fn(EngineState) + Send + Sync>;
 
 /// A finished transcription.
 pub struct Ran {
@@ -228,17 +246,20 @@ pub struct Supervisor {
 
 impl Supervisor {
     /// Start a worker and load the model in it. A cancel through `canceller`
-    /// after `mark` stops the load.
+    /// after `mark` stops the load. `on_state` hears of later workers only.
     pub fn start(
         spec: WorkerSpec,
         canceller: Canceller,
         mark: CancelMark,
+        on_state: OnState,
     ) -> Result<(Self, LoadedInfo), EngineError> {
         let Canceller(shared) = canceller;
         let mut owner = Owner {
             spec,
             worker: None,
+            failed: false,
             gpu_backend_error: false,
+            on_state,
         };
         let info = owner.start(&shared, mark)?;
         let supervisor = Self {
@@ -451,10 +472,13 @@ struct Owner {
     spec: WorkerSpec,
     /// Empty after a crash, hang or cancel; the next call starts a fresh one.
     worker: Option<Worker>,
+    /// The last worker crashed or hung, rather than being cancelled.
+    failed: bool,
     /// A GPU backend error since the last good run. The first only restarts
     /// the worker (a lost device is often a one-off driver reset); a second
     /// marks the GPU unavailable.
     gpu_backend_error: bool,
+    on_state: OnState,
 }
 
 impl Owner {
@@ -517,6 +541,7 @@ impl Owner {
             started.elapsed().as_millis()
         );
         self.worker = Some(worker);
+        self.failed = false;
         lock_recovering(&shared.backend).clone_from(&info.backend);
         Ok(info)
     }
@@ -528,7 +553,18 @@ impl Owner {
         }
         if self.worker.is_none() {
             info!("starting a fresh transcription worker for the loaded model");
-            self.start(shared, mark)?;
+            (self.on_state)(if self.failed {
+                EngineState::Restarting
+            } else {
+                EngineState::Loading
+            });
+            let started = self.start(shared, mark);
+            (self.on_state)(if started.is_ok() {
+                EngineState::Ready
+            } else {
+                EngineState::Off
+            });
+            started?;
         }
         Ok(())
     }
@@ -536,6 +572,7 @@ impl Owner {
     /// Drop a failed worker. On a GPU, mark the GPU unavailable, except after
     /// a first backend error. Returns whether it was on a GPU.
     fn worker_lost(&mut self, during: &str, failure: &Failure) -> bool {
+        self.failed = true;
         // Dropping the handle reaps the process.
         let info = self.worker.take().and_then(|worker| worker.info.clone());
         match info {

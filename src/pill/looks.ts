@@ -47,7 +47,7 @@ export const ORB_VOICES: Option<OrbVoice>[] = [
 ]
 
 export const ISLAND_VOICES: Option<IslandVoice>[] = [
-  { value: 'timeline', label: 'Timeline' },
+  { value: 'timeline', label: 'Memo' },
   { value: 'stream', label: 'Stream' },
   { value: 'beat', label: 'Beat' },
   { value: 'analyser', label: 'Analyser' },

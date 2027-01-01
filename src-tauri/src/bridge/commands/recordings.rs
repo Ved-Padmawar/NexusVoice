@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::data::transcript::TranscriptRepository;
 use crate::data::Database;
@@ -136,6 +137,23 @@ pub struct AudioFileInfo {
     pub size_bytes: u64,
     /// `None` when the file doesn't say how long it plays.
     pub duration_seconds: Option<f64>,
+}
+
+/// The audio file to import, picked in the system's dialog; `None` if it was
+/// closed. The dialog plugin's own command names no owner window on Linux, where
+/// the keyboard then stays with the app.
+#[tauri::command]
+pub async fn pick_audio_file(window: WebviewWindow) -> Option<PathBuf> {
+    const EXTENSIONS: [&str; 7] = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus"];
+
+    let dialog = window.dialog().file().set_parent(&window);
+    tauri::async_runtime::spawn_blocking(move || {
+        dialog.add_filter("Audio", &EXTENSIONS).blocking_pick_file()
+    })
+    .await
+    .expect("the file dialog panicked")?
+    .into_path()
+    .ok()
 }
 
 /// What the import dialog shows about a picked or dropped file.

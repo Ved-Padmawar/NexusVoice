@@ -4,5 +4,7 @@
 *.sh text eol=lf
 *.cmd text eol=crlf
 *.sql text eol=lf
+# Searched by byte, one word a line.
+src-tauri/src/text/lexicon/*.txt text eol=lf
 # Signed bytes: a line-ending conversion breaks the signature.
 src-tauri/tests/fixtures/cuda-signing/** -text

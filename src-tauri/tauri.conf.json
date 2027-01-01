@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "NexusVoice",
-  "version": "1.27.1",
+  "version": "1.28.0",
   "identifier": "com.nexusvoice.app",
   "build": {
     "frontendDist": "../dist",
@@ -28,8 +28,8 @@
       {
         "label": "pill",
         "title": "Recording Pill",
-        "width": 112,
-        "height": 38,
+        "width": 364,
+        "height": 208,
         "visible": false,
         "create": false,
         "decorations": false,
@@ -43,7 +43,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src asset: http://asset.localhost; connect-src 'self' ipc: http://ipc.localhost; base-uri 'self'",
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src blob:; connect-src 'self' asset: http://asset.localhost ipc: http://ipc.localhost; base-uri 'self'",
       "assetProtocol": {
         "enable": true,
         "scope": ["$APPDATA/recordings/*"]

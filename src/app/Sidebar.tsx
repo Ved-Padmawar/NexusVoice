@@ -19,9 +19,18 @@ import type { OpenedSetting } from './useOpenSettings'
 
 const MAIN_PAGE_IDS = Object.keys(MAIN_PAGES) as (keyof typeof MAIN_PAGES)[]
 
+/** The recording keys, or why they do nothing. */
+function recordingSummary(canType: boolean, keys: string | null, granted: string | null) {
+  if (!canType) return { text: 'Can’t type', missing: true }
+  if (!keys) return { text: 'Not set', missing: true }
+  if (granted !== keys) return { text: 'Keys taken', missing: true }
+  return { text: keys.split('+').map(keyLabel).join(' ') }
+}
+
 /** What each settings page is set to; `missing` when nothing works without it. */
 function useSummaries(): Partial<Record<SettingsPageId, { text: string; missing?: boolean }>> {
   const hotkey = useSlice('settings', settings => settings.hotkeys.pushToTalk)
+  const granted = useSlice('hotkeys', hotkeys => hotkeys.pushToTalk)
   const model = useModelInUseName()
   const onServer = useOnServer()
   const computer = useComputerName()
@@ -30,7 +39,7 @@ function useSummaries(): Partial<Record<SettingsPageId, { text: string; missing?
   const canType = useInjectionStatus({ look: false }).data?.selected !== null
 
   return {
-    recording: !canType ? { text: 'Can’t type', missing: true } : hotkey ? { text: hotkey.split('+').map(keyLabel).join(' ') } : { text: 'Not set', missing: true },
+    recording: recordingSummary(canType, hotkey, granted),
     models: onServer ? { text: computer } : model ? { text: model.split(' ')[0] } : { text: 'None', missing: true },
     pill: { text: PILL_LOOKS.find(l => l.value === look)!.label },
     themes: { text: capitalize(theme) },

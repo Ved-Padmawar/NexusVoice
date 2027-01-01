@@ -13,6 +13,8 @@ import { CAPSULE_WIDTH, isDictation as isDictationState, type PillState } from '
 import { Bubble } from './parts'
 import { Shape } from './shapes'
 import { setHitbox } from './hitbox'
+import { NoticeBox } from './NoticeBox'
+import { useFadingNotice, useWaitNotice, type Notice } from './notices'
 import { usePillGeometry } from './usePillGeometry'
 import { usePillVisibility } from './usePillVisibility'
 import './PillApp.css'
@@ -20,20 +22,14 @@ import './pill.css'
 
 /** A hidden or returning pill is a circle, the shape it blooms from. */
 const BLOOM_WIDTH = 32
-
-/** Map a capture failure to the short label the pill has room for. */
-function captureErrorLabel(message: string): string {
-  const raw = message.toLowerCase()
-  if (raw.includes('no input device') || raw.includes('no microphone')) return 'No microphone found'
-  if (raw.includes('permission') || raw.includes('access denied')) return 'Mic access denied'
-  return message
-}
+/** Long enough to read two lines. */
+const NOTICE_MS = 5000
 
 type SessionState = Exclude<PillState, 'downloading'>
 
 export function PillApp() {
   const status = useSlice('recording', recording => recording.status)
-  const [errorShown, flashError, clearError] = useFlash(false, 3000)
+  const [errorShown, flashError, clearError] = useFlash(false, NOTICE_MS)
   // Any state but idle replaces the error, which doesn't come back after it.
   const [seenStatus, setSeenStatus] = useState(status)
   if (status !== seenStatus) {
@@ -46,7 +42,13 @@ export function PillApp() {
   const downloadPct = useDownloadSummary()
   // Downloads show only when nothing else needs the pill.
   const state: PillState = session === 'idle' && downloadPct !== null ? 'downloading' : session
-  const [tooltip, showTooltip] = useFlash('', 3000)
+  const [flashed, flashNotice] = useFlash<Notice | null>(null, NOTICE_MS)
+  const warn = useCallback((text: string) => flashNotice({ tone: 'warn', text }), [flashNotice])
+  const waiting = useWaitNotice()
+  const onCpu = useSlice('engine', engine => engine.onCpu)
+  useEffect(() => {
+    if (onCpu) warn('The graphics card failed. Using the processor now, which is slower.')
+  }, [onCpu, warn])
   const pill = usePillSettings()
   const { theme: pillTheme, look, liveTranscript, transcriptPlacement, transcriptSize, whenIdle } = pill
   const capsule = look === 'capsule'
@@ -59,7 +61,13 @@ export function PillApp() {
   const shapeRef = useRef<HTMLDivElement | null>(null)
   const hostRef = useRef<HTMLDivElement | null>(null)
 
-  const visibility = usePillVisibility(state !== 'idle' || tooltip !== '', whenIdle)
+  const notice: Notice | null = state === 'error' ? { tone: 'error', text: errorMsg }
+    : flashed ?? waiting
+    // The other shapes have no room for a download's progress.
+    ?? (state === 'downloading' && !capsule ? { tone: 'wait', text: `Downloading ${downloadPct}%` } : null)
+  const { shown: shownNotice, leaving } = useFadingNotice(notice)
+
+  const visibility = usePillVisibility(state !== 'idle' || notice !== null, whenIdle)
   // Room for the state's contents: not while hidden or still a circle.
   const settled = visibility === 'shown' || visibility === 'opening'
 
@@ -69,14 +77,9 @@ export function PillApp() {
 
   const showWords = liveTranscript && (isRecording || isDictation) && hasPartial
   const wantsCard = capsule && transcriptPlacement === 'card' && showWords
-  const wantsBubble = capsule && transcriptPlacement === 'bubble' && showWords
-  // The other shapes have no room for an error or a download's progress.
-  const shapeNote = capsule ? '' : state === 'error' ? errorMsg : state === 'downloading' ? `Downloading ${downloadPct}%` : ''
-  const message = tooltip || shapeNote
-  // Every shape but the bare capsule, and every message, outgrows the capsule window.
-  const { headroom, ...frame } = usePillGeometry(
-    wantsCard, message !== '' || !capsule || wantsBubble, settled ? CAPSULE_WIDTH[state] : BLOOM_WIDTH, pillRef, innerRef, textRef,
-  )
+  // The island shows them in itself.
+  const wantsBubble = showWords && (capsule ? transcriptPlacement === 'bubble' : look !== 'island')
+  const frame = usePillGeometry(wantsCard, settled ? CAPSULE_WIDTH[state] : BLOOM_WIDTH, pillRef, innerRef, textRef)
 
   const handleDragStart = useCallback((e: ReactMouseEvent) => {
     if ((e.target as HTMLElement).closest('button')) return
@@ -137,34 +140,37 @@ export function PillApp() {
   useEffect(() => { if (!liveTranscript) setPartial(null) }, [liveTranscript])
 
   useEventListener('transcriptionComplete', ({ pasteError, saved }) => {
-    if (pasteError) showTooltip(saved ? "Couldn't paste - it's saved in your history" : "Couldn't paste or save this dictation")
+    if (pasteError) warn(saved ? "Couldn't paste - it's saved in your history" : "Couldn't paste or save this dictation")
   })
-  useEventListener('transcriptionError', message => showError(captureErrorLabel(message)))
-  useEventListener('transcriptionWarning', showTooltip)
+  useEventListener('transcriptionError', showError)
+  useEventListener('transcriptionWarning', warn)
+  useEventListener('wordsLearned', words => flashNotice({ tone: 'good', text: `Learned ${words.join(', ')}` }))
 
   const handleCommitDictation = useCallback(async () => {
     try {
       await commands.commitDictation()
     } catch (err: unknown) {
-      showTooltip(extractErrorMessage(err, 'Could not finish dictation'))
+      warn(extractErrorMessage(err, 'Could not finish dictation'))
     }
-  }, [showTooltip])
+  }, [warn])
 
   const handleToggleDictationPause = useCallback(async () => {
     try {
       if (state === 'dictation') await commands.pauseDictation()
       else if (state === 'dictation-paused') await commands.resumeDictation()
     } catch (err: unknown) {
-      showTooltip(extractErrorMessage(err, 'Could not change dictation'))
+      warn(extractErrorMessage(err, 'Could not change dictation'))
     }
-  }, [state, showTooltip])
+  }, [state, warn])
 
   return (
     <div ref={hostRef} className="pill-host" data-visibility={visibility}>
-      {/* Shown once the window has room; over a card, inside its top edge. */}
-      {message && headroom && <div className={`pill-tooltip${frame.roomy ? ' pill-tooltip--inset' : ''}`}>{message}</div>}
-
-      {wantsBubble && headroom && <Bubble theme={pillTheme} size={transcriptSize} paused={isPaused} />}
+      <div className={`pill-above${frame.roomy ? ' pill-above--inset' : ''}`}>
+        <div aria-live={notice?.tone === 'error' ? 'assertive' : 'polite'}>
+          {shownNotice && <NoticeBox notice={shownNotice} leaving={leaving} />}
+        </div>
+        {wantsBubble && <Bubble theme={pillTheme} size={transcriptSize} paused={isPaused} />}
+      </div>
 
       {capsule ? (
         <Capsule

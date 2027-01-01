@@ -13,7 +13,7 @@ vi.mock('sonner', () => ({
 
 const mockInvoke = vi.mocked(invoke)
 
-const sampleEntry: DictionaryEntry = { id: 1, term: 'teh', replacement: 'the', hits: 3, createdAt: '' }
+const sampleEntry: DictionaryEntry = { id: 1, term: 'teh', replacement: 'the', hits: 3, createdAt: '', learned: false }
 
 /** Rust holds `entries`; a save lands at a revision the list already shows. */
 async function mockBackend(entries: DictionaryEntry[] = []) {

@@ -1,6 +1,7 @@
 #[derive(Debug, Clone, Default)]
 pub struct HardwareProfile {
-    pub gpu_type: String,
+    /// `None` without a usable graphics card.
+    pub gpu_name: Option<String>,
     pub vram_gb: f32,
     pub ram_gb: f32,
     pub execution_provider: String,

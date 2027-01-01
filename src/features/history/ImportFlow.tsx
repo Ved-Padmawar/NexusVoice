@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { open } from '@tauri-apps/plugin-dialog'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { FileAudioIcon, UploadSimpleIcon, WaveformIcon } from '@phosphor-icons/react'
+import { FileAudioIcon, WaveformIcon } from '@phosphor-icons/react'
 import { commands, type AudioFileInfo_Serialize as AudioFileInfo } from '../../shared/bindings'
 import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
@@ -12,8 +11,6 @@ import { IconButton } from '../../shared/ui/IconButton'
 import { Modal, ModalClose } from '../../shared/ui/Modal'
 import { LanguageSelect } from '../models/LanguageSelect'
 import { useModelInUseName } from '../models/queries'
-
-const EXTENSIONS = ['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'opus']
 
 type PickedFile = AudioFileInfo & { path: string }
 
@@ -53,7 +50,7 @@ function useImportFile() {
 
   const pick = async () => {
     try {
-      const path = await open({ multiple: false, filters: [{ name: 'Audio', extensions: EXTENSIONS }] })
+      const path = await commands.pickAudioFile()
       if (path) await offer(path)
     } catch (e) {
       toastError(e, 'Could not open the file picker')
@@ -96,7 +93,7 @@ export function ImportControls() {
 function ImportButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   return (
     <IconButton tone="outlined" size="lg" aria-label="Import audio" data-tip="Import audio" data-tip-pos="bottom" data-tip-align="end" disabled={disabled} onClick={onClick}>
-      <UploadSimpleIcon size={14} weight="bold" />
+      <FileAudioIcon size={14} weight="bold" />
     </IconButton>
   )
 }

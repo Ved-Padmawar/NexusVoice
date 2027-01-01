@@ -208,8 +208,8 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
       >
         <FunnelSimpleIcon size={14} weight="bold" />
       </IconButton>
-      <Popover open={open} onOpenChange={handleOpenChange} anchorRef={anchorRef} placement="bottom-end" className="w-72 rounded-2xl p-4">
-        <div ref={bodyRef} className="flex flex-col gap-3.5">
+      <Popover open={open} onOpenChange={handleOpenChange} anchorRef={anchorRef} placement="bottom-end" className="w-72 rounded-2xl p-3">
+        <div ref={bodyRef} className="flex flex-col gap-2.5">
           <Field as="div" label="Date">
             <Segmented
               fill
@@ -271,7 +271,7 @@ export function FilterDropdown({ filters, onChange }: FilterDropdownProps) {
               options={[{ value: 'desc', label: 'Newest first' }, { value: 'asc', label: 'Oldest first' }]}
             />
           </Field>
-          <div className="flex items-center gap-2 border-t border-line-soft pt-3">
+          <div className="flex items-center gap-2">
             <Button size="sm" variant="ghost" onClick={reset}><ArrowCounterClockwiseIcon size={12} weight="bold" />Reset</Button>
             <Button size="sm" variant="tinted" onClick={apply} className="ml-auto px-4">Apply</Button>
           </div>

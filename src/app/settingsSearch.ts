@@ -23,6 +23,7 @@ export const SETTINGS_INDEX: Entry[] = [
   { title: 'All models', page: 'models', also: 'download whisper parakeet streaming' },
   { title: 'Clean up speech', page: 'recording', also: 'false starts um repeat' },
   { title: 'Smart formatting', page: 'recording', also: 'llm ai ollama openai punctuation lists' },
+  { title: 'Learn from your corrections', page: 'recording', also: 'dictionary words names automatic spelling' },
   ...(isWindows ? [{ title: 'Paste with', page: 'recording', also: 'ctrl v shift insert copy clipboard' } as const] : []),
   ...(isLinux ? [{ title: 'Typing', page: 'recording', also: 'paste inject wayland tool wtype ydotool xdotool' } as const] : []),
   { title: 'Shape', page: 'pill', also: 'capsule orb island display' },

@@ -67,16 +67,6 @@ export function avg(levels: number[], from: number, to: number) {
 
 export const loudOf = (levels: number[]) => levels.reduce((m, v) => Math.max(m, v), 0)
 
-type MemoState = {
-  hist: number[]
-  scroll: number
-  phase: number
-  peakSince: number
-  n: number
-  slot: number
-  barW: number
-}
-
 type EqState = {
   smooth: number[]
   peak: number[]
@@ -91,61 +81,37 @@ type SpectrumState = {
   t: number
 }
 
-/** Symmetric bars scrolling left to right — the voice-message look. */
-function memo({ ctx, width, height, levels, dt, state, accent = ACCENT_RGB, idleMotion = false }: RenderArgs) {
+/** Width of a memo bar, and its height in silence: a dot. */
+const MEMO_BAR = 2.4
+/** Stretched to fill the width. */
+const MEMO_PITCH = 4
+/** The sound behind one bar. */
+const MEMO_SECONDS = 0.06
+/** More bars than the widest canvas shows. */
+const MEMO_KEPT = 64
+
+/** The last moments of your voice as rounded bars, the newest at the right. */
+export function memo({ ctx, width, height, levels, dt, state, accent = ACCENT_RGB }: RenderArgs) {
   ctx.clearRect(0, 0, width, height)
-
-  let s = state.memo as MemoState | undefined
-  if (!s) {
-    const n = 28
-    // One spare bar, so both ends slide rather than pop.
-    s = { hist: new Array(n + 1).fill(0), scroll: 0, phase: 0, peakSince: 0, n, slot: width / n, barW: 1.8 }
-    state.memo = s
-  }
-  if (s.slot !== width / s.n) {
-    const slot = width / s.n
-    s.scroll *= slot / s.slot
-    s.slot = slot
-  }
-  s.phase += dt
-
-  // Hold the peak between emitted bars so a short syllable is never missed.
-  s.peakSince = Math.max(s.peakSince, Math.max(...levels))
-
-  s.scroll += 22 * dt
-  while (s.scroll >= s.slot) {
-    s.scroll -= s.slot
-    const idle = idleMotion ? 0.04 + (Math.sin(s.phase * 2.1) * 0.5 + 0.5) * 0.05 : 0
-    s.hist.push(Math.max(s.peakSince, idle))
+  const s = slot(state, 'memo', () => ({ hist: new Array<number>(MEMO_KEPT).fill(0), peak: 0, waited: 0 }))
+  // The loudest since the last bar, so a short syllable is never missed.
+  s.peak = Math.max(s.peak, loudOf(levels))
+  s.waited += dt
+  while (s.waited >= MEMO_SECONDS) {
+    s.waited -= MEMO_SECONDS
+    s.hist.push(s.peak)
     s.hist.shift()
-    s.peakSince = 0
+    s.peak = 0
   }
 
-  const midY = height / 2
-  ctx.lineCap = 'round'
-  ctx.lineWidth = s.barW
-
-  const xAt = (i: number) => width - (i * s.slot + s.slot / 2 - s.scroll)
-  for (let i = 0; i <= s.n; i++) {
-    const v = s.hist[i]
-    const half = Math.max(REST_H / 2, (v * PEAK_SCALE * (height - 2)) / 2)
-    const x = xAt(i)
-    if (x < -s.barW || x > width + s.barW) continue
-
-    const recency = i / s.n
-    const alpha = Math.min(1, 0.32 + recency * 0.55 + v * 0.18)
-    ctx.strokeStyle = `rgba(${accent},${alpha.toFixed(3)})`
-    ctx.beginPath()
-    ctx.moveTo(x, midY - half)
-    ctx.lineTo(x, midY + half)
-    ctx.stroke()
-  }
-
-  const leadX = xAt(s.n)
-  const leadHalf = Math.max(REST_H / 2, (s.hist[s.n] * PEAK_SCALE * (height - 2)) / 2)
+  const gaps = Math.round((width - MEMO_BAR) / MEMO_PITCH)
+  const pitch = (width - MEMO_BAR) / gaps
+  ctx.fillStyle = rgba(accent, 1)
   ctx.beginPath()
-  ctx.arc(leadX, midY - leadHalf, 1.3, 0, Math.PI * 2)
-  ctx.fillStyle = `rgba(${accent},1)`
+  for (let i = 0; i <= gaps; i++) {
+    const h = MEMO_BAR + (height - MEMO_BAR) * Math.min(1, s.hist[MEMO_KEPT - 1 - gaps + i]) * PEAK_SCALE
+    ctx.roundRect(i * pitch, (height - h) / 2, MEMO_BAR, h, MEMO_BAR / 2)
+  }
   ctx.fill()
 }
 

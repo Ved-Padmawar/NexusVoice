@@ -71,7 +71,7 @@ export function Modal({ open, onClose, 'aria-labelledby': labelledBy, className,
         aria-labelledby={labelledBy}
         tabIndex={-1}
         className={cn(
-          'relative flex max-h-[calc(100%-64px)] scale-97 flex-col overflow-hidden rounded-2xl bg-panel text-fg opacity-0 shadow-(--shadow-lg) ring-1 ring-line outline-none',
+          'relative flex max-h-[calc(100%-64px)] scale-97 flex-col overflow-hidden rounded-2xl bg-panel text-fg opacity-0 shadow-(--shadow-lg) outline outline-line -outline-offset-1',
           'transition-[opacity,scale] duration-[160ms,260ms] ease-out-quint',
           'group-data-open:scale-100 group-data-open:opacity-100 starting:group-data-open:scale-97 starting:group-data-open:opacity-0',
           className,

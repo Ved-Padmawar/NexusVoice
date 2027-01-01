@@ -109,13 +109,6 @@ pub fn copy_secret(app: AppHandle, text: String) -> Result<(), ApiError> {
 
 /// The pill's box in its window; clicks elsewhere pass through.
 #[tauri::command]
-pub fn set_pill_hitbox(hitbox: PillHitbox) {
-    crate::platform::pill::clickthrough::set_hitbox(hitbox);
-}
-
-/// Resize the pill window to one of its two shapes, keeping its bottom-centre
-/// fixed so the capsule stays put while the card grows above it.
-#[tauri::command]
-pub fn resize_pill(app: AppHandle, expanded: bool) -> Result<(), ApiError> {
-    pill::window::resize(&app, expanded).map_err(|e| ApiError::new("window_error", e.to_string()))
+pub fn set_pill_hitbox(pill: tauri::WebviewWindow, hitbox: PillHitbox) {
+    pill::clickthrough::set_hitbox(&pill, hitbox);
 }

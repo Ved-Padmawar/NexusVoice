@@ -36,7 +36,7 @@ export function CudaOfferModal() {
           but the download didn’t finish.
         </p>
         <Text>Retry to keep transcribing on your NVIDIA GPU.</Text>
-        <div className="mt-3 px-2.5 py-2 rounded-md bg-surface border border-line text-[11px] text-fg-2">
+        <div className="mt-3 px-2.5 py-2 rounded-md bg-surface ring-1 ring-inset ring-line text-[11px] text-fg-2">
           Until then, NexusVoice keeps working on Vulkan, just a bit slower.
         </div>
         <PackFacts />

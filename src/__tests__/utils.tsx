@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS: SettingsView = {
   savedAudio: { enabled: true, keep: 10 },
   pasteMode: 'auto',
   cleanSpeech: false,
+  learnWords: false,
   formatter: { enabled: false, provider: 'ollama', profiles: {} },
   pill: {
     theme: 'steel', look: 'capsule', waveformStyle: 'bars', orbVoice: 'liquid', islandVoice: 'timeline', displayVoice: 'matrix',
@@ -63,7 +64,8 @@ const FRESH: PatchAt[] = [
   { slice: 'cuda', rev: 0, value: null },
   { slice: 'server', rev: 0, value: { id: null, link: { kind: 'off' }, selected: null, models: [], downloads: [] } },
   { slice: 'host', rev: 0, value: { kind: 'off' } },
-  { slice: 'recording', rev: 0, value: { status: 'idle', deferred: [] } },
+  { slice: 'recording', rev: 0, value: { status: 'idle', step: null, deferred: [] } },
+  { slice: 'engine', rev: 0, value: { state: 'off', onCpu: false } },
   { slice: 'jobs', rev: 0, value: [] },
   { slice: 'dictionary', rev: 0, value: [] },
   { slice: 'savedAudio', rev: 0, value: { bytes: 0, cleanupFailed: false } },

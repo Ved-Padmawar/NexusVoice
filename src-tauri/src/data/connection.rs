@@ -75,6 +75,7 @@ const LATE_COLUMNS: &[(&str, &str, &str)] = &[
     ("transcripts", "language", "TEXT"),
     ("transcripts", "revision", "INTEGER NOT NULL DEFAULT 0"),
     ("dictionary", "hits", "INTEGER NOT NULL DEFAULT 0"),
+    ("dictionary", "learned", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
 async fn column_names(pool: &SqlitePool, table: &str) -> Result<Vec<String>, sqlx::Error> {

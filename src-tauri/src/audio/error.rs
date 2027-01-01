@@ -19,8 +19,7 @@ pub fn friendly_capture_error(raw: &str) -> String {
         || lower.contains("permission")
         || lower.contains("os error 5")
     {
-        return "NexusVoice can't access your microphone. Check that microphone \
-                access is enabled in your system's privacy settings."
+        return "Can't use your microphone. Allow it in your system's privacy settings."
             .to_string();
     }
 
@@ -30,9 +29,7 @@ pub fn friendly_capture_error(raw: &str) -> String {
         || lower.contains("device is no longer valid")
         || lower.contains("already in use")
     {
-        return "Another app is using your microphone exclusively. Close apps like \
-                Teams, Zoom, or Discord and try again."
-            .to_string();
+        return "Another app is using your microphone. Close it and try again.".to_string();
     }
 
     if lower.contains("no longer available")
@@ -44,8 +41,7 @@ pub fn friendly_capture_error(raw: &str) -> String {
     }
 
     if lower.contains("format") || lower.contains("sample") || lower.contains("config") {
-        return "Your microphone reported an unsupported audio format. Try a \
-                different input device in Settings."
+        return "Your microphone's audio format isn't supported. Pick another in Settings."
             .to_string();
     }
 

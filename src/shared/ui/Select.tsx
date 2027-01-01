@@ -127,7 +127,7 @@ export function Select<T extends string>({
         }}
         onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); openList(false) } }}
         className={cn(
-          'flex h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-field px-3 text-left text-sm text-fg shadow-(--shadow-sm) ring-1 ring-line ring-inset squircle-[16px] disabled:cursor-not-allowed disabled:dimmed',
+          'flex h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-field px-3 text-left text-sm text-fg shadow-(--shadow-sm) ring-1 ring-line ring-inset -outline-offset-2 disabled:cursor-not-allowed disabled:dimmed',
           !open && 'hover:ring-muted focus-visible:ring-line',
           byMouse && 'outline-none',
           className,
@@ -168,7 +168,7 @@ export function Select<T extends string>({
         focusRef={triggerRef}
         anchorWidth
         // Opens at once, in place; only closing fades.
-        className="translate-y-0 bg-surface shadow-(--shadow-lg) transition-[opacity,display] duration-120 ease-out squircle-[20px] data-open:transition-none"
+        className="translate-y-0 bg-surface shadow-(--shadow-lg) transition-[opacity,display] duration-120 ease-out data-open:transition-none"
       >
         <div
           ref={listRef}
@@ -195,7 +195,7 @@ export function Select<T extends string>({
                   data-index={i}
                   onClick={() => { setByMouse(true); pick(o.value) }}
                   className={cn(
-                    'flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm squircle-[14px]',
+                    'flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-sm',
                     i === active ? 'bg-surface-hover text-fg' : 'text-fg-2',
                     selected && 'bg-accent-soft font-medium text-accent-ink',
                     selected && i === active && 'bg-accent-soft-hover',

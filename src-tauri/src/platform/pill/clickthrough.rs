@@ -1,11 +1,14 @@
-//! Windows keeps the pill window at card size: resizing a visible `WebView2`
-//! window flashes a blank or corner-pinned frame. So the window ignores the
-//! mouse everywhere but the pill's box, which the webview reports.
+//! The pill window is always big enough for the card: resizing a visible
+//! `WebView2` window flashes a blank frame, and GTK reports a moved window's
+//! place late. So it ignores the mouse everywhere but the pill's box, which the
+//! webview reports. Linux takes that box as the window's input shape.
 
+#[cfg(not(target_os = "linux"))]
 use std::sync::Mutex;
 
 use serde::Deserialize;
 
+#[cfg(not(target_os = "linux"))]
 use crate::sync::lock_recovering;
 
 /// The pill's box in CSS pixels, relative to the window's client area.
@@ -17,10 +20,34 @@ pub struct PillHitbox {
     pub height: f64,
 }
 
+#[cfg(not(target_os = "linux"))]
 static HITBOX: Mutex<Option<PillHitbox>> = Mutex::new(None);
 
-pub fn set_hitbox(hitbox: PillHitbox) {
+#[cfg(not(target_os = "linux"))]
+pub fn set_hitbox(_: &tauri::WebviewWindow, hitbox: PillHitbox) {
     *lock_recovering(&HITBOX) = Some(hitbox);
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_hitbox(pill: &tauri::WebviewWindow, hitbox: PillHitbox) {
+    use gtk::cairo::{RectangleInt, Region};
+    use gtk::prelude::WidgetExt;
+
+    #[allow(clippy::cast_possible_truncation)] // pill sizes fit i32
+    let shape = RectangleInt::new(
+        hitbox.x.floor() as i32,
+        hitbox.y.floor() as i32,
+        hitbox.width.ceil() as i32,
+        hitbox.height.ceil() as i32,
+    );
+    let window = pill.clone();
+    let shaped = pill.run_on_main_thread(move || match window.gtk_window() {
+        Ok(window) => window.input_shape_combine_region(Some(&Region::create_rectangle(&shape))),
+        Err(e) => log::warn!("the pill has no GTK window: {e}"),
+    });
+    if let Err(e) = shaped {
+        log::warn!("could not shape the pill's clicks: {e}");
+    }
 }
 
 /// `origin` and `cursor` are physical pixels.

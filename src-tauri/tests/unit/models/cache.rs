@@ -33,6 +33,7 @@ fn a_load_superseded_by_a_model_switch_is_never_installed() {
     // The user picks another model while the old one is still loading.
     slot.supersede();
     assert!(!slot.install("old model", old_load));
+    assert_eq!(slot.state, EngineState::Off);
     assert!(slot.engine.is_none());
 
     // Still void while a recording waits on that load.
@@ -43,8 +44,16 @@ fn a_load_superseded_by_a_model_switch_is_never_installed() {
     assert!(slot.engine.is_none());
 
     // A load begun after the last switch installs.
+    slot.state = EngineState::Loading;
+    // The warmup's own worker restarting does not end the load.
+    slot.worker_changed(EngineState::Ready);
+    assert_eq!(slot.state, EngineState::Loading);
     assert!(slot.install("current model", slot.generation));
     assert_eq!(slot.engine, Some("current model"));
+    assert_eq!(slot.state, EngineState::Ready);
+    slot.release(None);
+    slot.supersede();
+    assert_eq!(slot.state, EngineState::Off);
 }
 
 #[test]
@@ -58,7 +67,7 @@ fn a_warmup_after_a_mid_recording_switch_waits_for_the_recording_to_let_go() {
     );
     let lease = cache.lease(&settings);
     // A switch mid-recording: the unload is deferred, the old engine stays.
-    lock_recovering(&cache.slot).unload_pending = true;
+    lock_recovering(&cache.shared.slot).unload_pending = true;
 
     tauri::async_runtime::block_on(async {
         let waiting = Arc::clone(&cache);
@@ -75,7 +84,7 @@ fn a_warmup_after_a_mid_recording_switch_waits_for_the_recording_to_let_go() {
             .expect("the released lease must wake the warmup")
             .unwrap();
     });
-    assert!(!lock_recovering(&cache.slot).unload_pending);
+    assert!(!lock_recovering(&cache.shared.slot).unload_pending);
 }
 
 #[test]

@@ -17,6 +17,7 @@ use tokio::sync::watch;
 
 use crate::host::HostStatus;
 use crate::jobs::JobSnapshot;
+use crate::models::cache::EngineStatus;
 use crate::models::cuda::CudaStatus;
 use crate::models::library::{Download, DownloadedModel};
 use crate::recordings::SavedAudioStatus;
@@ -47,6 +48,7 @@ pub enum Patch {
     Host(HostStatus),
     /// The recording, and the saved changes it does not use.
     Recording(RecordingSnapshot),
+    Engine(EngineStatus),
     /// The running transcription job, then the queued ones.
     Jobs(Vec<JobSnapshot>),
     /// Dictionary entries and their use counts, sorted by term.
@@ -72,6 +74,7 @@ pub enum SliceName {
     Server,
     Host,
     Recording,
+    Engine,
     Jobs,
     Dictionary,
     SavedAudio,
@@ -91,6 +94,7 @@ impl Patch {
             Self::Server(_) => SliceName::Server,
             Self::Host(_) => SliceName::Host,
             Self::Recording(_) => SliceName::Recording,
+            Self::Engine(_) => SliceName::Engine,
             Self::Jobs(_) => SliceName::Jobs,
             Self::Dictionary(_) => SliceName::Dictionary,
             Self::SavedAudio(_) => SliceName::SavedAudio,

@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { PillApp } from '../../pill/PillApp'
 import type {
   Download_Serialize as Download,
+  EngineState,
   PillSettings_Serialize as PillSettings,
   RecordingStatus,
 } from '../../shared/bindings'
@@ -40,7 +41,8 @@ const setPill = (change: Partial<PillSettings>) => sendPatch(pillAt(++rev, chang
 /** Rust's download list changed and was sent. */
 const setDownloads = (next: Download[]) => sendPatch({ slice: 'downloads', rev: ++rev, value: next })
 /** The recording moved to `status`. */
-const record = (status: RecordingStatus) => sendPatch({ slice: 'recording', rev: ++rev, value: { status, deferred: [] } })
+const record = (status: RecordingStatus) => sendPatch({ slice: 'recording', rev: ++rev, value: { status, step: status === 'processing' ? 'transcribing' : null, deferred: [] } })
+const setEngine = (state: EngineState) => sendPatch({ slice: 'engine', rev: ++rev, value: { state, onCpu: false } })
 const running = (id: string, progress: number): Download => ({ id, status: 'running', progress, error: null })
 
 const DELIVERED = { pasteError: null, saved: true }
@@ -76,14 +78,11 @@ it.each([44, 200])('keeps a transcript of height %i in its card layout until col
   await emit('transcription-partial', { committed: 'Live transcript', tentative: '' })
   const pill = view.getByRole('status')
   await waitFor(() => expect(parseFloat(pill.style.height)).toBeGreaterThan(50))
-  vi.mocked(invoke).mockClear()
   await record('processing')
   expect(pill).toHaveAttribute('aria-label', 'NexusVoice: processing')
   expect(pill).toHaveClass('pill--expanded')
   expect(pill.querySelector('.pill__strip')).toHaveAttribute('aria-hidden', 'true')
-  expect(invoke).not.toHaveBeenCalledWith('resize_pill', { expanded: false })
   await waitFor(() => expect(pill).not.toHaveClass('pill--expanded'), { timeout: 2000 })
-  expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false })
   expect(pill.querySelector('.pill__spinner')).toBeInTheDocument()
 })
 
@@ -105,14 +104,36 @@ it('shows a microphone warning without ending the recording', async () => {
   const view = render(<PillApp />)
   await waitFor(() => expect(listeners.get('transcription-warning')?.size).toBe(1))
   await record('recording')
-  vi.mocked(invoke).mockClear()
   await emit('transcription-warning', 'Your microphone stopped.')
-  // The capsule window has no room above the pill, so it grows first.
   expect(await view.findByText('Your microphone stopped.')).toBeInTheDocument()
-  expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: true })
   expect(view.getByRole('status')).toHaveAttribute('aria-label', 'NexusVoice: recording')
-  await waitFor(() => expect(view.queryByText('Your microphone stopped.')).toBeNull(), { timeout: 4000 })
-  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('resize_pill', { expanded: false }))
+  await waitFor(() => expect(view.queryByText('Your microphone stopped.')).toBeNull(), { timeout: 6000 })
+}, 8000)
+
+it('says what it waits on only once a transcription takes long', async () => {
+  const view = render(<PillApp />)
+  vi.useFakeTimers()
+  try {
+    await record('processing')
+    await act(async () => { await vi.advanceTimersByTimeAsync(3900) })
+    expect(view.queryByText('Still transcribing…')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+    expect(view.getByText('Still transcribing…')).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each([
+  ['ready', true],
+  ['off', false],
+] as const)('turns the restart message into a tick only if the engine comes back (%s)', async (outcome, restarted) => {
+  const view = render(<PillApp />)
+  await record('processing')
+  await setEngine('restarting')
+  expect(await view.findByText('The engine stopped. Restarting it…')).toBeInTheDocument()
+  await setEngine(outcome)
+  expect(view.queryByText('Engine restarted') !== null).toBe(restarted)
 })
 
 it('returns to idle when a recording is delivered', async () => {
@@ -182,29 +203,6 @@ it.each([
   expect(await view.findByText(message)).toBeInTheDocument()
 })
 
-it('shrinks the window even when recording ends before expansion IPC resolves', async () => {
-  let finishExpansion: (() => void) | undefined
-  vi.mocked(invoke).mockImplementation((cmd, args) => {
-    if (cmd === 'resize_pill' && (args as { expanded: boolean }).expanded) {
-      return new Promise<void>(resolve => { finishExpansion = resolve })
-    }
-    return Promise.resolve(null)
-  })
-  const view = render(<PillApp />)
-  await waitFor(() => expect(listeners.get('transcription-complete')?.size).toBe(1))
-  await setPill({ liveTranscript: true })
-  await record('recording')
-  await emit('transcription-partial', { committed: 'Short recording', tentative: '' })
-  await waitFor(() => expect(finishExpansion).toBeTypeOf('function'))
-  vi.mocked(invoke).mockClear()
-  await record('processing')
-  await emit('transcription-complete', DELIVERED)
-  await record('idle')
-  await act(async () => finishExpansion!())
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
-  expect(view.getByRole('status')).not.toHaveClass('pill--expanded')
-})
-
 it('does not let a cancelled close shrink a reopened card', async () => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
   const view = render(<PillApp />)
@@ -213,53 +211,17 @@ it('does not let a cancelled close shrink a reopened card', async () => {
   await record('recording')
   await emit('transcription-partial', { committed: 'First recording', tentative: '' })
   await waitFor(() => expect(parseFloat(view.getByRole('status').style.height)).toBeGreaterThan(60))
-  vi.mocked(invoke).mockClear()
   await record('processing')
   await emit('transcription-complete', DELIVERED)
   await record('idle')
   await record('recording')
   await emit('transcription-partial', { committed: 'Second recording', tentative: '' })
   await waitFor(() => expect(parseFloat(view.getByRole('status').style.width)).toBeCloseTo(332, 0))
-  expect(invoke).not.toHaveBeenCalledWith('resize_pill', { expanded: false })
+  // Past the end of the first close.
+  await act(() => new Promise(resolve => setTimeout(resolve, 300)))
+  expect(view.getByRole('status')).toHaveClass('pill--expanded')
   await record('processing')
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
-})
-
-it('restores capsule bounds on mount after a renderer reload', async () => {
-  render(<PillApp />)
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
-})
-
-it('grows the window for a shape bigger than the capsule, and gives the room back', async () => {
-  render(<PillApp />)
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
-  vi.mocked(invoke).mockClear()
-  await setPill({ look: 'orb' })
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: true }))
-  await setPill({ look: 'capsule' })
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
-})
-
-it('waits for native shape transitions before shrinking the OS window', async () => {
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
-  const view = render(<PillApp />)
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
-  await setPill({ liveTranscript: true })
-  await record('recording')
-  await emit('transcription-partial', { committed: 'Wait for the entire close', tentative: '' })
-  await waitFor(() => expect(view.getByRole('status')).toHaveClass('pill--expanded'))
-  let finish!: () => void
-  vi.mocked(Element.prototype.getAnimations).mockReturnValue([{
-    transitionProperty: 'height',
-    finished: new Promise<void>(resolve => { finish = resolve }),
-  } as unknown as CSSTransition])
-  vi.mocked(invoke).mockClear()
-  await record('processing')
-  expect(view.getByRole('status')).toHaveClass('pill--closing')
-  expect(invoke).not.toHaveBeenCalledWith('resize_pill', { expanded: false })
-  await act(async () => finish())
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false }))
-  expect(view.getByRole('status')).not.toHaveClass('pill--expanded')
+  await waitFor(() => expect(view.getByRole('status')).not.toHaveClass('pill--expanded'))
 })
 
 it('collapses immediately when the browser has no shape transitions (reduced motion)', async () => {
@@ -269,10 +231,8 @@ it('collapses immediately when the browser has no shape transitions (reduced mot
   await record('recording')
   await emit('transcription-partial', { committed: 'Reduced motion', tentative: '' })
   await waitFor(() => expect(view.getByRole('status')).toHaveClass('pill--expanded'))
-  vi.mocked(invoke).mockClear()
   await record('idle')
   expect(view.getByRole('status')).not.toHaveClass('pill--expanded')
-  expect(invoke).toHaveBeenCalledWith('resize_pill', { expanded: false })
 })
 
 it('stages idle content when a card returns directly to idle without processing', async () => {
@@ -348,8 +308,8 @@ it('clears a capture error after the backend returns to idle', async () => {
   await emit('transcription-error', 'Mic access denied')
   await record('idle')
   expect(view.getByRole('status')).toHaveAttribute('aria-label', 'NexusVoice: error')
-  await waitFor(() => expect(view.getByRole('status')).toHaveAttribute('aria-label', 'NexusVoice: idle'), { timeout: 4000 })
-})
+  await waitFor(() => expect(view.getByRole('status')).toHaveAttribute('aria-label', 'NexusVoice: idle'), { timeout: 6000 })
+}, 8000)
 
 it('shows concurrent downloads as one figure that a finishing download never lowers', async () => {
   const view = render(<PillApp />)

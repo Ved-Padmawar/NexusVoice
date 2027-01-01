@@ -12,7 +12,7 @@ use crate::models::{cache::EngineCache, cuda::CudaPack, library::ModelLibrary};
 use crate::platform::{hardware, hotkeys::Hotkeys, main_window, pill, remote, tray};
 use crate::recordings::Recordings;
 use crate::server::Server;
-use crate::session::Recorder;
+use crate::session::{Learner, Recorder};
 use crate::settings::{Secrets, Settings};
 use crate::text::cleanup::Cleanup;
 use crate::text::dictionary::Dictionary;
@@ -65,6 +65,9 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_log::Builder::new()
         .targets(targets)
         .level(log::LevelFilter::Info)
+        // D-Bus on Linux logs each step, credentials included, and warns of nothing.
+        .level_for("zbus", log::LevelFilter::Error)
+        .level_for("tracing", log::LevelFilter::Warn)
         .max_file_size(LOG_MAX_SIZE)
         .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
         // One JSON object per line, so logs are queryable.
@@ -82,6 +85,13 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 }
 
 pub fn run(context: tauri::Context) {
+    // Wayland lets no window place itself or stay on top, which the pill must.
+    // Xwayland does; without it GTK takes the next in the list.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("GDK_BACKEND").is_none() {
+        std::env::set_var("GDK_BACKEND", "x11,wayland");
+    }
+
     // Debug only: log panics before the default hook prints them.
     #[cfg(debug_assertions)]
     {
@@ -164,6 +174,7 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Server::new());
     app.manage(Host::new());
     app.manage(Recorder::new());
+    app.manage(Learner::default());
     app.state::<Recorder>()
         .set_mic_when_idle(app.state::<Settings>().mic_when_idle());
     // macOS would ask for the microphone before it is needed.
@@ -253,7 +264,7 @@ fn spawn_log_hardware() {
         log::info!("RAM: {:.1} GB", hw.ram_gb);
         log::info!(
             "GPU: {} ({}, {:.1} GB VRAM)",
-            hw.gpu_type,
+            hw.gpu_name.as_deref().unwrap_or("none"),
             hw.execution_provider,
             hw.vram_gb
         );

@@ -20,8 +20,8 @@ mod worker;
 
 pub use process::{record_launched_exe, worker_exe};
 pub use supervisor::{
-    gpu_unavailable, CancelMark, Canceller, EngineError, Finalized, Ran, StreamHandle, Supervisor,
-    WorkerSpec,
+    gpu_unavailable, CancelMark, Canceller, EngineError, EngineState, Finalized, OnState, Ran,
+    StreamHandle, Supervisor, WorkerSpec,
 };
 
 /// Hidden first argument that turns the executable into a worker.

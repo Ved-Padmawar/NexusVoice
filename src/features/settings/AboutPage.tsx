@@ -127,11 +127,10 @@ function Specs({ profile }: { profile?: HardwareProfileResponse }) {
   const onServer = useOnServer()
   const computer = useComputerName()
   const backend = profile && (BACKEND[profile.executionProvider] ?? profile.executionProvider.toUpperCase())
-  // Rust reports no memory when it finds no graphics card.
-  const noGpu = profile?.vramGb === 0
+  const noGpu = profile?.gpuName === null
 
   let gpu = 'Detecting…'
-  if (profile) gpu = noGpu ? 'No graphics card' : shortGpuName(profile.gpuName)
+  if (profile) gpu = profile.gpuName ? shortGpuName(profile.gpuName) : 'No graphics card'
 
   return (
     <>
@@ -220,7 +219,7 @@ export function AboutPage() {
             : 'Speech to text that runs on this computer. Your audio never leaves it.'}</p>
         </div>
         <div data-setting="Logs" className="shrink-0 rounded-lg">
-          <Button variant="outline" onClick={openLogs} className="ring-muted/70 hover:ring-muted"><FolderOpenIcon size={12} weight="bold" />Open logs</Button>
+          <Button variant="outline" onClick={openLogs}><FolderOpenIcon size={12} weight="bold" />Open logs</Button>
         </div>
       </div>
 

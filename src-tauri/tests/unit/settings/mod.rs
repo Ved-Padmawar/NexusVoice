@@ -32,6 +32,7 @@ fn a_file_from_before_newer_settings_keeps_its_choices() {
 
     assert_eq!(settings.model().as_deref(), Some("whisper-small"));
     assert!(settings.clean_speech());
+    assert!(!settings.learn_words());
     assert_eq!(settings.mic_when_idle(), MicWhenIdle::Pause);
     assert_eq!(settings.saved_audio(), SavedAudio::default());
     assert_eq!(settings.read(|f| f.paste_mode), PasteMode::Auto);

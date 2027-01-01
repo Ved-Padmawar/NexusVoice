@@ -1,6 +1,6 @@
 [package]
 name = "nexusvoice"
-version = "1.27.1"
+version = "1.28.0"
 edition = "2021"
 
 [features]
@@ -100,6 +100,8 @@ apple-native-keyring-store = { version = "1", features = ["keychain"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ash = "0.38"
+# For the pill window. Keep at Tauri's version.
+gtk = "0.19"
 transcribe-cpp = { version = "0.6", features = ["dynamic-backends"] }
 # Wayland refuses global key grabs, so dictation is also triggerable by signal.
 signal-hook = "0.4"

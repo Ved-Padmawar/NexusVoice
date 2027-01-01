@@ -1,6 +1,7 @@
-//! Operating-system integration: shortcuts, focus, paste, hardware, tray and windows.
+//! Operating-system integration: shortcuts, focus, text fields, paste, hardware, tray and windows.
 
 pub mod audio_output;
+pub mod field;
 pub mod focus;
 pub mod hardware;
 pub mod hotkeys;

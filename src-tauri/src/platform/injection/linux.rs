@@ -12,8 +12,11 @@ use std::io::Write;
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
+use tauri::Manager;
+
 use super::portal;
 use super::session::{self, Desktop, Server, Session};
+use crate::settings::Settings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
@@ -105,7 +108,7 @@ impl Tool {
     fn send_paste_chord(self) -> Result<(), String> {
         match self {
             Self::Wtype => self.run(&["-M", "ctrl", "-k", "v", "-m", "ctrl"]),
-            Self::Ydotool => self.run(ydotool_syntax().paste_chord()),
+            Self::Ydotool => self.run(ydotool_syntax()?.paste_chord()),
             Self::Xdotool => {
                 let result = self.run(&["key", "--clearmodifiers", "ctrl+v"]);
                 release_xdotool_modifiers();
@@ -209,29 +212,33 @@ impl YdotoolSyntax {
     }
 }
 
-/// Cached once the probe runs; a probe that cannot start is retried next paste.
-fn ydotool_syntax() -> YdotoolSyntax {
+/// Cached once `ydotool` answers.
+///
+/// # Errors
+/// Returns an error when it cannot run. 0.1.x crashes, even when asked for its
+/// help, without access to `/dev/uinput`.
+fn ydotool_syntax() -> Result<YdotoolSyntax, String> {
     static SYNTAX: OnceLock<YdotoolSyntax> = OnceLock::new();
     if let Some(syntax) = SYNTAX.get() {
-        return *syntax;
+        return Ok(*syntax);
     }
-    match ydotool_command().args(["key", "--help"]).output() {
-        Ok(output) => {
-            // 0.1.x prints help on stdout or stderr depending on the build.
-            let mut help = String::from_utf8_lossy(&output.stdout).into_owned();
-            help.push('\n');
-            help.push_str(&String::from_utf8_lossy(&output.stderr));
-            *SYNTAX.get_or_init(|| {
-                let syntax = YdotoolSyntax::from_key_help(&help);
-                log::info!("ydotool key syntax: {syntax:?}");
-                syntax
-            })
-        }
-        Err(error) => {
-            log::warn!("could not probe ydotool's key syntax: {error}");
-            YdotoolSyntax::Keycodes
-        }
+    let output = ydotool_command()
+        .args(["key", "--help"])
+        .output()
+        .map_err(|e| format!("failed to run ydotool: {e}"))?;
+    // Killed by a signal.
+    if output.status.code().is_none() {
+        return Err("ydotool crashed; it needs access to /dev/uinput".to_string());
     }
+    // 0.1.x prints help on stdout or stderr depending on the build.
+    let mut help = String::from_utf8_lossy(&output.stdout).into_owned();
+    help.push('\n');
+    help.push_str(&String::from_utf8_lossy(&output.stderr));
+    Ok(*SYNTAX.get_or_init(|| {
+        let syntax = YdotoolSyntax::from_key_help(&help);
+        log::info!("ydotool key syntax: {syntax:?}");
+        syntax
+    }))
 }
 
 /// Points `ydotool` at the daemon's socket when `YDOTOOL_SOCKET` is unset.
@@ -329,8 +336,9 @@ async fn paste_via_clipboard(
         .write_text(text.to_string())
         .map_err(|e| format!("clipboard write failed: {e}"))?;
 
-    if session.server == Server::Wayland && portal::available().await {
-        return portal::send_paste_chord().await;
+    let settings = app.state::<Settings>();
+    if session.server == Server::Wayland && portal::available(&settings).await {
+        return portal::send_paste_chord(&settings).await;
     }
 
     tokio::task::spawn_blocking(move || {
@@ -357,10 +365,15 @@ fn first_ok(tools: &[Tool], op: impl Fn(Tool) -> Result<(), String>) -> Result<(
     Err(failures)
 }
 
+/// Whether the next paste waits for the user to answer the desktop's prompt.
+pub fn asks_permission(app: &tauri::AppHandle) -> bool {
+    session::detect().is_wayland() && portal::asks_permission(&app.state::<Settings>())
+}
+
 /// Wayland only; connecting also warms the session so the first dictation does
 /// not pay for the permission round-trip.
-pub async fn portal_available() -> bool {
-    session::detect().is_wayland() && portal::available().await
+pub async fn portal_available(app: &tauri::AppHandle) -> bool {
+    session::detect().is_wayland() && portal::available(&app.state::<Settings>()).await
 }
 
 #[must_use]
@@ -396,7 +409,7 @@ pub async fn type_text(app: &tauri::AppHandle, text: &str) -> Result<(), String>
     }
 
     if session.server == Server::Wayland {
-        match portal::type_text(text).await {
+        match portal::type_text(&app.state::<Settings>(), text).await {
             Ok(()) => return Ok(()),
             Err(error) => {
                 log::warn!("{error}");

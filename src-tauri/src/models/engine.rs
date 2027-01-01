@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use transcribe_cpp::{RunExtension, RunOptions, StreamOptions, TimestampKind, WhisperRunOptions};
 
-use crate::engine::{CancelMark, Canceller, EngineError, Ran, Supervisor, WorkerSpec};
+use crate::engine::{CancelMark, Canceller, EngineError, OnState, Ran, Supervisor, WorkerSpec};
 use crate::models::catalog::ModelEntry;
 use crate::models::decode::StreamSession;
 use crate::models::transcript::{TimedSegment, Word};
@@ -84,6 +84,7 @@ impl TranscriptionEngine {
         entry: &'static ModelEntry,
         canceller: Canceller,
         mark: CancelMark,
+        on_state: OnState,
     ) -> Result<Self, String> {
         let model_path = models_dir.join(&entry.filename);
         if !model_path.exists() {
@@ -100,6 +101,7 @@ impl TranscriptionEngine {
             },
             canceller,
             mark,
+            on_state,
         )
         .map_err(|e| load_failure(entry, &e))?;
 

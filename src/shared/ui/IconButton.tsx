@@ -7,7 +7,7 @@ const TONES = {
   success: 'text-fg-2 enabled:hover:bg-success enabled:hover:text-panel',
   /** Cancels, closes, removes or deletes. */
   danger: 'text-fg-2 hover-danger',
-  outlined: 'bg-panel text-fg-2 ring-1 ring-inset ring-line-soft enabled:hover:text-fg enabled:hover:ring-muted',
+  outlined: 'bg-panel text-fg-2 ring-1 ring-inset ring-muted/55 enabled:hover:text-fg enabled:hover:ring-muted',
   tinted: 'bg-accent-soft text-accent-ink ring-1 ring-inset ring-accent-line enabled:hover:bg-accent-soft-hover enabled:hover:ring-accent',
 } as const
 
@@ -32,7 +32,7 @@ export function IconButton({ tone = 'quiet', size = 'md', className, ...props }:
     <button
       type="button"
       className={cn(
-        'grid shrink-0 cursor-pointer place-items-center transition-[color,background-color,box-shadow] duration-120 disabled:cursor-default disabled:text-muted/75',
+        'grid shrink-0 cursor-pointer place-items-center -outline-offset-2 transition-[color,background-color,box-shadow] duration-120 disabled:cursor-default disabled:text-muted/75',
         TONES[tone],
         SIZES[size],
         className,

@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useRef, memo } from 'react'
-import { MicrophoneIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react'
+import { useState, useEffect, memo } from 'react'
+import { MicrophoneIcon, ArrowsClockwiseIcon, CheckIcon } from '@phosphor-icons/react'
 import { commands } from '../../shared/bindings'
+import { useFlash } from '../../shared/hooks'
 import { toastError } from '../../shared/toastError'
 import { useSlice } from '../../shared/mirror'
 import { useChoice } from '../../shared/useChoice'
@@ -33,12 +34,16 @@ function labelled(devices: InputDevice[]) {
   })
 }
 
+/** Two icons in one place, fading into each other. */
+const SWAP = '[grid-area:1/1] transition-[opacity,scale] duration-200 ease-out-quint'
+
 export const MicrophoneSection = memo(function MicrophoneSection() {
   const devicesQuery = useInputDevices()
   const devices = devicesQuery.data ?? NO_DEVICES
-  const refetchDevices = devicesQuery.refetch
+  // Read in the render, or their changes would not render again.
+  const { isFetching, isError } = devicesQuery
   const [spinning, setSpinning] = useState(false)
-  const listing = useRef(false)
+  const [refreshed, flashRefreshed] = useFlash(false, 1500)
   const savedId = useSlice('settings', settings => settings.inputDevice)
   const { pending, choose } = useChoice('settings', 'inputDevice', saveDevice, saveFailed)
 
@@ -53,14 +58,18 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
 
   // Refresh keeps the controls interactive; only the icon spins. Listing takes
   // milliseconds, so the icon finishes the turn it is on: always at least one
-  // full turn, and it stops upright.
-  const refresh = useCallback(() => {
+  // full turn, and it stops upright, then a tick says it is done.
+  const refresh = () => {
     if (spinning) return
     setSpinning(true)
-    listing.current = true
-    void refetchDevices().finally(() => { listing.current = false })
-  }, [spinning, refetchDevices])
-  const turned = useCallback(() => { if (!listing.current) setSpinning(false) }, [])
+    void devicesQuery.refetch()
+  }
+  const ticked = refreshed && !spinning
+  const turned = () => {
+    if (isFetching) return
+    setSpinning(false)
+    if (!isError) flashRefreshed(true)
+  }
 
   const listed = labelled(devices)
   const defaultLabel = listed.find(d => d.isDefault)?.label
@@ -97,7 +106,10 @@ export const MicrophoneSection = memo(function MicrophoneSection() {
           disabled={devicesQuery.isPending}
           aria-label="Refresh the device list"
         >
-          <ArrowsClockwiseIcon size={14} weight="bold" className={spinning ? 'animate-spin' : undefined} onAnimationIteration={turned} />
+          <span className={`${SWAP} ${ticked ? 'scale-50 opacity-0' : ''}`}>
+            <ArrowsClockwiseIcon size={14} weight="bold" className={spinning ? 'animate-spin' : undefined} onAnimationIteration={turned} />
+          </span>
+          <CheckIcon size={14} weight="bold" className={`${SWAP} text-success ${ticked ? '' : 'scale-50 opacity-0'}`} />
         </IconButton>
       </div>
     </SettingRow>

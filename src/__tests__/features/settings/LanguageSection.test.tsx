@@ -18,7 +18,7 @@ const trigger = () => screen.getByRole('button', { name: 'Language' })
 
 describe('LanguageSection', () => {
   it('says a saved language waits while the recording in progress keeps the previous one', async () => {
-    await mirror([settingsAt(0, { language: FRENCH }), { slice: 'recording', rev: 0, value: { status: 'dictation', deferred: ['language'] } }])
+    await mirror([settingsAt(0, { language: FRENCH }), { slice: 'recording', rev: 0, value: { status: 'dictation', step: null, deferred: ['language'] } }])
     renderWithQuery(<LanguageSection />)
     expect(trigger()).toHaveTextContent('French (FR)')
     expect(trigger().closest('[data-tip]')).toHaveAttribute('data-tip', 'Saved. This recording keeps the previous one.')

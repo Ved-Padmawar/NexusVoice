@@ -22,7 +22,7 @@ A lightweight, privacy-first voice-to-text desktop app. Transcription runs entir
 
 ![Platform](https://img.shields.io/badge/Platform-Windows_%7C_Linux-0078D4?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![Version](https://img.shields.io/badge/Version-v1.27.1-violet?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v1.28.0-violet?style=flat-square)
 
 </div>
 
@@ -48,6 +48,7 @@ NexusVoice is a push-to-talk voice transcription tool that lives in your system 
 - **Smart model selection** — picks the best model for your hardware automatically
 - **First-run model picker** — choose your model on first launch with a hardware-aware recommendation, then download on demand
 - **Personal dictionary** — map spoken words to their correct form (e.g. "gonna" → "going to"), including names speech-to-text splits into several words ("next js" → "Next.js")
+- **Learns from your corrections (optional)** — fix a misheard name in the text box after a paste and it goes into your dictionary. Read only on your PC, never in password fields; works in apps that share their text with screen readers. English only, off by default (Settings → Recording)
 - **Filler words removed** — "uh", "umm" and "hmm" are dropped from every transcript, plus "um", "er" and "ah" in English, with or without smart formatting
 - **Speech cleanup (optional)** — a small model on your PC (27 MB, downloaded when you turn it on) also takes out repeated words, false starts and corrections like "at two, no, three". English only, off by default (Settings → Recording)
 - **Paste shortcut that fits the app (Windows)** — pastes with Ctrl+Shift+V in terminals and Ctrl+V everywhere else; or choose Ctrl+V, Ctrl+Shift+V, Shift+Insert or copy only (Settings → Recording)
@@ -240,6 +241,9 @@ shows which one is in use, or how to install one.
 | GNOME / KDE Wayland | usually nothing — approve the portal prompt on first use |
 | GNOME (portal unavailable) | `sudo apt install ydotool` (see below) |
 | sway / wlroots | `sudo apt install wtype` |
+
+GNOME may open the prompt, called "Remote Desktop", behind your other windows.
+Turn on **Allow Remote Interaction** in it and press **Share**. It is asked once.
 
 `ydotool` works on every compositor because it writes through `/dev/uinput`,
 below the display server. The 1.x release needs its daemon running

@@ -5,7 +5,7 @@
  */
 
 import { fmtClock } from '../shared/utils'
-import { ACCENT_RGB, avg, bandAt, follow, loudOf, rgba, slot, type RenderArgs } from '../shared/waveform'
+import { ACCENT_RGB, avg, bandAt, follow, loudOf, memo, rgba, slot, type RenderArgs } from '../shared/waveform'
 import type { BodyVoice, Mode } from './looks'
 
 type BodyArgs = RenderArgs & { mode: Mode }
@@ -165,50 +165,11 @@ function core({ ctx, width: S, levels, dt, state, accent = ACCENT_RGB, idleMotio
 
 /* --------------------------------------------------------------- Island */
 
-/** The whole take so far as one row of bars, squeezed to fit as it grows. */
-function timeline({ ctx, width: W, height: H, levels, dt, state, accent = ACCENT_RGB, mode }: BodyArgs) {
-  ctx.clearRect(0, 0, W, H)
-  const s = slot(state, 'timeline', () => ({ hist: [] as number[], acc: 0, peak: 0 }))
-  if (!awake(mode)) {
-    s.hist.length = 0
-    s.acc = 0
-    return
-  }
-  if (mode !== 'paused') {
-    s.peak = Math.max(s.peak, loudOf(levels))
-    s.acc += dt
-    while (s.acc >= 0.06) {
-      s.acc -= 0.06
-      s.hist.push(s.peak)
-      s.peak = 0
-    }
-  }
-
-  const PITCH = 2.6
-  const fit = Math.floor(W / PITCH)
-  let bars = s.hist
-  if (bars.length > fit) {
-    const step = bars.length / fit
-    bars = Array.from({ length: fit }, (_, i) => {
-      let m = 0
-      for (let j = Math.floor(i * step); j < Math.floor((i + 1) * step); j++) m = Math.max(m, s.hist[j])
-      return m
-    })
-  }
-
-  const mid = H / 2
-  const base = mode === 'paused' ? 0.5 : 1
-  ctx.lineCap = 'round'
-  ctx.lineWidth = 1.6
-  bars.forEach((v, i) => {
-    const x = i * PITCH + 1
-    const half = Math.max(0.8, v * (H / 2 - 1) * 0.9)
-    ctx.strokeStyle = rgba(accent, (0.4 + 0.6 * (i / bars.length)) * base)
-    ctx.beginPath()
-    ctx.moveTo(x, mid - half)
-    ctx.lineTo(x, mid + half)
-    ctx.stroke()
-  })
+/** The capsule's memo bars, dimmed while paused. */
+function timeline(args: BodyArgs) {
+  args.ctx.globalAlpha = args.mode === 'paused' ? 0.5 : 1
+  memo(args)
+  args.ctx.globalAlpha = 1
 }
 
 /** Fades a scrolling trace in from the left edge. */

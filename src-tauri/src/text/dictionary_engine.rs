@@ -6,8 +6,10 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use crate::data::dictionary::DictionaryEntry;
 
+use super::lexicon::{is_common, is_known};
+
 // ---------------------------------------------------------------------------
-// Stop words — never fuzzy-correct common English words
+// Stop words — too common to be a spelling worth knowing
 // ---------------------------------------------------------------------------
 fn stopwords() -> &'static HashSet<&'static str> {
     static SET: OnceLock<HashSet<&'static str>> = OnceLock::new();
@@ -237,7 +239,12 @@ impl DictionaryCorrectionEngine {
                 return None;
             }
             let joined: String = span.iter().map(|t| t.word).collect();
-            self.exact(&joined.to_lowercase()).map(|c| (len, c))
+            // "Me as" is not "meas", unless the term is written in words too.
+            let everyday = span.iter().all(|t| is_common(t.word))
+                && span.iter().any(|t| is_stopword(&t.word.to_lowercase()));
+            self.exact(&joined.to_lowercase())
+                .filter(|c| !everyday || c.term.contains(' '))
+                .map(|c| (len, c))
         })
     }
 
@@ -289,7 +296,8 @@ impl DictionaryCorrectionEngine {
         if let Some(exact) = self.exact(&lower) {
             return Some(exact);
         }
-        if self.exact_only || is_stopword(&lower) {
+        // "Camera" is never a misheard "Camro".
+        if self.exact_only || is_known(&lower) {
             return None;
         }
         self.misheard(&lower)

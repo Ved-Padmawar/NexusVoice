@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef } from 'react'
 import { CheckIcon, PauseIcon, PlayIcon } from '@phosphor-icons/react'
+import { useSlice } from '../shared/mirror'
 import type { PillTheme, TranscriptSize } from '../shared/types'
 import { usePartial } from './livePartial'
 import type { PillState } from './looks'
@@ -15,6 +16,11 @@ export function MicIcon() {
       </svg>
     </div>
   )
+}
+
+export function Brand() {
+  const loading = useSlice('engine', ({ state }) => state === 'loading' || state === 'restarting')
+  return <span className="pill__brand">{loading ? 'Loading…' : 'NexusVoice'}</span>
 }
 
 /** The words heard so far: committed, then the tentative tail. `tail` keeps
@@ -91,6 +97,8 @@ export function Bubble({ theme, size, paused }: { theme: PillTheme; size: Transc
     follow()
     const observer = new ResizeObserver(follow)
     observer.observe(inner)
+    // A message above the bubble can shrink it.
+    observer.observe(text)
     return () => observer.disconnect()
   }, [])
 

@@ -26,7 +26,7 @@ impl InjectionStatus {
     /// Async to match the Linux arm, which probes the desktop portal.
     #[cfg(not(target_os = "linux"))]
     #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
-    pub async fn detect() -> Self {
+    pub async fn detect(_: &tauri::AppHandle) -> Self {
         Self {
             selected: None,
             tools: Vec::new(),
@@ -34,11 +34,11 @@ impl InjectionStatus {
     }
 
     #[cfg(target_os = "linux")]
-    pub async fn detect() -> Self {
+    pub async fn detect(app: &tauri::AppHandle) -> Self {
         use super::{linux, session};
 
         let session = session::detect();
-        let portal = linux::portal_available().await;
+        let portal = linux::portal_available(app).await;
         let selected = linux::selected();
 
         // The portal leads the list because it is tried first and needs no

@@ -39,6 +39,10 @@ pub struct TranscriptionError(pub String);
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct TranscriptionWarning(pub String);
 
+/// Spellings the dictionary took from the user's edits to a pasted transcript.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct WordsLearned(pub Vec<String>);
+
 /// Capture levels for the pill waveform, one per band, 0–1.
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct PillWaveform(pub [f32; BANDS]);

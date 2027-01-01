@@ -6,13 +6,12 @@
 use std::time::Duration;
 
 use windows::core::Interface;
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
-};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationTextPattern, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, TextUnit_Character, UIA_TextPatternId,
+    IUIAutomationTextPattern, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+    TextUnit_Character, UIA_TextPatternId,
 };
+
+use crate::platform::field::windows::{focused_element, ComScope};
 
 use super::spacing::Before;
 
@@ -37,25 +36,6 @@ pub async fn before_caret() -> Before {
     }
 }
 
-/// Balances `CoInitializeEx` on every exit.
-struct ComScope;
-
-impl ComScope {
-    fn enter() -> Option<Self> {
-        // SAFETY: paired with the `CoUninitialize` in `drop`.
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
-            .is_ok()
-            .then_some(Self)
-    }
-}
-
-impl Drop for ComScope {
-    fn drop(&mut self) {
-        // SAFETY: only constructed after a successful `CoInitializeEx`.
-        unsafe { CoUninitialize() };
-    }
-}
-
 fn query() -> Before {
     let Some(_com) = ComScope::enter() else {
         return Before::Unknown;
@@ -67,10 +47,7 @@ fn read_previous_char() -> windows::core::Result<Before> {
     // SAFETY: COM is initialised on this thread by `ComScope`; every interface
     // is released when dropped.
     unsafe {
-        let automation: IUIAutomation =
-            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
-        let pattern: IUIAutomationTextPattern = automation
-            .GetFocusedElement()?
+        let pattern: IUIAutomationTextPattern = focused_element()?
             .GetCurrentPattern(UIA_TextPatternId)?
             .cast()?;
         let selections = pattern.GetSelection()?;

@@ -8,6 +8,7 @@ fn entry(id: i64, term: &str, replacement: &str) -> DictionaryEntry {
         replacement: replacement.to_string(),
         hits: 0,
         created_at: chrono::NaiveDateTime::default(),
+        learned: false,
     }
 }
 
@@ -140,8 +141,12 @@ fn a_real_word_only_spelled_or_only_sounding_like_a_term_stays() {
         entry(2, "theta", "Theta"),
         entry(3, "claude", "Claude"),
         entry(4, "Привет", "Привет"),
+        // Sounds the same and is one letter off, but so is a word everyone uses.
+        entry(5, "camro", "Camro"),
+        // Two everyday words that only spell it together.
+        entry(6, "meas", "Meese"),
     ]);
-    let spoken = "I thought the clause was received, приветы";
+    let spoken = "I thought the clause was received on camera by me as, приветы";
     assert_eq!(e.apply_to_text(spoken).0, spoken);
 }
 

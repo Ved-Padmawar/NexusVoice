@@ -10,6 +10,7 @@ use tokio::sync::Mutex;
 use crate::data::dictionary::{CreateDictionaryEntry, DictionaryEntry, DictionaryRepository};
 use crate::mirror::{Committed, Patch, Slice, Store};
 use crate::text::dictionary_engine::{is_stopword, match_key, MAX_SPAN};
+use crate::text::learning::{lesson, Edit, Lesson};
 use crate::text::DictionaryCorrectionEngine;
 
 /// The most spellings a model is told to expect. Each one costs it time, and
@@ -60,6 +61,7 @@ pub struct DictionaryResponse {
     pub replacement: String,
     pub hits: i64,
     pub created_at: String,
+    pub learned: bool,
 }
 
 impl From<DictionaryEntry> for DictionaryResponse {
@@ -70,6 +72,7 @@ impl From<DictionaryEntry> for DictionaryResponse {
             replacement: value.replacement,
             hits: value.hits,
             created_at: value.created_at.to_string(),
+            learned: value.learned,
         }
     }
 }
@@ -112,7 +115,8 @@ impl Dictionary {
     }
 
     /// Add an entry, or with `id` edit that one in place: a rename keeps its
-    /// id and use count. The dictionary stays exactly as it was on any error.
+    /// id and use count, and makes a learned entry the user's own. The
+    /// dictionary stays exactly as it was on any error.
     pub async fn save(
         &self,
         pool: &SqlitePool,
@@ -135,25 +139,118 @@ impl Dictionary {
         }
 
         let repo = DictionaryRepository::new(pool.clone());
-        let input = CreateDictionaryEntry { term, replacement };
+        let input = CreateDictionaryEntry {
+            term,
+            replacement,
+            learned: false,
+        };
+        Ok(self.write(&repo, id, input).await?.1)
+    }
+
+    /// Create an entry, or replace the one with `id`. The caller holds `writing`.
+    async fn write(
+        &self,
+        repo: &DictionaryRepository,
+        id: Option<i64>,
+        input: CreateDictionaryEntry,
+    ) -> Result<(DictionaryEntry, Committed), sqlx::Error> {
         let entry = match id {
             Some(id) => repo.update(id, input).await?,
             None => repo.create(input).await?,
         };
-        Ok(self.entries.set(|entries| {
+        let committed = self.entries.set(|entries| {
             entries.0.retain(|_, e| e.id != entry.id);
-            entries.0.insert(entry.term.clone(), entry);
-        }))
+            entries.0.insert(entry.term.clone(), entry.clone());
+        });
+        Ok((entry, committed))
     }
 
+    /// A deleted learned entry is not learned again.
     pub async fn delete(&self, pool: &SqlitePool, id: i64) -> Result<Committed, sqlx::Error> {
         let _writing = self.writing.lock().await;
-        DictionaryRepository::new(pool.clone())
-            .delete_by_id(id)
-            .await?;
+        self.remove(&DictionaryRepository::new(pool.clone()), id)
+            .await
+    }
+
+    /// The caller holds `writing`.
+    async fn remove(&self, repo: &DictionaryRepository, id: i64) -> Result<Committed, sqlx::Error> {
+        let learned = self.entries.read(|entries| {
+            let entry = entries.0.values().find(|e| e.id == id && e.learned)?;
+            Some(match_key(&entry.term))
+        });
+        match learned {
+            Some(key) => repo.forget(id, &key).await?,
+            None => {
+                repo.delete_by_id(id).await?;
+            }
+        }
         Ok(self
             .entries
             .set(|entries| entries.0.retain(|_, e| e.id != id)))
+    }
+
+    /// Take from the user's `edits` of a pasted transcript what they teach.
+    /// Returns the spellings learned. The user has the last word on a learned
+    /// entry: a later correction of it changes it, and one that puts back what
+    /// it replaced removes it. Entries added by hand are never touched.
+    pub async fn learn(
+        &self,
+        pool: &SqlitePool,
+        edits: &[Edit],
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let _writing = self.writing.lock().await;
+        let repo = DictionaryRepository::new(pool.clone());
+        let mut learned = Vec::new();
+        for edit in edits {
+            let lesson = match self.entry_behind(edit) {
+                Some((entry, now)) if puts_back(&entry, &now) => {
+                    self.remove(&repo, entry.id).await?;
+                    continue;
+                }
+                Some((entry, now)) => lesson(&Edit {
+                    was: entry.term,
+                    now,
+                    ..Edit::default()
+                }),
+                None => lesson(edit),
+            };
+            let Some(Lesson { term, replacement }) = lesson else {
+                continue;
+            };
+            let key = match_key(&term);
+            let known = self.entries.read(|entries| {
+                let same = |e: &&DictionaryEntry| match_key(&e.term) == key;
+                entries.0.values().find(same).cloned()
+            });
+            let id = match known {
+                Some(entry) if !entry.learned || entry.replacement == replacement => continue,
+                Some(entry) => Some(entry.id),
+                None if repo.is_forgotten(&key).await? => continue,
+                None => None,
+            };
+            let input = CreateDictionaryEntry {
+                term,
+                replacement,
+                learned: true,
+            };
+            let (entry, _) = self.write(&repo, id, input).await?;
+            learned.push(entry.replacement);
+        }
+        Ok(learned)
+    }
+
+    /// The learned entry that wrote the words `edit` replaces, and what the
+    /// user made of them.
+    fn entry_behind(&self, edit: &Edit) -> Option<(DictionaryEntry, String)> {
+        let itself = (edit.was.clone(), edit.now.clone());
+        self.entries.read(|entries| {
+            std::iter::once(itself)
+                .chain(edit.phrases())
+                .find_map(|(was, now)| {
+                    let wrote = |e: &&DictionaryEntry| e.learned && e.replacement == was;
+                    Some((entries.0.values().find(wrote)?.clone(), now))
+                })
+        })
     }
 
     /// The spellings a model should expect to hear, most used first. Not whole
@@ -210,6 +307,13 @@ impl Dictionary {
         });
         corrected
     }
+}
+
+/// Whether `now` is what a learned `entry` replaced. One that only changes
+/// capitals replaced the same letters, so those must match as well.
+fn puts_back(entry: &DictionaryEntry, now: &str) -> bool {
+    let term = match_key(&entry.term);
+    term == match_key(now) && (term != match_key(&entry.replacement) || entry.term == now)
 }
 
 #[cfg(test)]

@@ -9,10 +9,7 @@ fn permission_denial_is_named() {
 #[test]
 fn exclusive_use_points_at_other_apps() {
     let msg = friendly_capture_error("device is already in use by another application");
-    assert!(
-        msg.contains("Teams") || msg.to_lowercase().contains("exclusively"),
-        "{msg}"
-    );
+    assert!(msg.to_lowercase().contains("another app"), "{msg}");
 }
 
 #[test]

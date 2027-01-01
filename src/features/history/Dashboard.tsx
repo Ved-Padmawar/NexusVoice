@@ -1,8 +1,8 @@
 import { Fragment, memo, useState, useRef, useEffect, useCallback, useMemo, type RefObject } from 'react'
 import {
   BracketsCurlyIcon,
-  ExportIcon, FileAudioIcon, FileTextIcon, KeyboardIcon, MagnifyingGlassIcon, MicrophoneIcon,
-  PushPinIcon, TrashIcon, WarningCircleIcon, WaveformIcon,
+  ExportIcon, FileAudioIcon, FileTextIcon, MagnifyingGlassIcon, MicrophoneIcon,
+  PushPinIcon, TrashIcon, WaveformIcon,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { shallow } from 'zustand/shallow'
@@ -70,7 +70,7 @@ function ExportButton({ typedRef, filters }: { typedRef: RefObject<string>; filt
         return
       }
       toast.success(`Exported ${plural(exported.count, 'dictation')}`, {
-        description: exported.path,
+        description: 'Saved to Downloads',
         action: { label: 'Show in folder', onClick: () => void commands.revealInFolder(exported.path).catch(e => toastError(e, 'Could not open the folder')) },
       })
     } catch (e) {
@@ -292,7 +292,6 @@ function EmptyFeed({ searching, narrowed, hotkey, onClearFilters }: EmptyFeedPro
 
 export function Dashboard() {
   const keys = useSlice('settings', settings => settings.hotkeys.pushToTalk)
-  const missingHotkey = keys === null
   const openSettings = useOpenSettings()
   const [searchTerm, setSearchTerm] = useState('')
   const typedRef = useRef('')
@@ -351,17 +350,7 @@ export function Dashboard() {
 
   return (
     <div data-no-topbar-fade className="page-scroll min-h-0 overflow-y-auto overscroll-none px-7 pb-8 before:block before:h-3 before:content-['']">
-      {missingHotkey && (
-        <div className="mb-4 flex items-center gap-3 rounded-xl bg-warning-soft py-2.5 pr-2.5 pl-4 text-sm text-fg ring-1 ring-inset ring-warning/30">
-          <WarningCircleIcon size={18} weight="fill" className="shrink-0 text-warning" />
-          <span className="flex-1">No hotkey set. NexusVoice can't hear you until a hotkey is set.</span>
-          <Button size="sm" variant="primary" onClick={() => openSettings('recording', 'Recording')}>
-            <KeyboardIcon size={14} weight="bold" />Set a hotkey
-          </Button>
-        </div>
-      )}
-
-      {!bothFailed && <StatsHero stats={stats} keys={keys} />}
+      {!bothFailed && <StatsHero stats={stats} />}
 
       <div className={bothFailed ? undefined : 'mt-7'}>
         {/* The scroll box has no top padding (a spacer above stands in): sticky

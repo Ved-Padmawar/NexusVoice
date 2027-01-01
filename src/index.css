@@ -37,9 +37,9 @@
   --color-success-soft: var(--success-soft);
   --color-success-soft-hover: var(--success-soft-hover);
   --color-warning: var(--warning);
-  --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-hover: var(--danger-soft-hover);
   /* Windows 11's close-button red, the same in every theme (hover-danger) */
   --color-close: #c42b1c;
 
@@ -150,8 +150,8 @@
   --accent-2-ink: color-mix(in oklab, var(--accent-2) 70%, var(--fg));
   --success-soft: color-mix(in oklab, var(--success) var(--tint), transparent);
   --success-soft-hover: color-mix(in oklab, var(--success) var(--tint-hover), transparent);
-  --warning-soft: color-mix(in oklab, var(--warning) var(--tint), transparent);
   --danger-soft: color-mix(in oklab, var(--danger) var(--tint), transparent);
+  --danger-soft-hover: color-mix(in oklab, var(--danger) var(--tint-hover), transparent);
   --shadow-sm: 0 1px 2px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 0.6));
   --shadow-md: 0 6px 16px -4px rgb(var(--shadow-rgb) / var(--shadow-a)), 0 2px 4px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 0.5));
   --shadow-lg: 0 24px 48px -12px rgb(var(--shadow-rgb) / calc(var(--shadow-a) * 1.4)), 0 6px 14px rgb(var(--shadow-rgb) / var(--shadow-a));
@@ -163,21 +163,21 @@
 /* ================================================================
    Base
    ================================================================ */
-/* One red for everything that closes, removes or deletes. */
+/* The solid red of an icon that closes, removes or deletes. */
 @utility hover-danger {
   &:hover:enabled {
     background-color: --theme(--color-close);
     color: #fff;
-    --tw-ring-color: --theme(--color-close);
   }
 }
 
-/* A smoother corner, larger to look as round as the `rounded-*` beside it,
-   which stays where the webview has no `corner-shape` (macOS and Linux). */
-@utility squircle-* {
+/* Every `rounded-*` but `rounded-full` is a squircle, larger to look as round.
+   The plain corner stays where the webview has no `corner-shape` (macOS and
+   Linux). */
+@utility rounded-* {
   @supports (corner-shape: squircle) {
     corner-shape: squircle;
-    border-radius: --value([length]) !important;
+    border-radius: calc(--value(--radius-*, [length]) * 1.5) !important;
   }
 }
 
@@ -245,7 +245,7 @@
   --tip-x: -50%;
   content: attr(data-tip);
   display: none; position: absolute; z-index: 50; left: 50%; bottom: calc(100% + 6px);
-  width: max-content; max-width: 240px; padding: 5px 8px; border-radius: 7px;
+  width: max-content; max-width: 240px; padding: 5px 8px; @apply rounded-[7px];
   background: color-mix(in oklab, var(--accent) 12%, var(--panel));
   color: var(--fg);
   box-shadow: inset 0 0 0 1px var(--border), 0 6px 16px -4px rgb(var(--shadow-rgb) / 0.45);
@@ -262,24 +262,22 @@
 /* ================================================================
    Sonner toasts, themed through Sonner's own attributes. Its stylesheet
    styles [data-sonner-toast][data-styled=true], so each selector here is
-   one step more specific; its stacking and motion are kept.
+   one step more specific; its sizes, stacking and motion are kept.
    ================================================================ */
 [data-sonner-toaster] [data-sonner-toast][data-styled=true] {
-  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 14px;
+  border: 0; @apply rounded-[14px];
   background: color-mix(in oklab, var(--panel) 90%, transparent); backdrop-filter: blur(14px) saturate(1.4);
   box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--border);
-  color: var(--fg); font-family: var(--font-sans); font-size: 12px; font-weight: 500;
+  color: var(--fg); font-family: var(--font-sans);
 }
-[data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-icon] { display: grid; place-items: center; width: 20px; height: 20px; margin: 0; flex-shrink: 0; color: var(--accent-ink); }
-[data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-icon] svg { margin: 0; }
+[data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-icon] { color: var(--accent-ink); }
 [data-sonner-toaster] [data-sonner-toast][data-styled=true][data-type="success"] [data-icon] { color: var(--success); }
 [data-sonner-toaster] [data-sonner-toast][data-styled=true][data-type="error"] [data-icon] { color: var(--danger); }
 [data-sonner-toaster] [data-sonner-toast][data-styled=true][data-type="error"] { box-shadow: var(--shadow-lg), inset 0 0 0 1px color-mix(in oklab, var(--danger) 40%, var(--border)); }
-[data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-content] { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 [data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-title] { font-weight: 600; }
-[data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-button] { flex-shrink: 0; height: 26px; padding: 0 10px; border-radius: 7px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+[data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-button] { @apply rounded-[7px]; background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 [data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-button]:hover { background: color-mix(in oklab, var(--accent) 24%, transparent); }
-[data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-description] { font-size: 11px; color: var(--muted); font-weight: 400; }
+[data-sonner-toaster] [data-sonner-toast][data-styled=true] [data-description] { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 
 /* ================================================================
    Shell. A page's scroll box is .page-scroll; content softly fades

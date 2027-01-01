@@ -280,6 +280,9 @@ struct SettingsFile {
     saved_audio: SavedAudio,
     paste_mode: PasteMode,
     clean_speech: bool,
+    learn_words: bool,
+    /// What the Linux desktop portal gave to skip its typing prompt next time.
+    portal_token: Option<String>,
     formatter: FormatterSettings,
     pill: PillSettings,
 }
@@ -369,6 +372,8 @@ pub struct SettingsView {
     pub paste_mode: PasteMode,
     /// Take out fillers and false starts with the cleanup model.
     pub clean_speech: bool,
+    /// Add names the user corrects after a paste to the dictionary.
+    pub learn_words: bool,
     pub formatter: FormatterView,
     pub pill: PillSettings,
 }
@@ -390,6 +395,7 @@ impl Slice for Saved {
             saved_audio: file.saved_audio,
             paste_mode: file.paste_mode,
             clean_speech: file.clean_speech,
+            learn_words: file.learn_words,
             formatter: file.formatter.view(&self.keyed),
             pill: file.pill,
         }))
@@ -749,6 +755,24 @@ impl Settings {
 
     pub fn set_clean_speech(&self, clean: bool) -> std::io::Result<Committed> {
         self.update(|s| s.file.clean_speech = clean)
+    }
+
+    pub fn learn_words(&self) -> bool {
+        self.read(|f| f.learn_words)
+    }
+
+    pub fn set_learn_words(&self, learn: bool) -> std::io::Result<Committed> {
+        self.update(|s| s.file.learn_words = learn)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn portal_token(&self) -> Option<String> {
+        self.read(|f| f.portal_token.clone())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn set_portal_token(&self, token: Option<String>) -> std::io::Result<Committed> {
+        self.update(|s| s.file.portal_token = token)
     }
 
     /// Whether transcripts are known to be English before there is one.

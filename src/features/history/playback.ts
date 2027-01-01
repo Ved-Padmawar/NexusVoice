@@ -17,7 +17,8 @@ const IDLE: Playback = { id: null, playing: false, position: 0, duration: null }
 /** One player for the whole page: starting an entry stops the one before it. */
 export const usePlayback = create<Playback>(() => IDLE)
 
-type Track = { id: number; path: string; audio: HTMLAudioElement; request: number }
+/** `loaded` settles once `audio` holds the file. */
+type Track = { id: number; path: string; audio: HTMLAudioElement; loaded: Promise<void>; request: number }
 let current: Track | null = null
 let frame = 0
 
@@ -25,8 +26,12 @@ function release() {
   const track = current
   current = null
   cancelAnimationFrame(frame)
-  track?.audio.pause()
-  track?.audio.removeAttribute('src')
+  if (track) {
+    track.request += 1
+    track.audio.pause()
+    URL.revokeObjectURL(track.audio.src)
+    track.audio.removeAttribute('src')
+  }
   usePlayback.setState(IDLE)
 }
 
@@ -38,15 +43,27 @@ function fail(track: Track) {
 
 function play(track: Track) {
   const request = ++track.request
-  void track.audio.play().catch(() => {
+  track.loaded.then(() => {
+    if (track.request === request) return track.audio.play()
+  }).catch(() => {
     if (track.request === request) fail(track)
   })
+}
+
+/** The whole file: on Linux the webview plays no `asset:` address. */
+async function read(path: string) {
+  const response = await fetch(convertFileSrc(path))
+  if (!response.ok) throw new Error(`reading the audio failed: ${response.status}`)
+  return response.blob()
 }
 
 function load(id: number, path: string) {
   release()
   const audio = new Audio()
-  const track = { id, path, audio, request: 0 }
+  const loaded = read(path).then(file => {
+    if (current === track) audio.src = URL.createObjectURL(file)
+  })
+  const track: Track = { id, path, audio, loaded, request: 0 }
   const tick = () => {
     if (current !== track) return
     usePlayback.setState({ position: audio.currentTime })
@@ -70,7 +87,6 @@ function load(id: number, path: string) {
   audio.addEventListener('error', () => fail(track))
   current = track
   usePlayback.setState({ ...IDLE, id })
-  audio.src = convertFileSrc(path)
   return track
 }
 

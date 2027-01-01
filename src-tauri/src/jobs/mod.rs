@@ -666,7 +666,15 @@ fn load_engine(
     let models_dir = app.state::<ModelLibrary>().dir().to_path_buf();
     let canceller = app.state::<Turns>().jobs().clone();
     let loaded = yielding(app, stop, |mark| {
-        TranscriptionEngine::new(&models_dir, &app_data_dir, model, canceller.clone(), mark)
+        TranscriptionEngine::new(
+            &models_dir,
+            &app_data_dir,
+            model,
+            canceller.clone(),
+            mark,
+            // The windows follow dictation's engine only.
+            Box::new(|_| {}),
+        )
     });
     loaded.transpose()
 }
@@ -708,6 +716,7 @@ fn decode_on_server(
     hints: &Hints,
     cancelled: impl Fn() -> bool,
 ) -> Result<DecodedChunk, String> {
+    server.reconnected(&cancelled);
     let transcript = server.transcribe(pcm, hints, cancelled)?;
     Ok(DecodedChunk {
         words: vec![Word {

@@ -22,6 +22,7 @@ fn new_entry(term: &str, replacement: &str) -> CreateDictionaryEntry {
     CreateDictionaryEntry {
         term: term.to_string(),
         replacement: replacement.to_string(),
+        learned: false,
     }
 }
 

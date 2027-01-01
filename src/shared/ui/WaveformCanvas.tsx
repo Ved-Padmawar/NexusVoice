@@ -35,7 +35,7 @@ export function WaveformCanvas({ style, width, height, levelsRef, accent = ACCEN
     canvas.height = Math.round(height * dpr)
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    ctx.scale(dpr, dpr)
+    ctx.scale(canvas.width / width, canvas.height / height)
 
     const draw = (dt: number) =>
       render({ ctx, width, height, levels: levelsRef.current ?? [], dt, state: stateRef.current, accent, idleMotion })

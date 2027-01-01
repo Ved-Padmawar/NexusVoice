@@ -50,7 +50,19 @@ enum Phase {
     Recording(Mode),
     /// Dictation only.
     Paused,
-    Finalizing,
+    Finalizing(FinishStep),
+}
+
+/// What a recording being finished waits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FinishStep {
+    Transcribing,
+    Formatting,
+    Reconnecting,
+    /// The desktop asks the user whether the app may type.
+    Permission,
+    Pasting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
@@ -69,7 +81,7 @@ fn status_of(phase: Phase) -> RecordingStatus {
         Phase::Recording(Mode::PushToTalk) => RecordingStatus::Recording,
         Phase::Recording(Mode::Dictation) => RecordingStatus::Dictation,
         Phase::Paused => RecordingStatus::DictationPaused,
-        Phase::Finalizing => RecordingStatus::Processing,
+        Phase::Finalizing(_) => RecordingStatus::Processing,
     }
 }
 
@@ -86,6 +98,8 @@ pub enum RecordingInput {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct RecordingSnapshot {
     pub status: RecordingStatus,
+    /// Set while `status` is processing.
+    pub step: Option<FinishStep>,
     /// Saved changes the recording in progress does not use.
     pub deferred: Vec<RecordingInput>,
 }
@@ -197,6 +211,7 @@ impl Recorder {
             mic_change_pending: AtomicBool::new(false),
             view: Store::new(RecordingSnapshot {
                 status: RecordingStatus::Idle,
+                step: None,
                 deferred: Vec::new(),
             }),
             inputs: OnceLock::new(),
@@ -213,12 +228,9 @@ impl Recorder {
 
     /// `engine` owns the model and language a recording keeps.
     fn snapshot(&self, engine: &EngineCache) -> RecordingSnapshot {
-        let (status, mic) = {
+        let (phase, mic) = {
             let phase = lock_recovering(&self.phase);
-            (
-                status_of(*phase),
-                self.mic_change_pending.load(Ordering::SeqCst),
-            )
+            (*phase, self.mic_change_pending.load(Ordering::SeqCst))
         };
         let kept = engine.deferred();
         let deferred = [
@@ -229,7 +241,22 @@ impl Recorder {
         .into_iter()
         .filter_map(|(deferred, input)| deferred.then_some(input))
         .collect();
-        RecordingSnapshot { status, deferred }
+        RecordingSnapshot {
+            status: status_of(phase),
+            step: match phase {
+                Phase::Finalizing(step) => Some(step),
+                _ => None,
+            },
+            deferred,
+        }
+    }
+
+    /// Tell the windows what finishing waits on now.
+    pub fn waits_on(&self, app: &AppHandle, now: FinishStep) {
+        if let Phase::Finalizing(step) = &mut *lock_recovering(&self.phase) {
+            *step = now;
+        }
+        self.publish(app);
     }
 
     /// Send the windows the recording as it is now. Read under the view's
@@ -536,14 +563,14 @@ impl Recorder {
         match (mode, *phase) {
             (Mode::PushToTalk, Phase::Recording(Mode::PushToTalk))
             | (Mode::Dictation, Phase::Recording(Mode::Dictation) | Phase::Paused) => {}
-            (_, Phase::Finalizing) => return Err(RecordError::Finalizing),
+            (_, Phase::Finalizing(_)) => return Err(RecordError::Finalizing),
             (Mode::PushToTalk, Phase::Recording(Mode::Dictation) | Phase::Paused) => {
                 return Err(RecordError::DictationRunning)
             }
             (Mode::PushToTalk, Phase::Idle) => return Err(RecordError::NotRunning),
             (Mode::Dictation, _) => return Err(RecordError::NotDictating),
         }
-        *phase = Phase::Finalizing;
+        *phase = Phase::Finalizing(FinishStep::Transcribing);
         Ok(())
     }
 
@@ -569,7 +596,7 @@ impl Recorder {
             if !matches!(*phase, Phase::Recording(_) | Phase::Paused) {
                 return;
             }
-            *phase = Phase::Finalizing;
+            *phase = Phase::Finalizing(FinishStep::Transcribing);
         }
         self.abandon(engine).await;
     }

@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { InfoIcon, TrashIcon } from '@phosphor-icons/react'
+import { Button } from '../../shared/ui/Button'
 import { HoverCard } from '../../shared/ui/HoverCard'
 import { IconButton } from '../../shared/ui/IconButton'
 import { ProgressBar } from '../../shared/ui/ProgressBar'
@@ -57,8 +58,8 @@ export const Progress = ({ value }: { value: number }) => (
   </span>
 )
 
-/** Deletes the files a setting keeps. Hidden, it leaves its room. Disabled, it
- *  still shows its tip, which says why. */
+/** Deletes the files a setting keeps, once asked twice. Hidden, it leaves its
+ *  room. Disabled, it still shows its tip, which says why. */
 export function DeleteFiles({ label, tip = label, disabled, hidden, onClick }: {
   label: string
   tip?: string
@@ -66,6 +67,25 @@ export function DeleteFiles({ label, tip = label, disabled, hidden, onClick }: {
   hidden?: boolean
   onClick: () => void
 }) {
+  const [confirming, setConfirming] = useState(false)
+  if (confirming) {
+    return (
+      // Over the text's free end, so nothing beside it moves.
+      <span className="relative h-7 w-7 shrink-0">
+        <Button
+          variant="danger-confirm"
+          autoFocus
+          aria-label={`Confirm: ${label}`}
+          className="absolute inset-y-0 right-0 h-7"
+          onClick={() => { setConfirming(false); onClick() }}
+          onBlur={() => setConfirming(false)}
+          onKeyDown={e => { if (e.key === 'Escape') setConfirming(false) }}
+        >
+          {label}?
+        </Button>
+      </span>
+    )
+  }
   return (
     <IconButton
       tone="danger"
@@ -73,7 +93,7 @@ export function DeleteFiles({ label, tip = label, disabled, hidden, onClick }: {
       data-tip={tip}
       data-tip-align="end"
       disabled={disabled}
-      onClick={onClick}
+      onClick={() => setConfirming(true)}
       className={hidden ? 'invisible' : undefined}
     >
       <TrashIcon size={14} weight="bold" />

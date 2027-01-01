@@ -5,7 +5,7 @@ import { BARS } from '../shared/waveform'
 import type { PillSettings } from '../shared/types'
 import { CAPSULE_WIDTH, SHAPE_BOX, isDictation as isDictationState, type PillState } from './looks'
 import { cssEase } from './cssEase'
-import { CommitControl, LiveText, MicIcon, PauseControl, Spinner } from './parts'
+import { Brand, CommitControl, LiveText, MicIcon, PauseControl, Spinner } from './parts'
 import { pillThemeDef } from './pillThemes'
 import { CARD_W } from './usePillGeometry'
 
@@ -114,9 +114,11 @@ export function Capsule({
   const dictation = isDictationState(state)
   const paused = state === 'dictation-paused'
   const showStrip = settled && state !== 'processing' && state !== 'downloading'
+  // Memo fills its canvas to the edge, so it stays narrow to clear the finish button.
+  const dictationWidth = pill.waveformStyle === 'memo' ? 42 : 45
   // Remounts with its slot, so a canvas keeps its history through the card's growth.
   const waveform = (inDictation: boolean) => (
-    <Waveform pill={pill} levelsRef={levelsRef} width={roomy ? 54 : (inDictation ? 45 : 42)} dictation={inDictation} preview={preview} />
+    <Waveform pill={pill} levelsRef={levelsRef} width={roomy ? 54 : (inDictation ? dictationWidth : 42)} dictation={inDictation} preview={preview} />
   )
 
   return (
@@ -150,7 +152,7 @@ export function Capsule({
           aria-label={dictation ? (paused ? 'Dictation paused' : 'Dictation recording') : undefined}
         >
           {(state === 'idle' || state === 'recording' || state === 'error') && <MicIcon />}
-          {state === 'idle' && <span className="pill__brand">NexusVoice</span>}
+          {state === 'idle' && <Brand />}
           {state === 'recording' && (
             <>
               {waveform(false)}

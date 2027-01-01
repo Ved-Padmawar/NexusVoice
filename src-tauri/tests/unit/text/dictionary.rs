@@ -4,6 +4,7 @@ use sqlx::SqlitePool;
 use super::{Dictionary, DictionaryError};
 use crate::data::connection::init_database;
 use crate::data::dictionary::DictionaryEntry;
+use crate::text::learning::Edit;
 
 async fn pool() -> SqlitePool {
     let pool = SqlitePoolOptions::new()
@@ -139,4 +140,106 @@ async fn a_model_expects_the_corrected_spellings_most_used_first() {
     dictionary.correct(&pool, "zume", false).await;
 
     assert_eq!(dictionary.vocabulary(), ["Zoom", "Next.js"]);
+}
+
+fn edit(was: &str, now: &str) -> Edit {
+    Edit {
+        was: was.to_string(),
+        now: now.to_string(),
+        ..Edit::default()
+    }
+}
+
+#[tokio::test]
+async fn a_corrected_name_is_learned_once_and_then_corrects_dictations() {
+    let pool = pool().await;
+    let dictionary = Dictionary::new();
+    let edits = [
+        edit("cooper netties", "Kubernetes"),
+        edit("quickly", "slowly"),
+    ];
+
+    let learned = dictionary.learn(&pool, &edits).await.expect("learn");
+    assert_eq!(learned, ["Kubernetes"]);
+    let again = dictionary.learn(&pool, &edits).await.expect("again");
+    assert_eq!(again, [""; 0]);
+
+    dictionary.load(&pool).await.expect("restart");
+    assert!(listed(&dictionary)[0].learned);
+    assert_eq!(
+        dictionary
+            .correct(&pool, "Ship it to cooper netties.", false)
+            .await,
+        "Ship it to Kubernetes."
+    );
+}
+
+#[tokio::test]
+async fn a_learned_word_the_user_rejects_is_never_learned_again() {
+    let pool = pool().await;
+    let dictionary = Dictionary::new();
+    let (first, second) = (edit("vercell", "Vercel"), edit("soupabase", "Supabase"));
+    let phrase = Edit {
+        next: Some("code".to_string()),
+        ..edit("cloud", "Claude")
+    };
+    let lessons = [first.clone(), second, phrase.clone()];
+    dictionary.learn(&pool, &lessons).await.expect("learn");
+
+    // Two are changed back in the text, the other deleted from the list.
+    let undone = [
+        edit(&first.now, &first.was),
+        Edit {
+            next: phrase.next.clone(),
+            ..edit(&phrase.now, &phrase.was)
+        },
+    ];
+    dictionary.learn(&pool, &undone).await.expect("undo");
+    let id = id_of(&dictionary, "soupabase");
+    dictionary.delete(&pool, id).await.expect("delete");
+
+    let learned = dictionary.learn(&pool, &lessons).await.expect("relearn");
+    assert_eq!(learned, [""; 0]);
+    assert_eq!(listed(&dictionary), []);
+}
+
+#[tokio::test]
+async fn correcting_a_learned_word_again_changes_its_entry() {
+    let pool = pool().await;
+    let dictionary = Dictionary::new();
+    let heard = Edit {
+        next: Some("code".to_string()),
+        ..edit("cloud", "Claud")
+    };
+    let respelled = Edit {
+        next: Some("code".to_string()),
+        ..edit("Claud", "Claude")
+    };
+    let capital = Edit {
+        previous: Some("Claude".to_string()),
+        ..edit("code", "Code")
+    };
+    for (edit, learned) in [
+        (heard, "Claud code"),
+        (respelled, "Claude code"),
+        (capital, "Claude Code"),
+    ] {
+        let edits = [edit];
+        assert_eq!(dictionary.learn(&pool, &edits).await.unwrap(), [learned]);
+    }
+    assert_eq!(listed(&dictionary).len(), 1);
+    assert_eq!(
+        dictionary.correct(&pool, "Ask cloud code.", false).await,
+        "Ask Claude Code."
+    );
+
+    // An entry added by hand is the user's own.
+    let id = id_of(&dictionary, "cloud code");
+    dictionary
+        .save(&pool, Some(id), "cloud code", "Claude Code")
+        .await
+        .expect("save");
+    let edits = [edit("Claude Code", "cloud code")];
+    dictionary.learn(&pool, &edits).await.expect("learn");
+    assert_eq!(listed(&dictionary).len(), 1);
 }

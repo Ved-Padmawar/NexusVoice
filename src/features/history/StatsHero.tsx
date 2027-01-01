@@ -1,6 +1,8 @@
 import { memo, useEffect, useState, type CSSProperties } from 'react'
+import { WarningCircleIcon } from '@phosphor-icons/react'
 import { useOpenSettings } from '../../app/useOpenSettings'
 import { cn, fmtTime, plural } from '../../shared/utils'
+import { useSlice } from '../../shared/mirror'
 import { HotkeyKeys } from '../../shared/ui/Kbd'
 import { SectionState } from '../../shared/ui/SectionState'
 import { VendorMark } from '../../shared/ui/VendorMark'
@@ -76,7 +78,27 @@ function ModelInUse() {
   )
 }
 
-export function StatsHero({ stats, keys }: { stats: ReturnType<typeof useStats>; keys: string | null }) {
+/** The keys to hold, or what is wrong with them. */
+function HotkeyLine() {
+  const keys = useSlice('settings', settings => settings.hotkeys.pushToTalk)
+  const granted = useSlice('hotkeys', hotkeys => hotkeys.pushToTalk)
+  const openSettings = useOpenSettings()
+  const caps = keys && <HotkeyKeys keys={keys.split('+')} />
+  if (keys && granted === keys) return <p className="flex items-center gap-1.5">Hold {caps} anywhere to dictate</p>
+  return (
+    <button
+      type="button"
+      onClick={() => openSettings('recording', 'Recording')}
+      className="group flex cursor-pointer items-center gap-1.5 font-medium text-warning"
+    >
+      <WarningCircleIcon size={14} weight="fill" className="shrink-0" />
+      {caps ? <>{caps} used by another app</> : 'No hotkey set'}
+      <span className="font-semibold text-fg-2 underline decoration-muted/60 underline-offset-3 transition-colors group-hover:text-fg">{caps ? 'Change' : 'Set one'}</span>
+    </button>
+  )
+}
+
+export function StatsHero({ stats }: { stats: ReturnType<typeof useStats> }) {
   const [settled] = useState(() => enteredThisSession)
   useEffect(() => { enteredThisSession = true }, [])
   const s = stats.data
@@ -112,8 +134,9 @@ export function StatsHero({ stats, keys }: { stats: ReturnType<typeof useStats>;
             )}
           </div>
           <div className="flex shrink-0 flex-col items-end justify-between gap-5">
-          <div className="flex items-center gap-4 text-xs text-muted">
-            {keys && <p className="flex items-center gap-1.5">Hold <HotkeyKeys keys={keys.split('+')} /> anywhere to dictate</p>}
+          {/* No width of its own, so a long line never squeezes the text on the left. */}
+          <div className="flex h-5.25 w-0 min-w-full items-center justify-end gap-4 text-xs whitespace-nowrap text-muted *:shrink-0">
+            <HotkeyLine />
             <ModelInUse />
           </div>
           <dl className="grid grid-cols-2 gap-x-9 gap-y-4 pb-1">

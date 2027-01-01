@@ -71,11 +71,16 @@ function useWhere() {
   const { server, link } = useTranscribeOn()
   const shared = useSlice('host', host => host.kind === 'on')
   const { data: pc } = useHardwareProfile()
+  const engine = useSlice('engine', engine => engine)
   if (server) {
     if (link.kind === 'online') return `Running on ${server.name}`
     return link.kind === 'offline' ? `${server.name} is offline` : `Connecting to ${server.name}…`
   }
-  return `Running on ${pc?.gpuName ?? 'this PC'}${shared ? ', shared with your devices' : ''}`
+  const gpu = pc?.gpuName ?? 'this PC'
+  if (engine.state === 'restarting') return 'The engine stopped. Restarting it…'
+  if (engine.state === 'loading') return `Loading onto ${engine.onCpu ? 'the processor' : gpu}…`
+  if (engine.onCpu) return 'Running on the processor, slower: the graphics card failed'
+  return `Running on ${gpu}${shared ? ', shared with your devices' : ''}`
 }
 
 /** The model at work, and the three choices that shape how it runs. */
